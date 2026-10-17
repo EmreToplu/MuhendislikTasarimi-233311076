@@ -1,0 +1,39 @@
+# Tek komutla çalıştırma:  docker compose up --build
+# Ardından tarayıcıda:      http://localhost:8080
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sinav_degerlendirme
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sinav_degerlendirme"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: Host=db;Port=5432;Database=sinav_degerlendirme;Username=postgres;Password=${DB_PASSWORD:-postgres}
+      Jwt__Key: ${JWT_KEY:-uretimde-mutlaka-degistirin-en-az-32-karakter-0123456789}
+      ASPNETCORE_ENVIRONMENT: Production
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:

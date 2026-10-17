@@ -1,0 +1,103 @@
+using Microsoft.EntityFrameworkCore;
+using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Logic;
+
+namespace SinavDegerlendirme.Api.Data;
+
+/// <summary>İlk açılışta varsayılan verileri ekler (yalnızca tablolar boşsa).</summary>
+public static class Seed
+{
+    public static async Task RunAsync(AppDbContext db, ILogger logger)
+    {
+        if (!await db.Users.AnyAsync())
+        {
+            db.Users.Add(NewUser("Sistem Yöneticisi", "admin@selcuk.edu.tr", "00001", UserRole.Admin));
+            db.Users.Add(NewUser("Örnek Öğretim Üyesi", "ogretim@selcuk.edu.tr", "12345", UserRole.Instructor));
+            logger.LogInformation("Varsayılan kullanıcılar oluşturuldu: admin@selcuk.edu.tr / admin00001*  ve  ogretim@selcuk.edu.tr / ogretim12345*");
+        }
+
+        if (!await db.SystemSettings.AnyAsync())
+            db.SystemSettings.Add(new SystemSettings { Id = 1, MidtermWeight = 40, FinalWeight = 60, MakeupRule = MakeupRule.MakeupReplacesFinal });
+
+        if (!await db.GradingSchemes.AnyAsync())
+        {
+            db.GradingSchemes.Add(new GradingScheme
+            {
+                Name = "Selçuk Varsayılan (AA–FF, 7 harf)",
+                IsActive = true,
+                Ranges = new()
+                {
+                    R("AA", 88, 100, "Mükemmel", 4.0),
+                    R("BA", 80, 87, "Çok İyi", 3.5),
+                    R("BB", 73, 79, "İyi", 3.0),
+                    R("CB", 66, 72, "Orta", 2.5),
+                    R("CC", 60, 65, "Yeterli", 2.0),
+                    R("DC", 50, 59, "Şartlı Geçer", 1.5),
+                    R("FF", 0, 49, "Derste Başarısız", 0.0),
+                }
+            });
+            db.GradingSchemes.Add(new GradingScheme
+            {
+                Name = "Yaygın 9'lu Mutlak Sistem (DD ve FD dahil)",
+                IsActive = false,
+                Ranges = new()
+                {
+                    R("AA", 90, 100, "Mükemmel", 4.0),
+                    R("BA", 85, 89, "Pekiyi", 3.5),
+                    R("BB", 80, 84, "İyi", 3.0),
+                    R("CB", 75, 79, "Orta-İyi", 2.5),
+                    R("CC", 70, 74, "Orta", 2.0),
+                    R("DC", 65, 69, "Geçer", 1.5),
+                    R("DD", 60, 64, "Şartlı Geçer", 1.0),
+                    R("FD", 50, 59, "Başarısız", 0.5),
+                    R("FF", 0, 49, "Başarısız", 0.0),
+                }
+            });
+        }
+
+        if (!await db.OpticalLayouts.AnyAsync())
+            db.OpticalLayouts.Add(new OpticalLayout { Name = "Selçuk Standart Optik Form", IsActive = true });
+
+        if (!await db.BolognaOutcomes.AnyAsync())
+            db.BolognaOutcomes.AddRange(ReadBologna(logger));
+
+        await db.SaveChangesAsync();
+    }
+
+    private static User NewUser(string name, string email, string staffNo, UserRole role) => new()
+    {
+        FullName = name,
+        Email = email,
+        StaffNo = staffNo,
+        Role = role,
+        MustChangePassword = true,
+        PasswordHash = BCrypt.Net.BCrypt.HashPassword(PasswordRules.DefaultPassword(email, staffNo)),
+    };
+
+    private static GradeRange R(string letter, int min, int max, string desc, double coef)
+        => new() { Letter = letter, Min = min, Max = max, Description = desc, Coefficient = coef };
+
+    /// <summary>Data/Seed/bologna.csv → DersKodu;ÖÇKodu;Açıklama (ilk satır başlık).</summary>
+    private static List<BolognaOutcome> ReadBologna(ILogger logger)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Data", "Seed", "bologna.csv");
+        var list = new List<BolognaOutcome>();
+        if (!File.Exists(path))
+        {
+            logger.LogWarning("Bologna dosyası bulunamadı: {Path}", path);
+            return list;
+        }
+        foreach (var line in File.ReadAllLines(path).Skip(1))
+        {
+            var parts = line.Split(';');
+            if (parts.Length < 3 || string.IsNullOrWhiteSpace(parts[0])) continue;
+            list.Add(new BolognaOutcome
+            {
+                CourseCode = parts[0].Trim().ToUpperInvariant(),
+                Code = parts[1].Trim(),
+                Description = string.Join(";", parts.Skip(2)).Trim()
+            });
+        }
+        return list;
+    }
+}

@@ -1,0 +1,60 @@
+import type { ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useAuth } from "./auth/AuthContext";
+import type { UserRole } from "./api/types";
+import Layout from "./components/Layout";
+import { Spinner } from "./components/ui";
+import { hasCourses, isAdminRole } from "./lib/labels";
+import LoginPage from "./pages/LoginPage";
+import ChangePasswordPage from "./pages/ChangePasswordPage";
+import DashboardPage from "./pages/DashboardPage";
+import CoursePage from "./pages/CoursePage";
+import ExamWizardPage from "./pages/exam/ExamWizardPage";
+import ReportPage from "./pages/ReportPage";
+import TermPage from "./pages/TermPage";
+import AdminPage from "./pages/admin/AdminPage";
+
+/** Rolüne göre başlangıç sayfası: admin → yönetim paneli, öğretim üyesi → ders panosu. */
+function HomeRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={user?.role === "Admin" ? "/yonetim" : "/panel"} replace />;
+}
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <Spinner />;
+  if (!user) return <Navigate to="/giris" replace state={{ from: location.pathname }} />;
+  if (user.mustChangePassword) return <Navigate to="/sifre-degistir" replace />;
+  return <>{children}</>;
+}
+
+function RequireRole({ allow, children }: { allow: (r?: UserRole) => boolean; children: ReactNode }) {
+  const { user } = useAuth();
+  return allow(user?.role) ? <>{children}</> : <HomeRedirect />;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/giris" element={<LoginPage />} />
+      <Route path="/sifre-degistir" element={<ChangePasswordPage />} />
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<HomeRedirect />} />
+        <Route path="/panel" element={<RequireRole allow={hasCourses}><DashboardPage /></RequireRole>} />
+        <Route path="/ders/:courseId" element={<RequireRole allow={hasCourses}><CoursePage /></RequireRole>} />
+        <Route path="/ders/:courseId/donem" element={<RequireRole allow={hasCourses}><TermPage /></RequireRole>} />
+        <Route path="/sinav/:examId" element={<RequireRole allow={hasCourses}><ExamWizardPage /></RequireRole>} />
+        <Route path="/sinav/:examId/rapor" element={<RequireRole allow={hasCourses}><ReportPage /></RequireRole>} />
+        <Route path="/yonetim" element={<RequireRole allow={isAdminRole}><AdminPage /></RequireRole>} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

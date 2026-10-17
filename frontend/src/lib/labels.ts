@@ -1,0 +1,63 @@
+import type { ExamMethod, ExamType, GradeRange, MatchStatus, ProjectMode, Semester, UserRole } from "../api/types";
+
+export const examTypeLabel: Record<ExamType, string> = {
+  Vize: "Vize",
+  Final: "Final",
+  Butunleme: "Bütünleme",
+};
+
+export const methodLabel: Record<ExamMethod, string> = {
+  MultipleChoice: "Çoktan seçmeli",
+  OpenEnded: "Açık uçlu",
+};
+
+export const roleLabel: Record<UserRole, string> = {
+  Admin: "Admin",
+  AdminInstructor: "Admin + Öğretim Üyesi",
+  Instructor: "Öğretim Üyesi",
+};
+
+export const semesterLabel: Record<Semester, string> = { Guz: "Güz", Bahar: "Bahar", Yaz: "Yaz" };
+
+export const matchLabel: Record<MatchStatus, string> = {
+  None: "Eşleşmedi",
+  Exact: "Birebir",
+  Fuzzy: "Otomatik düzeltildi",
+  Manual: "Elle eşleştirildi",
+};
+
+export const projectModeLabel: Record<ProjectMode, string> = {
+  None: "Proje notu yok",
+  AddOnTop: "Sınav puanının üzerine ekle",
+  Include: "Sınav puanına dahil et",
+};
+
+export const isAdminRole = (r?: UserRole) => r === "Admin" || r === "AdminInstructor";
+export const hasCourses = (r?: UserRole) => r === "Instructor" || r === "AdminInstructor";
+
+/** Harf notunun açıklaması: "BA = 80–87 Çok İyi" */
+export function letterTooltip(letter: string | null | undefined, ranges: GradeRange[]): string {
+  const r = ranges.find((x) => x.letter === letter);
+  return r ? `${r.letter} = ${r.min}–${r.max} ${r.description}` : "";
+}
+
+/** Sayıyı Türkçe biçimde gösterir (virgüllü ondalık). */
+export function fmt(n: number | null | undefined, digits = 2): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return "—";
+  return n.toLocaleString("tr-TR", { maximumFractionDigits: digits });
+}
+
+/** Kullanıcının girdiği "12,5" ya da "12.5" değerini sayıya çevirir. */
+export function parseNum(s: string): number | null {
+  const t = s.trim().replace(",", ".");
+  if (t === "") return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Şu anki akademik yıl (Eylül'den itibaren yeni yıl). */
+export function currentAcademicYear(): string {
+  const d = new Date();
+  const start = d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1;
+  return `${start}-${start + 1}`;
+}

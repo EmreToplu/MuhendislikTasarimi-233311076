@@ -1,0 +1,187 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using SinavDegerlendirme.Api.Data;
+using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Services;
+
+namespace SinavDegerlendirme.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/courses")]
+public class CoursesController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly CourseAccessService _access;
+
+    public CoursesController(AppDbContext db, CourseAccessService access)
+    {
+        _db = db;
+        _access = access;
+    }
+
+    private void EnsureNotPureAdmin()
+    {
+        if (User.Role() == UserRole.Admin)
+            throw ApiException.Forbidden("Yönetici hesabının dersi bulunmaz; yalnızca yönetim panelini kullanabilir.");
+    }
+
+    /// <summary>Şu anki akademik yıl: Eylül ve sonrası yeni yıl başlar (örn. Ekim 2026 → 2026-2027).</summary>
+    public static string CurrentAcademicYear()
+    {
+        var now = DateTime.Now;
+        int start = now.Month >= 9 ? now.Year : now.Year - 1;
+        return $"{start}-{start + 1}";
+    }
+
+    [HttpGet("years")]
+    public async Task<List<string>> Years()
+    {
+        EnsureNotPureAdmin();
+        var years = await _db.Courses.Select(c => c.AcademicYear).Distinct().ToListAsync();
+        years.Add(CurrentAcademicYear());
+        return years.Distinct().OrderByDescending(y => y).ToList();
+    }
+
+    /// <summary>Panodaki dersler. all=true yalnızca Admin + Öğretim Üyesi için tüm dersleri getirir.</summary>
+    [HttpGet]
+    public async Task<List<CourseDto>> List([FromQuery] string? year, [FromQuery] bool all = false)
+    {
+        EnsureNotPureAdmin();
+        var userId = User.UserId();
+        year ??= CurrentAcademicYear();
+
+        IQueryable<Course> q = _db.Courses
+            .Include(c => c.Instructors).ThenInclude(i => i.User)
+            .Include(c => c.Exams).ThenInclude(e => e.Results)
+            .Where(c => c.AcademicYear == year);
+
+        if (!(all && User.Role() == UserRole.AdminInstructor))
+            q = q.Where(c => c.Instructors.Any(i => i.UserId == userId));
+
+        var courses = await q.OrderBy(c => c.Code).ToListAsync();
+        return courses.Select(c => ToDto(c, userId)).ToList();
+    }
+
+    [HttpGet("{id:int}")]
+    public async Task<CourseDto> Get(int id)
+    {
+        EnsureNotPureAdmin();
+        await _access.GetCourseAsync(User, id);
+        var course = await _db.Courses
+            .Include(c => c.Instructors).ThenInclude(i => i.User)
+            .Include(c => c.Exams).ThenInclude(e => e.Results)
+            .FirstAsync(c => c.Id == id);
+        return ToDto(course, User.UserId());
+    }
+
+    [HttpPost]
+    public async Task<CourseDto> Create(CreateCourseRequest req)
+    {
+        EnsureNotPureAdmin();
+        var code = (req.Code ?? "").Trim().ToUpperInvariant();
+        var name = (req.Name ?? "").Trim();
+        var year = string.IsNullOrWhiteSpace(req.AcademicYear) ? CurrentAcademicYear() : req.AcademicYear.Trim();
+        if (code.Length == 0 || name.Length == 0) throw ApiException.BadRequest("Ders kodu ve ders adı zorunludur.");
+
+        var userId = User.UserId();
+        if (await _db.Courses.AnyAsync(c => c.Code == code && c.AcademicYear == year && c.Semester == req.Semester
+                                             && c.Instructors.Any(i => i.UserId == userId)))
+            throw ApiException.BadRequest("Bu ders bu dönem için zaten panonuzda var.");
+
+        var course = new Course { Code = code, Name = name, AcademicYear = year, Semester = req.Semester };
+        course.Instructors.Add(new CourseInstructor { UserId = userId });
+        _db.Courses.Add(course);
+        await _db.SaveChangesAsync();
+        return await Get(course.Id);
+    }
+
+    /// <summary>Yeni sınav girişi başlatır. Aynı türde sınav varsa (onaylandıktan sonra) silinip yeniden başlar.</summary>
+    [HttpPost("{id:int}/exams")]
+    public async Task<ExamDto> CreateExam(int id, CreateExamRequest req, [FromQuery] bool replace = false)
+    {
+        EnsureNotPureAdmin();
+        var course = await _access.GetCourseAsync(User, id);
+        var existing = await _db.Exams.FirstOrDefaultAsync(e => e.CourseId == id && e.Type == req.Type);
+        if (existing != null)
+        {
+            if (!replace) throw new ApiException(409, "Bu sınav türü için zaten bir giriş var.");
+            _db.Exams.Remove(existing);
+            await _db.SaveChangesAsync();
+        }
+
+        var exam = new Exam { CourseId = id, Course = course, Type = req.Type, Method = req.Method };
+        _db.Exams.Add(exam);
+        await _db.SaveChangesAsync();
+        return ExamService.ToDto(exam);
+    }
+
+    // ------------------------------------------------------------- Öğrenme çıktıları (ders koduna bağlı)
+
+    [HttpPost("{id:int}/outcomes")]
+    public async Task<OutcomeDto> AddOutcome(int id, CreateOutcomeRequest req)
+    {
+        EnsureNotPureAdmin();
+        var course = await _access.GetCourseAsync(User, id);
+        var code = (req.Code ?? "").Trim();
+        var desc = (req.Description ?? "").Trim();
+        if (code.Length == 0 || desc.Length == 0) throw ApiException.BadRequest("Çıktı kodu ve açıklaması zorunludur.");
+        if (await _db.LearningOutcomes.AnyAsync(o => o.CourseCode == course.Code && o.Code == code))
+            throw ApiException.BadRequest($"{code} kodlu çıktı zaten tanımlı.");
+
+        var o = new LearningOutcome { CourseCode = course.Code, Code = code, Description = desc };
+        _db.LearningOutcomes.Add(o);
+        await _db.SaveChangesAsync();
+        return new OutcomeDto(o.Id, o.Code, o.Description);
+    }
+
+    [HttpDelete("{id:int}/outcomes/{outcomeId:int}")]
+    public async Task<IActionResult> DeleteOutcome(int id, int outcomeId)
+    {
+        EnsureNotPureAdmin();
+        var course = await _access.GetCourseAsync(User, id);
+        var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code)
+                ?? throw ApiException.NotFound("Öğrenme çıktısı bulunamadı.");
+        _db.LearningOutcomes.Remove(o);
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Ders kodu Bologna listesinde varsa çıktıları getirir (var olan kodlar atlanır).</summary>
+    [HttpPost("{id:int}/outcomes/bologna")]
+    public async Task<List<OutcomeDto>> ImportBologna(int id)
+    {
+        EnsureNotPureAdmin();
+        var course = await _access.GetCourseAsync(User, id);
+        var bologna = await _db.BolognaOutcomes.Where(b => b.CourseCode == course.Code).ToListAsync();
+        if (bologna.Count == 0) throw ApiException.NotFound($"{course.Code} dersi için Bologna listesinde öğrenme çıktısı bulunamadı.");
+
+        var existing = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).Select(o => o.Code).ToListAsync();
+        foreach (var b in bologna.Where(b => !existing.Contains(b.Code)))
+            _db.LearningOutcomes.Add(new LearningOutcome { CourseCode = course.Code, Code = b.Code, Description = b.Description });
+        await _db.SaveChangesAsync();
+
+        return await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code)
+            .Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToListAsync();
+    }
+
+    // ------------------------------------------------------------- Dönüşüm
+
+    public static CourseDto ToDto(Course c, int userId)
+    {
+        var exams = c.Exams.OrderBy(e => e.Type).Select(e =>
+        {
+            var present = e.Results.Where(r => !r.Absent).ToList();
+            double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
+            return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt);
+        }).ToList();
+
+        return new CourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester,
+            c.Instructors.Select(i => i.User.FullName).ToList(),
+            exams,
+            TermService.CanEvaluate(c.Exams),
+            c.Instructors.Any(i => i.UserId == userId));
+    }
+}

@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-stone-50 text-stone-800 antialiased;
+  }
+  h1 { @apply text-2xl font-semibold text-brand-dark; }
+  h2 { @apply text-lg font-semibold text-brand-dark; }
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-stone-200 bg-white shadow-sm; }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary { @apply btn bg-brand-dark text-white hover:bg-black; }
+  .btn-gold { @apply btn bg-brand-gold text-brand-dark hover:bg-brand-goldDark; }
+  .btn-outline { @apply btn border border-stone-300 bg-white text-stone-700 hover:bg-stone-100; }
+  .btn-danger { @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50; }
+  .btn-sm { @apply px-3 py-1.5 text-xs; }
+
+  .input {
+    @apply w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm
+           focus:border-brand-goldDark focus:outline-none focus:ring-2 focus:ring-brand-gold/40;
+  }
+  .label { @apply mb-1 block text-sm font-medium text-stone-700; }
+
+  .table { @apply w-full text-left text-sm; }
+  .table th { @apply sticky top-0 z-10 border-b border-stone-200 bg-stone-100 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-stone-600; }
+  .table td { @apply border-b border-stone-100 px-3 py-2; }
+  .table tbody tr:hover { @apply bg-brand-goldSoft/50; }
+
+  .badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium; }
+}
+
+/* Yazdırma: sadece rapor içeriği */
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  .card { box-shadow: none; border-color: #ddd; break-inside: avoid; }
+}

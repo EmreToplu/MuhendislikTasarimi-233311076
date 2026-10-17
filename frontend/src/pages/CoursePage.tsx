@@ -1,0 +1,164 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
+import type { Course, Exam, ExamMethod, ExamSummary, ExamType } from "../api/types";
+import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
+import { examTypeLabel, fmt, methodLabel, semesterLabel } from "../lib/labels";
+
+const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
+
+/** Ders Yönetimi: Vize, Final, Bütünleme ve Dönem Değerlendirme. */
+export default function CoursePage() {
+  const { courseId } = useParams();
+  const [startType, setStartType] = useState<ExamType | null>(null);
+
+  const course = useQuery({ queryKey: ["course", courseId], queryFn: () => api.get<Course>(`/courses/${courseId}`) });
+
+  if (course.isLoading) return <Spinner />;
+  if (course.error) return <ErrorText error={course.error} />;
+  const c = course.data!;
+
+  return (
+    <div>
+      <Link to="/panel" className="no-print text-sm text-stone-500 hover:underline">← Ders Panosu</Link>
+      <PageHeader
+        title={<>{c.code} · {c.name}</>}
+        subtitle={`${c.academicYear} ${semesterLabel[c.semester]} dönemi · Eğitmen: ${c.instructors.join(", ")}`}
+      />
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {EXAM_TYPES.map((t) => (
+          <ExamCard key={t} type={t} exam={c.exams.find((e) => e.type === t)} onStart={() => setStartType(t)} />
+        ))}
+        <TermCard course={c} />
+      </div>
+
+      <StartExamModal
+        courseId={c.id}
+        type={startType}
+        existing={c.exams.find((e) => e.type === startType)}
+        onClose={() => setStartType(null)}
+      />
+    </div>
+  );
+}
+
+function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary; onStart: () => void }) {
+  const navigate = useNavigate();
+  const status = !exam
+    ? { text: "Henüz girilmedi", cls: "bg-stone-100 text-stone-600" }
+    : exam.isCompleted
+      ? { text: "Tamamlandı", cls: "bg-emerald-100 text-emerald-800" }
+      : { text: `Devam ediyor · Adım ${Math.min(exam.completedStep + 1, 5)}/5`, cls: "bg-amber-100 text-amber-800" };
+
+  return (
+    <div className="card flex flex-col p-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl">{examTypeLabel[type]}</h2>
+        <span className={`badge ${status.cls}`}>{status.text}</span>
+      </div>
+      <div className="mt-3 flex-1 space-y-1 text-sm text-stone-600">
+        {exam ? (
+          <>
+            <p>{methodLabel[exam.method]} · {exam.studentCount} öğrenci</p>
+            {exam.average !== null && <p>Sınıf ortalaması: <b className="text-brand-dark">{fmt(exam.average)}</b></p>}
+          </>
+        ) : (
+          <p>Sınav sonuçlarını girmek için yeni giriş başlatın.</p>
+        )}
+      </div>
+      <div className="mt-4 flex flex-col gap-2">
+        <button className={exam ? "btn-outline" : "btn-gold"} onClick={onStart}>+ Yeni sınav girişi</button>
+        {exam && (
+          <button className="btn-outline" onClick={() => navigate(`/sinav/${exam.id}`)}>
+            {exam.isCompleted ? "Sınavı düzenle" : "Girişe devam et"}
+          </button>
+        )}
+        {exam?.isCompleted && (
+          <button className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TermCard({ course }: { course: Course }) {
+  const locked = !course.canEvaluateTerm;
+  return (
+    <div className={`card flex flex-col p-5 ${locked ? "bg-stone-50" : "ring-2 ring-brand-gold"}`}>
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl">Dönem Değerlendirme</h2>
+        <span className="text-xl" aria-hidden>{locked ? "🔒" : "📊"}</span>
+      </div>
+      <p className="mt-3 flex-1 text-sm text-stone-600">
+        {locked
+          ? "En az iki sınav girilmeden açılmaz: Vize ve Final (ya da Vize ve Bütünleme) tamamlanmalıdır."
+          : "Tüm dönemi birlikte değerlendirir; dönem puanı ve harf notları hesaplanır."}
+      </p>
+      {locked ? (
+        <button className="btn-outline mt-4" disabled>Kilitli</button>
+      ) : (
+        <Link to={`/ders/${course.id}/donem`} className="btn-gold mt-4">Dönem notlarını gör</Link>
+      )}
+    </div>
+  );
+}
+
+/** Yeni sınav girişi: önce çoktan seçmeli / açık uçlu seçimi. */
+function StartExamModal({ courseId, type, existing, onClose }: {
+  courseId: number;
+  type: ExamType | null;
+  existing?: ExamSummary;
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [method, setMethod] = useState<ExamMethod>("MultipleChoice");
+
+  const start = useMutation({
+    mutationFn: () => api.post<Exam>(`/courses/${courseId}/exams?replace=${existing ? "true" : "false"}`, { type, method }),
+    onSuccess: (exam) => {
+      qc.invalidateQueries({ queryKey: ["course", String(courseId)] });
+      onClose();
+      navigate(`/sinav/${exam.id}`);
+    },
+  });
+
+  const options: { value: ExamMethod; title: string; text: string }[] = [
+    { value: "MultipleChoice", title: "Çoktan seçmeli", text: "Optik okuyucu dosyası ve cevap anahtarıyla otomatik puanlama." },
+    { value: "OpenEnded", title: "Açık uçlu", text: "Sorular tek tek, puanlar elle girilir." },
+  ];
+
+  return (
+    <Modal open={type !== null} title={`${type ? examTypeLabel[type] : ""} · Yeni sınav girişi`} onClose={onClose}
+      footer={
+        <>
+          <button className="btn-outline" onClick={onClose}>Vazgeç</button>
+          <button className="btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>Başla →</button>
+        </>
+      }>
+      <div className="space-y-4">
+        <p className="text-sm text-stone-600">Sınav nasıl değerlendirilecek? Sonraki tüm adımlar bu seçime göre şekillenir.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {options.map((o) => (
+            <button key={o.value} type="button" onClick={() => setMethod(o.value)}
+              className={`rounded-xl border-2 p-4 text-left transition ${
+                method === o.value ? "border-brand-goldDark bg-brand-goldSoft" : "border-stone-200 hover:border-stone-300"
+              }`}>
+              <div className="font-semibold text-brand-dark">{o.title}</div>
+              <div className="mt-1 text-sm text-stone-600">{o.text}</div>
+            </button>
+          ))}
+        </div>
+        {existing && (
+          <Alert kind="warning">
+            Bu ders için zaten bir {type && examTypeLabel[type]} girişi var. Yeni giriş başlatırsanız mevcut sonuçlar silinir.
+            Mevcut girişi değiştirmek için kart üzerindeki <b>Sınavı düzenle</b> seçeneğini kullanın.
+          </Alert>
+        )}
+        <ErrorText error={start.error} />
+      </div>
+    </Modal>
+  );
+}

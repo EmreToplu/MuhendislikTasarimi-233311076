@@ -1,0 +1,210 @@
+using ClosedXML.Excel;
+using Microsoft.EntityFrameworkCore;
+using SinavDegerlendirme.Api.Data;
+using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Logic;
+
+namespace SinavDegerlendirme.Api.Services;
+
+/// <summary>Sınav sonuç raporu: istatistikler, soru/çeldirici analizi, öğrenme çıktısı başarısı, öğrenci detayı.</summary>
+public class ReportService
+{
+    private readonly AppDbContext _db;
+    public ReportService(AppDbContext db) => _db = db;
+
+    public static readonly string[] ChoiceKeys = { "A", "B", "C", "D", "E", "Boş", "Geçersiz" };
+
+    public async Task<ReportDto> BuildAsync(Exam exam)
+    {
+        if (exam.CompletedStep < 5)
+            throw ApiException.BadRequest("Rapor, sınav girişinin 5 adımı tamamlandıktan sonra açılır.");
+
+        var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == exam.Course.Code).ToDictionaryAsync(o => o.Id);
+        var recs = exam.OpticalRecords.ToDictionary(r => r.Id);
+        var present = exam.Results.Where(r => !r.Absent).ToList();
+        var scores = present.Select(r => r.FinalScore).ToList();
+
+        var booklets = exam.Method == ExamMethod.MultipleChoice
+            ? McBookletStats(exam, present, recs)
+            : new List<BookletStatsDto> { OpenEndedStats(exam, present) };
+
+        // Öğrenme çıktısı başarısı: ilgili soruların doğru oranı ortalaması (soru numaraları A kitapçığına göre)
+        var mainQuestions = booklets.FirstOrDefault()?.Questions ?? new List<QuestionStatDto>();
+        var outcomeStats = exam.QuestionOutcomes
+            .Where(q => outcomes.ContainsKey(q.LearningOutcomeId))
+            .GroupBy(q => q.LearningOutcomeId)
+            .Select(g =>
+            {
+                var o = outcomes[g.Key];
+                var qs = g.Select(x => x.QuestionNo).Distinct().OrderBy(x => x).ToArray();
+                var rates = mainQuestions.Where(m => qs.Contains(m.QuestionNo)).Select(m => m.CorrectRate).ToList();
+                return new OutcomeStatDto(o.Code, o.Description, qs, rates.Count == 0 ? 0 : Math.Round(rates.Average(), 1));
+            })
+            .OrderBy(o => o.Code)
+            .ToList();
+
+        var students = exam.Results.OrderBy(r => r.StudentNo).Select(r => StudentDetail(exam, r, recs)).ToList();
+
+        return new ReportDto(
+            ExamService.ToDto(exam),
+            Statistics.Summarize(scores),
+            exam.Results.Count - present.Count,
+            Statistics.Histogram(scores),
+            booklets,
+            outcomeStats,
+            students);
+    }
+
+    private static List<BookletStatsDto> McBookletStats(Exam exam, List<ExamResult> present, Dictionary<int, OpticalRecord> recs)
+    {
+        var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
+        if (keys.Count == 0) return new List<BookletStatsDto>();
+        double ppq = Scoring.PointPerQuestion(exam.TotalPoints, exam.QuestionCount);
+
+        // Her öğrenciyi kullanılan anahtarın kitapçığına göre grupla
+        var groups = present
+            .Where(r => r.OpticalRecordId != null && recs.ContainsKey(r.OpticalRecordId.Value))
+            .Select(r => recs[r.OpticalRecordId!.Value])
+            .GroupBy(rec => ExamService.KeyFor(keys, rec.Booklet).Booklet)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var list = new List<BookletStatsDto>();
+        foreach (var key in keys.Values.OrderBy(k => k.Booklet))
+        {
+            var group = groups.TryGetValue(key.Booklet, out var g) ? g : new List<OpticalRecord>();
+            var questions = new List<QuestionStatDto>();
+            for (int q = 0; q < exam.QuestionCount; q++)
+            {
+                var choices = ChoiceKeys.ToDictionary(c => c, _ => 0);
+                int correct = 0;
+                foreach (var rec in group)
+                {
+                    char given = q < rec.Answers.Length ? rec.Answers[q] : ' ';
+                    var label = given == ' ' ? "Boş" : Scoring.ValidChoices.Contains(given) ? given.ToString() : "Geçersiz";
+                    choices[label]++;
+                    var k = key.Answers[q];
+                    if (k == "*" || (given != ' ' && Scoring.ValidChoices.Contains(given) && k.Contains(given))) correct++;
+                }
+                double rate = group.Count == 0 ? 0 : Math.Round(100.0 * correct / group.Count, 1);
+                questions.Add(new QuestionStatDto(q + 1, key.Answers[q] == "*" ? "Tümü" : key.Answers[q], rate, choices,
+                    Math.Round(ppq, 2), Math.Round(ppq * rate / 100.0, 2)));
+            }
+            list.Add(new BookletStatsDto(key.Booklet, group.Count, questions));
+        }
+        return list;
+    }
+
+    private static BookletStatsDto OpenEndedStats(Exam exam, List<ExamResult> present)
+    {
+        var questions = new List<QuestionStatDto>();
+        for (int q = 0; q < exam.QuestionCount; q++)
+        {
+            double max = q < exam.QuestionPoints.Length ? exam.QuestionPoints[q] : 0;
+            var vals = present.Select(r => q < r.QuestionScores.Length ? r.QuestionScores[q] : 0).ToList();
+            double avg = vals.Count == 0 ? 0 : vals.Average();
+            double rate = max <= 0 ? 0 : Math.Round(100.0 * avg / max, 1);
+            questions.Add(new QuestionStatDto(q + 1, "", rate, new Dictionary<string, int>(), max, Math.Round(avg, 2)));
+        }
+        return new BookletStatsDto("", present.Count, questions);
+    }
+
+    private static ReportStudentDto StudentDetail(Exam exam, ExamResult r, Dictionary<int, OpticalRecord> recs)
+    {
+        var answers = new List<StudentAnswerDto>();
+        string? booklet = null;
+
+        if (exam.Method == ExamMethod.MultipleChoice)
+        {
+            var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
+            if (r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var rec) && keys.Count > 0)
+            {
+                booklet = rec.Booklet;
+                var key = ExamService.KeyFor(keys, rec.Booklet);
+                var ev = Scoring.Evaluate(rec.Answers, key.Answers);
+                double ppq = Scoring.PointPerQuestion(exam.TotalPoints, exam.QuestionCount);
+                for (int q = 0; q < exam.QuestionCount; q++)
+                {
+                    char given = q < rec.Answers.Length ? rec.Answers[q] : ' ';
+                    var status = ev.PerQuestion[q] switch
+                    {
+                        AnswerStatus.Correct => "Doğru",
+                        AnswerStatus.Wrong => "Yanlış",
+                        _ => "Boş"
+                    };
+                    answers.Add(new StudentAnswerDto(q + 1, given == ' ' ? "" : given.ToString(),
+                        key.Answers[q] == "*" ? "Tümü" : key.Answers[q], status,
+                        ev.PerQuestion[q] == AnswerStatus.Correct ? Math.Round(ppq, 2) : 0, Math.Round(ppq, 2)));
+                }
+            }
+        }
+        else
+        {
+            for (int q = 0; q < exam.QuestionCount; q++)
+            {
+                double max = q < exam.QuestionPoints.Length ? exam.QuestionPoints[q] : 0;
+                double got = q < r.QuestionScores.Length ? r.QuestionScores[q] : 0;
+                answers.Add(new StudentAnswerDto(q + 1, "", "", got >= max ? "Tam" : got > 0 ? "Kısmi" : "Sıfır", got, max));
+            }
+        }
+
+        return new ReportStudentDto(r.StudentNo, r.FullName, r.Absent, booklet, r.Correct, r.Wrong, r.Blank,
+            r.FinalScore, answers);
+    }
+
+    // ------------------------------------------------------------------ Excel
+
+    public static byte[] ToExcel(ReportDto report)
+    {
+        using var wb = new XLWorkbook();
+        var e = report.Exam;
+        var s = report.Summary;
+        var examName = OpticalParser.ExamTypeName(e.Type);
+
+        ExcelService.AddTable(wb, "Özet", new[] { "Bilgi", "Değer" }, new List<object?[]>
+        {
+            new object?[] { "Ders", $"{e.CourseCode} — {e.CourseName}" },
+            new object?[] { "Akademik Yıl", e.AcademicYear },
+            new object?[] { "Sınav", examName },
+            new object?[] { "Sınava Giren", s.Count },
+            new object?[] { "Girmeyen", report.AbsentCount },
+            new object?[] { "Ortalama", s.Mean },
+            new object?[] { "Medyan", s.Median },
+            new object?[] { "Standart Sapma", s.StdDev },
+            new object?[] { "En Düşük", s.Min },
+            new object?[] { "En Yüksek", s.Max },
+        });
+
+        ExcelService.AddTable(wb, "Öğrenciler",
+            new[] { "Öğrenci No", "Ad Soyad", "Kitapçık", "Doğru", "Yanlış", "Boş", "Not" },
+            report.Students.Select(st => new object?[]
+            {
+                st.StudentNo, st.FullName, st.Booklet ?? "",
+                st.Absent ? null : st.Correct, st.Absent ? null : st.Wrong, st.Absent ? null : st.Blank,
+                st.Absent ? "G" : st.FinalScore
+            }));
+
+        foreach (var b in report.Booklets)
+        {
+            var name = b.Booklet.Length > 0 ? $"Soru Analizi ({b.Booklet})" : "Soru Analizi";
+            if (e.Method == ExamMethod.MultipleChoice)
+                ExcelService.AddTable(wb, name,
+                    new[] { "Soru", "Doğru Cevap", "Doğru %", "A", "B", "C", "D", "E", "Boş", "Geçersiz" },
+                    b.Questions.Select(q => new object?[]
+                    {
+                        q.QuestionNo, q.CorrectAnswer, q.CorrectRate,
+                        q.Choices["A"], q.Choices["B"], q.Choices["C"], q.Choices["D"], q.Choices["E"], q.Choices["Boş"], q.Choices["Geçersiz"]
+                    }));
+            else
+                ExcelService.AddTable(wb, name,
+                    new[] { "Soru", "Soru Puanı", "Ortalama Puan", "Başarı %" },
+                    b.Questions.Select(q => new object?[] { q.QuestionNo, q.MaxPoints, q.AverageScore, q.CorrectRate }));
+        }
+
+        ExcelService.AddTable(wb, "Öğrenme Çıktıları",
+            new[] { "Çıktı", "Açıklama", "Sorular", "Başarı %" },
+            report.Outcomes.Select(o => new object?[] { o.Code, o.Description, string.Join(", ", o.Questions), o.SuccessRate }));
+
+        return ExcelService.Save(wb);
+    }
+}

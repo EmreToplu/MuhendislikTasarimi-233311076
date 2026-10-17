@@ -1,0 +1,12 @@
+DersKodu;OCKodu;Aciklama
+BIL101;ÖÇ1;Bilgisayar sistemlerinin temel bileşenlerini açıklar.
+BIL101;ÖÇ2;Algoritma kavramını tanımlar ve basit algoritmalar geliştirir.
+BIL101;ÖÇ3;Temel programlama yapılarını (koşul, döngü) kullanarak problem çözer.
+BIL101;ÖÇ4;Sayı sistemleri arasında dönüşüm yapar.
+BIL203;ÖÇ1;Temel veri yapılarını (dizi, bağlı liste, yığın, kuyruk) açıklar.
+BIL203;ÖÇ2;Ağaç ve graf yapılarını kullanarak problem modelleme yapar.
+BIL203;ÖÇ3;Algoritmaların zaman ve bellek karmaşıklığını analiz eder.
+BIL203;ÖÇ4;Sıralama ve arama algoritmalarını uygular ve karşılaştırır.
+MAT101;ÖÇ1;Fonksiyon, limit ve süreklilik kavramlarını açıklar.
+MAT101;ÖÇ2;Türev kurallarını uygular ve türevin uygulamalarını çözer.
+MAT101;ÖÇ3;Belirli ve belirsiz integral hesaplar.

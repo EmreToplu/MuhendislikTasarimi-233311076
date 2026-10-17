@@ -1,0 +1,484 @@
+using Microsoft.EntityFrameworkCore;
+using SinavDegerlendirme.Api.Data;
+using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Logic;
+
+namespace SinavDegerlendirme.Api.Services;
+
+/// <summary>
+/// 5 adımlı sınav girişi sihirbazının iş kuralları.
+/// Her adım, bir önceki adım tamamlanmadan çalışmaz (CompletedStep kontrolü).
+/// </summary>
+public class ExamService
+{
+    private readonly AppDbContext _db;
+    public ExamService(AppDbContext db) => _db = db;
+
+    public static readonly string[] BookletLetters = { "A", "B", "C", "D" };
+
+    public static ExamDto ToDto(Exam e) => new(
+        e.Id, e.CourseId, e.Course.Code, e.Course.Name, e.Course.AcademicYear,
+        e.Type, e.Method, e.CompletedStep, e.TotalPoints, e.QuestionCount, e.BookletCount,
+        e.QuestionPoints, e.ProjectMode, e.ProjectWeight,
+        e.OpticalFileName, e.ClassListFileName, e.ExamTypeWarning);
+
+    public static void RequireStep(Exam exam, int step)
+    {
+        if (exam.CompletedStep < step - 1)
+            throw ApiException.BadRequest("Bu adıma geçmeden önce önceki adımı tamamlamalısınız.");
+    }
+
+    private static void Touch(Exam exam, int step)
+    {
+        exam.CompletedStep = Math.Max(exam.CompletedStep, step);
+        exam.UpdatedAt = DateTime.UtcNow;
+    }
+
+    // =====================================================================
+    // 1) Dosya yükleme
+    // =====================================================================
+    public async Task<UploadResultDto> UploadAsync(Exam exam, IFormFile? optical, IFormFile? classList)
+    {
+        if (classList == null || classList.Length == 0)
+            throw ApiException.BadRequest("Sınıf listesi (.xlsx) yüklenmelidir.");
+        if (exam.Method == ExamMethod.MultipleChoice && (optical == null || optical.Length == 0))
+            throw ApiException.BadRequest("Optik dosyası (.txt) yüklenmelidir.");
+
+        List<ListStudent> students;
+        await using (var s = classList.OpenReadStream())
+            students = ExcelService.ReadStudentList(s);
+
+        OpticalParseResult? parsed = null;
+        byte[]? opticalBytes = null;
+        var layout = await _db.OpticalLayouts.FirstOrDefaultAsync(l => l.IsActive)
+                     ?? throw ApiException.BadRequest("Aktif optik form ayarı bulunamadı. Yöneticinize başvurun.");
+
+        if (exam.Method == ExamMethod.MultipleChoice)
+        {
+            using var ms = new MemoryStream();
+            await optical!.CopyToAsync(ms);
+            opticalBytes = ms.ToArray();
+            parsed = OpticalParser.Parse(opticalBytes, layout);
+            if (parsed.Students.Count == 0)
+                throw ApiException.BadRequest("Optik dosyasında öğrenci satırı bulunamadı. Dosyayı ve optik form ayarlarını kontrol edin.");
+        }
+
+        // Önceki verileri temizle (dosya yeniden yüklendiğinde sınav baştan başlar)
+        _db.AnswerKeys.RemoveRange(_db.AnswerKeys.Where(x => x.ExamId == exam.Id));
+        _db.OpticalRecords.RemoveRange(_db.OpticalRecords.Where(x => x.ExamId == exam.Id));
+        _db.ExamResults.RemoveRange(_db.ExamResults.Where(x => x.ExamId == exam.Id));
+        _db.QuestionOutcomes.RemoveRange(_db.QuestionOutcomes.Where(x => x.ExamId == exam.Id));
+        await _db.SaveChangesAsync();
+
+        var records = new List<OpticalRecord>();
+        if (parsed != null)
+        {
+            foreach (var l in parsed.Students.Concat(parsed.AnswerKeys))
+                records.Add(new OpticalRecord
+                {
+                    ExamId = exam.Id, LineNo = l.LineNo, StudentNoRaw = l.StudentNo, NameRaw = l.Name,
+                    ExamTypeCode = l.ExamTypeCode, Booklet = l.Booklet, Answers = l.Answers, IsAnswerKey = l.IsAnswerKey
+                });
+            _db.OpticalRecords.AddRange(records);
+        }
+
+        var results = students.Select(s => new ExamResult
+        {
+            ExamId = exam.Id,
+            StudentNo = s.StudentNo,
+            FullName = s.FullName,
+            Absent = exam.Method == ExamMethod.MultipleChoice, // eşleşince false olur
+        }).ToList();
+        _db.ExamResults.AddRange(results);
+        await _db.SaveChangesAsync();
+
+        // Otomatik eşleştirme
+        if (parsed != null)
+        {
+            var pairs = StudentMatcher.Match(
+                results.Select(r => new MatchStudent(r.Id, r.StudentNo, r.FullName)).ToList(),
+                records.Where(r => !r.IsAnswerKey).Select(r => new MatchRecord(r.Id, r.StudentNoRaw, r.NameRaw)).ToList());
+            var byId = results.ToDictionary(r => r.Id);
+            foreach (var p in pairs)
+            {
+                var r = byId[p.StudentId];
+                r.OpticalRecordId = p.RecordId;
+                r.MatchStatus = p.Type;
+                r.Absent = false;
+            }
+        }
+
+        exam.OpticalFileName = optical?.FileName;
+        exam.OpticalFile = opticalBytes;
+        exam.ClassListFileName = classList.FileName;
+        exam.ExamTypeWarning = parsed == null ? null : OpticalParser.CheckExamType(parsed.Students, exam.Type, layout);
+        if (parsed != null)
+        {
+            exam.QuestionCount = parsed.DetectedQuestionCount;
+            exam.BookletCount = Math.Clamp(parsed.AnswerKeys.Select(k => k.Booklet).Where(b => b.Length > 0).Distinct().Count(), 1, 4);
+        }
+        exam.ProjectMode = ProjectMode.None;
+        exam.ProjectWeight = 0;
+        exam.CompletedStep = 1;
+        exam.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return new UploadResultDto(
+            students.Count,
+            parsed?.Students.Count ?? 0,
+            parsed?.AnswerKeys.Count ?? 0,
+            parsed?.DetectedQuestionCount ?? 0,
+            parsed?.EncodingName,
+            parsed?.Warnings ?? new List<string>(),
+            exam.ExamTypeWarning);
+    }
+
+    // =====================================================================
+    // 2) Cevap anahtarı
+    // =====================================================================
+    public AnswerKeyDto GetAnswerKey(Exam exam)
+    {
+        RequireStep(exam, 2);
+
+        var opticalKeys = exam.OpticalRecords
+            .Where(r => r.IsAnswerKey)
+            .OrderBy(r => r.Booklet).ThenBy(r => r.LineNo)
+            .GroupBy(r => r.Booklet.Length > 0 ? r.Booklet : "A")
+            .Select(g => new BookletKeyDto(g.Key, g.First().Answers.Select(c => c == ' ' ? "" : c.ToString()).ToArray()))
+            .ToList();
+
+        var keys = exam.AnswerKeys.OrderBy(k => k.Booklet).Select(k => new BookletKeyDto(k.Booklet, k.Answers)).ToList();
+        if (keys.Count == 0)
+            keys = BookletLetters.Take(exam.BookletCount)
+                .Select(b => new BookletKeyDto(b, Enumerable.Repeat("", exam.QuestionCount).ToArray()))
+                .ToList();
+
+        var detected = opticalKeys.Count > 0 ? opticalKeys.Max(k => k.Answers.Length) : exam.QuestionCount;
+        return new AnswerKeyDto(exam.TotalPoints, exam.QuestionCount, exam.BookletCount, keys, opticalKeys,
+            exam.QuestionPoints, detected);
+    }
+
+    public async Task SaveAnswerKeyAsync(Exam exam, SaveAnswerKeyRequest req)
+    {
+        RequireStep(exam, 2);
+        if (req.QuestionCount < 1 || req.QuestionCount > 200)
+            throw ApiException.BadRequest("Soru sayısı 1 ile 200 arasında olmalıdır.");
+
+        if (exam.Method == ExamMethod.MultipleChoice)
+        {
+            if (req.TotalPoints <= 0) throw ApiException.BadRequest("Toplam puan 0'dan büyük olmalıdır.");
+            if (req.BookletCount < 1 || req.BookletCount > 4) throw ApiException.BadRequest("Kitapçık sayısı 1 ile 4 arasında olmalıdır.");
+
+            var expected = BookletLetters.Take(req.BookletCount).ToList();
+            var newKeys = new List<AnswerKey>();
+            foreach (var letter in expected)
+            {
+                var k = req.Keys.FirstOrDefault(x => x.Booklet == letter)
+                        ?? throw ApiException.BadRequest($"{letter} kitapçığının cevap anahtarı girilmedi.");
+                if (k.Answers.Length != req.QuestionCount)
+                    throw ApiException.BadRequest($"{letter} kitapçığında {req.QuestionCount} soru için cevap olmalıdır.");
+
+                var normalized = new string[req.QuestionCount];
+                for (int i = 0; i < req.QuestionCount; i++)
+                {
+                    var a = (k.Answers[i] ?? "").Trim().ToUpperInvariant();
+                    if (a == "*") { normalized[i] = "*"; continue; }
+                    var letters = new string(a.Where(ch => Scoring.ValidChoices.Contains(ch)).Distinct().OrderBy(ch => ch).ToArray());
+                    if (letters.Length == 0)
+                        throw ApiException.BadRequest($"{letter} kitapçığı {i + 1}. soru için doğru cevap seçilmedi.");
+                    normalized[i] = letters;
+                }
+                newKeys.Add(new AnswerKey { ExamId = exam.Id, Booklet = letter, Answers = normalized });
+            }
+
+            _db.AnswerKeys.RemoveRange(exam.AnswerKeys.ToList());
+            exam.AnswerKeys.Clear();
+            exam.AnswerKeys.AddRange(newKeys);
+            exam.TotalPoints = req.TotalPoints;
+            exam.BookletCount = req.BookletCount;
+            exam.QuestionPoints = Array.Empty<double>();
+        }
+        else
+        {
+            var qp = req.QuestionPoints ?? Array.Empty<double>();
+            if (qp.Length != req.QuestionCount)
+                throw ApiException.BadRequest("Her soru için puan girilmelidir.");
+            if (qp.Any(p => p <= 0))
+                throw ApiException.BadRequest("Soru puanları 0'dan büyük olmalıdır.");
+            exam.QuestionPoints = qp;
+            exam.TotalPoints = Math.Round(qp.Sum(), 2);
+            exam.BookletCount = 1;
+
+            foreach (var r in exam.Results)
+            {
+                var arr = new double[req.QuestionCount];
+                for (int i = 0; i < arr.Length && i < r.QuestionScores.Length; i++)
+                    arr[i] = Math.Min(r.QuestionScores[i], qp[i]);
+                r.QuestionScores = arr;
+            }
+        }
+
+        // Soru sayısı değiştiyse eski öğrenme çıktısı eşleştirmelerinden aralık dışı kalanları sil
+        foreach (var q in exam.QuestionOutcomes.Where(q => q.QuestionNo > req.QuestionCount).ToList())
+        {
+            _db.QuestionOutcomes.Remove(q);
+            exam.QuestionOutcomes.Remove(q);
+        }
+
+        exam.QuestionCount = req.QuestionCount;
+        Recalculate(exam);
+        Touch(exam, 2);
+        await _db.SaveChangesAsync();
+    }
+
+    // =====================================================================
+    // 3) Veri eşleştirme
+    // =====================================================================
+    public MatchingDto GetMatching(Exam exam)
+    {
+        RequireStep(exam, 3);
+        var recs = exam.OpticalRecords.Where(r => !r.IsAnswerKey).ToDictionary(r => r.Id);
+        var used = exam.Results.Where(r => r.OpticalRecordId != null).Select(r => r.OpticalRecordId!.Value).ToHashSet();
+        var unused = recs.Values.Where(r => !used.Contains(r.Id)).OrderBy(r => r.StudentNoRaw).ToList();
+        var unusedDto = unused.Select(ToRecordDto).ToList();
+        var unusedMatch = unused.Select(r => new MatchRecord(r.Id, r.StudentNoRaw, r.NameRaw)).ToList();
+
+        var rows = exam.Results.OrderBy(r => r.StudentNo).Select(r =>
+        {
+            OpticalRecord? rec = r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var x) ? x : null;
+            var suggestions = rec == null
+                ? StudentMatcher.Suggest(new MatchStudent(r.Id, r.StudentNo, r.FullName), unusedMatch)
+                    .Select(m => ToRecordDto(recs[m.Id])).ToList()
+                : new List<OpticalRecordDto>();
+            return new MatchingRowDto(r.Id, r.StudentNo, r.FullName, rec?.Id, rec == null ? MatchStatus.None : r.MatchStatus,
+                rec?.StudentNoRaw, rec?.NameRaw, suggestions);
+        }).ToList();
+
+        return new MatchingDto(
+            rows.Count,
+            rows.Count(r => r.MatchStatus == MatchStatus.Exact),
+            rows.Count(r => r.MatchStatus == MatchStatus.Fuzzy),
+            rows.Count(r => r.MatchStatus == MatchStatus.Manual),
+            rows.Count(r => r.RecordId == null),
+            rows, unusedDto);
+    }
+
+    private static OpticalRecordDto ToRecordDto(OpticalRecord r) => new(r.Id, r.StudentNoRaw, r.NameRaw, r.Booklet);
+
+    public async Task SaveMatchingAsync(Exam exam, SaveMatchingRequest req)
+    {
+        RequireStep(exam, 3);
+        if (exam.Method == ExamMethod.MultipleChoice)
+        {
+            var recIds = exam.OpticalRecords.Where(r => !r.IsAnswerKey).Select(r => r.Id).ToHashSet();
+            var results = exam.Results.ToDictionary(r => r.Id);
+            foreach (var m in req.Matches)
+            {
+                if (!results.TryGetValue(m.ResultId, out var res)) throw ApiException.BadRequest("Geçersiz öğrenci kaydı.");
+                if (m.RecordId != null && !recIds.Contains(m.RecordId.Value)) throw ApiException.BadRequest("Geçersiz optik kaydı.");
+                if (res.OpticalRecordId == m.RecordId) continue;
+
+                res.OpticalRecordId = m.RecordId;
+                res.MatchStatus = m.RecordId == null ? MatchStatus.None : MatchStatus.Manual;
+                res.Absent = m.RecordId == null;
+            }
+
+            var dup = exam.Results.Where(r => r.OpticalRecordId != null)
+                .GroupBy(r => r.OpticalRecordId).FirstOrDefault(g => g.Count() > 1);
+            if (dup != null)
+                throw ApiException.BadRequest($"Aynı optik kaydı birden fazla öğrenciye atanamaz ({string.Join(", ", dup.Select(d => d.StudentNo))}).");
+        }
+
+        Recalculate(exam);
+        Touch(exam, 3);
+        await _db.SaveChangesAsync();
+    }
+
+    // =====================================================================
+    // 4) Not düzenleme
+    // =====================================================================
+    public GradesDto GetGrades(Exam exam)
+    {
+        RequireStep(exam, 4);
+        var recs = exam.OpticalRecords.ToDictionary(r => r.Id);
+        var rows = exam.Results.OrderBy(r => r.StudentNo).Select(r => new GradeRowDto(
+            r.Id, r.StudentNo, r.FullName, r.Absent,
+            r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var rec) ? rec.Booklet : null,
+            r.Correct, r.Wrong, r.Blank, r.RawScore, r.ManualScore, r.ManualNote, r.Bonus, r.ProjectScore, r.FinalScore,
+            r.QuestionScores)).ToList();
+        return new GradesDto(exam.Method, exam.QuestionCount, exam.QuestionPoints, exam.TotalPoints,
+            exam.ProjectMode, exam.ProjectWeight, rows);
+    }
+
+    public async Task SaveGradesAsync(Exam exam, SaveGradesRequest req)
+    {
+        RequireStep(exam, 4);
+        if (req.ProjectWeight < 0 || req.ProjectWeight > 100)
+            throw ApiException.BadRequest("Proje etkisi 0 ile 100 arasında olmalıdır.");
+
+        var results = exam.Results.ToDictionary(r => r.Id);
+        foreach (var e in req.Rows)
+        {
+            if (!results.TryGetValue(e.ResultId, out var r)) throw ApiException.BadRequest("Geçersiz öğrenci kaydı.");
+
+            if (e.ManualScore != null && (e.ManualScore < 0 || e.ManualScore > exam.TotalPoints))
+                throw ApiException.BadRequest($"{r.StudentNo}: düzeltilmiş puan 0 ile {exam.TotalPoints} arasında olmalıdır.");
+            if (e.Bonus < -100 || e.Bonus > 100)
+                throw ApiException.BadRequest($"{r.StudentNo}: bonus puanı geçersiz.");
+            if (e.ProjectScore != null && (e.ProjectScore < 0 || e.ProjectScore > 100))
+                throw ApiException.BadRequest($"{r.StudentNo}: proje notu 0 ile 100 arasında olmalıdır.");
+
+            r.Absent = e.Absent;
+            r.ManualScore = e.ManualScore;
+            r.ManualNote = string.IsNullOrWhiteSpace(e.ManualNote) ? null : e.ManualNote.Trim();
+            r.Bonus = e.Bonus;
+            r.ProjectScore = e.ProjectScore;
+
+            if (exam.Method == ExamMethod.OpenEnded && e.QuestionScores != null)
+            {
+                if (e.QuestionScores.Length != exam.QuestionCount)
+                    throw ApiException.BadRequest($"{r.StudentNo}: her soru için puan girilmelidir.");
+                for (int i = 0; i < e.QuestionScores.Length; i++)
+                    if (e.QuestionScores[i] < 0 || e.QuestionScores[i] > exam.QuestionPoints[i])
+                        throw ApiException.BadRequest($"{r.StudentNo}: {i + 1}. soru puanı 0 ile {exam.QuestionPoints[i]} arasında olmalıdır.");
+                r.QuestionScores = e.QuestionScores;
+            }
+        }
+
+        exam.ProjectMode = req.ProjectMode;
+        exam.ProjectWeight = req.ProjectMode == ProjectMode.None ? 0 : req.ProjectWeight;
+        Recalculate(exam);
+        Touch(exam, 4);
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task<ProjectImportResultDto> ImportProjectScoresAsync(Exam exam, IFormFile file, ProjectMode mode, double weight)
+    {
+        RequireStep(exam, 4);
+        if (mode == ProjectMode.None) throw ApiException.BadRequest("Proje notunun nasıl ekleneceğini seçin.");
+        if (weight <= 0 || weight > 100) throw ApiException.BadRequest("Proje etkisi 1 ile 100 arasında olmalıdır.");
+
+        List<ProjectScoreRow> rows;
+        await using (var s = file.OpenReadStream())
+            rows = ExcelService.ReadProjectScores(s);
+
+        var byNo = exam.Results.ToDictionary(r => r.StudentNo);
+        int matched = 0;
+        var unmatched = new List<string>();
+        foreach (var row in rows)
+        {
+            if (byNo.TryGetValue(row.StudentNo, out var r)) { r.ProjectScore = row.Score; matched++; }
+            else unmatched.Add($"{row.StudentNo} — {row.FullName}");
+        }
+
+        exam.ProjectMode = mode;
+        exam.ProjectWeight = weight;
+        Recalculate(exam);
+        exam.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return new ProjectImportResultDto(matched, unmatched);
+    }
+
+    // =====================================================================
+    // 5) Öğrenme çıktıları
+    // =====================================================================
+    public async Task<OutcomesDto> GetOutcomesAsync(Exam exam)
+    {
+        RequireStep(exam, 5);
+        var code = exam.Course.Code;
+        var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == code).OrderBy(o => o.Code).ToListAsync();
+        var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == code);
+        var map = Enumerable.Range(1, exam.QuestionCount)
+            .Select(q => new QuestionOutcomeMapDto(q, exam.QuestionOutcomes.Where(x => x.QuestionNo == q).Select(x => x.LearningOutcomeId).ToArray()))
+            .ToList();
+        return new OutcomesDto(code, exam.QuestionCount,
+            outcomes.Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToList(), bologna, map);
+    }
+
+    public async Task SaveOutcomesAsync(Exam exam, SaveOutcomesRequest req)
+    {
+        RequireStep(exam, 5);
+        var code = exam.Course.Code;
+        var validIds = await _db.LearningOutcomes.Where(o => o.CourseCode == code).Select(o => o.Id).ToListAsync();
+        if (validIds.Count == 0)
+            throw ApiException.BadRequest("En az bir öğrenme çıktısı tanımlanmalıdır.");
+
+        var wanted = new HashSet<(int Q, int O)>();
+        foreach (var m in req.Map)
+        {
+            if (m.QuestionNo < 1 || m.QuestionNo > exam.QuestionCount) continue;
+            foreach (var id in m.OutcomeIds)
+            {
+                if (!validIds.Contains(id)) throw ApiException.BadRequest("Geçersiz öğrenme çıktısı.");
+                wanted.Add((m.QuestionNo, id));
+            }
+        }
+
+        // Fark üzerinden güncelle (aynı anahtarlı kaydı silip yeniden eklemek EF'te çakışma yaratır)
+        var existing = exam.QuestionOutcomes.ToList();
+        foreach (var q in existing.Where(q => !wanted.Contains((q.QuestionNo, q.LearningOutcomeId))))
+        {
+            _db.QuestionOutcomes.Remove(q);
+            exam.QuestionOutcomes.Remove(q);
+        }
+        foreach (var (qNo, oId) in wanted.Where(w => !existing.Any(e => e.QuestionNo == w.Q && e.LearningOutcomeId == w.O)))
+            exam.QuestionOutcomes.Add(new QuestionOutcome { ExamId = exam.Id, QuestionNo = qNo, LearningOutcomeId = oId });
+        Touch(exam, 5);
+        await _db.SaveChangesAsync();
+    }
+
+    // =====================================================================
+    // Puan hesabı
+    // =====================================================================
+    /// <summary>Ham puan ve nihai notu yeniden hesaplar. Sınavın AnswerKeys, OpticalRecords ve Results yüklü olmalı.</summary>
+    public static void Recalculate(Exam exam)
+    {
+        var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
+        var recs = exam.OpticalRecords.ToDictionary(r => r.Id);
+
+        foreach (var r in exam.Results)
+        {
+            if (exam.Method == ExamMethod.MultipleChoice)
+            {
+                if (r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var rec) && keys.Count > 0)
+                {
+                    var key = KeyFor(keys, rec.Booklet);
+                    var ev = Scoring.Evaluate(rec.Answers, key.Answers);
+                    r.Correct = ev.Correct;
+                    r.Wrong = ev.Wrong;
+                    r.Blank = ev.Blank;
+                    r.RawScore = Scoring.RawScore(ev.Correct, exam.TotalPoints, exam.QuestionCount);
+                }
+                else
+                {
+                    r.Correct = r.Wrong = r.Blank = 0;
+                    r.RawScore = 0;
+                }
+            }
+            else
+            {
+                r.RawScore = Math.Round(r.QuestionScores.Sum(), 2);
+            }
+
+            r.FinalScore = r.Absent
+                ? 0
+                : Scoring.FinalScore(r.ManualScore ?? r.RawScore, exam.ProjectMode, exam.ProjectWeight, r.ProjectScore, r.Bonus);
+        }
+    }
+
+    /// <summary>Öğrencinin kitapçığına ait anahtar; bulunamazsa A (ya da ilk) kitapçık kullanılır.</summary>
+    public static AnswerKey KeyFor(Dictionary<string, AnswerKey> keys, string booklet)
+    {
+        if (keys.TryGetValue(booklet, out var k)) return k;
+        if (keys.TryGetValue("A", out k)) return k;
+        return keys.Values.First();
+    }
+
+    /// <summary>Sihirbaz adımları için gerekli tüm ilişkilerle sınavı yükleyen sorgu eki.</summary>
+    public static IQueryable<Exam> IncludeAll(IQueryable<Exam> q) => q
+        .Include(e => e.AnswerKeys)
+        .Include(e => e.OpticalRecords)
+        .Include(e => e.Results)
+        .Include(e => e.QuestionOutcomes);
+}

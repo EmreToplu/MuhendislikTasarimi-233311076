@@ -1,0 +1,108 @@
+using System.Text;
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using SinavDegerlendirme.Api.Data;
+using SinavDegerlendirme.Api.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// ---------------------------------------------------------------- Veritabanı
+builder.Services.AddDbContext<AppDbContext>(o =>
+    o.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+
+// ---------------------------------------------------------------- Kimlik doğrulama (JWT)
+var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
+if (jwt.Key.Length < 32)
+    throw new InvalidOperationException("Jwt:Key en az 32 karakter olmalıdır (appsettings.json veya Jwt__Key ortam değişkeni).");
+builder.Services.AddSingleton(jwt);
+builder.Services.AddSingleton<TokenService>();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(o =>
+    {
+        o.MapInboundClaims = true;
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwt.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwt.Issuer,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1),
+        };
+    });
+builder.Services.AddAuthorization();
+
+// Girişe basit hız sınırı: aynı IP'den dakikada 20 deneme
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "bilinmiyor",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+});
+
+// ---------------------------------------------------------------- Servisler
+builder.Services.AddScoped<CourseAccessService>();
+builder.Services.AddScoped<ExamService>();
+builder.Services.AddScoped<ReportService>();
+builder.Services.AddScoped<TermService>();
+
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+var app = builder.Build();
+
+// ---------------------------------------------------------------- Veritabanını hazırla
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    for (int attempt = 1; ; attempt++)
+    {
+        try
+        {
+            await db.Database.EnsureCreatedAsync();
+            await Seed.RunAsync(db, logger);
+            break;
+        }
+        catch (Exception ex) when (attempt < 15)
+        {
+            logger.LogWarning("Veritabanına bağlanılamadı ({Attempt}/15): {Message}. 3 sn sonra tekrar denenecek.", attempt, ex.Message);
+            await Task.Delay(3000);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- HTTP hattı
+var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto };
+forwarded.KnownNetworks.Clear();
+forwarded.KnownProxies.Clear();
+app.UseForwardedHeaders(forwarded);
+
+app.UseMiddleware<ErrorHandlingMiddleware>();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseAuthentication();
+app.UseMiddleware<MustChangePasswordMiddleware>();
+app.UseRateLimiter();
+app.UseAuthorization();
+app.MapControllers();
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+
+app.Run();
+
+public partial class Program { }

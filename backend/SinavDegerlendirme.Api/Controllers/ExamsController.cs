@@ -1,0 +1,88 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Services;
+
+namespace SinavDegerlendirme.Api.Controllers;
+
+/// <summary>Sınav girişi sihirbazı (5 adım). Her uçta ders erişim kontrolü yapılır.</summary>
+[ApiController]
+[Authorize]
+[Route("api/exams/{id:int}")]
+public class ExamsController : ControllerBase
+{
+    private readonly CourseAccessService _access;
+    private readonly ExamService _exams;
+
+    public ExamsController(CourseAccessService access, ExamService exams)
+    {
+        _access = access;
+        _exams = exams;
+    }
+
+    private Task<Exam> LoadAsync(int id) => _access.GetExamAsync(User, id, ExamService.IncludeAll);
+
+    [HttpGet]
+    public async Task<ExamDto> Get(int id) => ExamService.ToDto(await _access.GetExamAsync(User, id));
+
+    // 1) Dosya yükleme
+    [HttpPost("upload")]
+    [RequestSizeLimit(20_000_000)]
+    public async Task<UploadResultDto> Upload(int id, IFormFile? optical, IFormFile? classList)
+    {
+        var exam = await _access.GetExamAsync(User, id);
+        return await _exams.UploadAsync(exam, optical, classList);
+    }
+
+    // 2) Cevap anahtarı
+    [HttpGet("answer-key")]
+    public async Task<AnswerKeyDto> GetAnswerKey(int id) => _exams.GetAnswerKey(await LoadAsync(id));
+
+    [HttpPut("answer-key")]
+    public async Task<IActionResult> SaveAnswerKey(int id, SaveAnswerKeyRequest req)
+    {
+        await _exams.SaveAnswerKeyAsync(await LoadAsync(id), req);
+        return NoContent();
+    }
+
+    // 3) Veri eşleştirme
+    [HttpGet("matching")]
+    public async Task<MatchingDto> GetMatching(int id) => _exams.GetMatching(await LoadAsync(id));
+
+    [HttpPut("matching")]
+    public async Task<IActionResult> SaveMatching(int id, SaveMatchingRequest req)
+    {
+        await _exams.SaveMatchingAsync(await LoadAsync(id), req);
+        return NoContent();
+    }
+
+    // 4) Not düzenleme
+    [HttpGet("grades")]
+    public async Task<GradesDto> GetGrades(int id) => _exams.GetGrades(await LoadAsync(id));
+
+    [HttpPut("grades")]
+    public async Task<IActionResult> SaveGrades(int id, SaveGradesRequest req)
+    {
+        await _exams.SaveGradesAsync(await LoadAsync(id), req);
+        return NoContent();
+    }
+
+    [HttpPost("project-scores")]
+    public async Task<ProjectImportResultDto> ImportProjectScores(int id, IFormFile? file, [FromForm] ProjectMode mode, [FromForm] double weight)
+    {
+        if (file == null || file.Length == 0) throw ApiException.BadRequest("Proje notu Excel dosyası seçilmelidir.");
+        return await _exams.ImportProjectScoresAsync(await LoadAsync(id), file, mode, weight);
+    }
+
+    // 5) Öğrenme çıktıları
+    [HttpGet("outcomes")]
+    public async Task<OutcomesDto> GetOutcomes(int id) => await _exams.GetOutcomesAsync(await LoadAsync(id));
+
+    [HttpPut("outcomes")]
+    public async Task<IActionResult> SaveOutcomes(int id, SaveOutcomesRequest req)
+    {
+        await _exams.SaveOutcomesAsync(await LoadAsync(id), req);
+        return NoContent();
+    }
+}

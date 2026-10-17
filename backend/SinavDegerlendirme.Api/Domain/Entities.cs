@@ -1,0 +1,253 @@
+namespace SinavDegerlendirme.Api.Domain;
+
+// ---------------------------------------------------------------------------
+// Kullanıcılar ve yetki
+// ---------------------------------------------------------------------------
+
+public enum UserRole
+{
+    Admin = 0,            // Sadece yönetim paneli, kendi dersi yok
+    AdminInstructor = 1,  // Yönetim paneli + kendi dersleri + diğer dersler
+    Instructor = 2        // Sadece kendi dersleri
+}
+
+public class User
+{
+    public int Id { get; set; }
+    public string FullName { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string StaffNo { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    public UserRole Role { get; set; } = UserRole.Instructor;
+    public bool MustChangePassword { get; set; } = true;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public List<CourseInstructor> Courses { get; set; } = new();
+}
+
+public enum ResetStatus { Pending = 0, Approved = 1, Rejected = 2 }
+
+public class PasswordResetRequest
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+    public ResetStatus Status { get; set; } = ResetStatus.Pending;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ResolvedAt { get; set; }
+}
+
+// ---------------------------------------------------------------------------
+// Dersler
+// ---------------------------------------------------------------------------
+
+public enum Semester { Guz = 0, Bahar = 1, Yaz = 2 }
+
+public class Course
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string AcademicYear { get; set; } = "";   // örn. "2026-2027"
+    public Semester Semester { get; set; } = Semester.Guz;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public List<CourseInstructor> Instructors { get; set; } = new();
+    public List<Exam> Exams { get; set; } = new();
+}
+
+/// <summary>Ders erişim kuralının kaynağı: öğretim üyesi sadece burada kayıtlı olduğu derse erişir.</summary>
+public class CourseInstructor
+{
+    public int CourseId { get; set; }
+    public Course Course { get; set; } = null!;
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+}
+
+// ---------------------------------------------------------------------------
+// Sınavlar
+// ---------------------------------------------------------------------------
+
+public enum ExamType { Vize = 0, Final = 1, Butunleme = 2 }
+public enum ExamMethod { MultipleChoice = 0, OpenEnded = 1 }
+public enum ProjectMode { None = 0, AddOnTop = 1, Include = 2 }
+public enum MatchStatus { None = 0, Exact = 1, Fuzzy = 2, Manual = 3 }
+
+public class Exam
+{
+    public int Id { get; set; }
+    public int CourseId { get; set; }
+    public Course Course { get; set; } = null!;
+    public ExamType Type { get; set; }
+    public ExamMethod Method { get; set; }
+
+    /// <summary>Tamamlanan son adım (0 = hiçbiri, 5 = sınav girişi bitti).</summary>
+    public int CompletedStep { get; set; }
+
+    public double TotalPoints { get; set; } = 100;
+    public int QuestionCount { get; set; }
+    public int BookletCount { get; set; } = 1;
+
+    /// <summary>Açık uçlu sınavlarda soru başına puanlar.</summary>
+    public double[] QuestionPoints { get; set; } = Array.Empty<double>();
+
+    public ProjectMode ProjectMode { get; set; } = ProjectMode.None;
+    public double ProjectWeight { get; set; }
+
+    public string? OpticalFileName { get; set; }
+    public byte[]? OpticalFile { get; set; }
+    public string? ClassListFileName { get; set; }
+    public string? ExamTypeWarning { get; set; }
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public List<AnswerKey> AnswerKeys { get; set; } = new();
+    public List<OpticalRecord> OpticalRecords { get; set; } = new();
+    public List<ExamResult> Results { get; set; } = new();
+    public List<QuestionOutcome> QuestionOutcomes { get; set; } = new();
+}
+
+public class AnswerKey
+{
+    public int Id { get; set; }
+    public int ExamId { get; set; }
+    public string Booklet { get; set; } = "A";
+
+    /// <summary>
+    /// Her soru için doğru kabul edilen şıklar: "A", iptal sorularda "AC" gibi birden fazla,
+    /// herkese doğru sayılacaksa "*". Boş ("") = henüz girilmedi.
+    /// </summary>
+    public string[] Answers { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>Optik dosyadaki bir öğrenci satırı (cevap anahtarı satırları da IsAnswerKey ile tutulur).</summary>
+public class OpticalRecord
+{
+    public int Id { get; set; }
+    public int ExamId { get; set; }
+    public int LineNo { get; set; }
+    public string StudentNoRaw { get; set; } = "";
+    public string NameRaw { get; set; } = "";
+    public string ExamTypeCode { get; set; } = "";
+    public string Booklet { get; set; } = "";
+    public string Answers { get; set; } = "";
+    public bool IsAnswerKey { get; set; }
+}
+
+/// <summary>Bir öğrencinin bir sınavdaki sonucu. Sınıf listesindeki her öğrenci için bir satır.</summary>
+public class ExamResult
+{
+    public int Id { get; set; }
+    public int ExamId { get; set; }
+    public string StudentNo { get; set; } = "";
+    public string FullName { get; set; } = "";
+
+    public int? OpticalRecordId { get; set; }
+    public MatchStatus MatchStatus { get; set; } = MatchStatus.None;
+    public bool Absent { get; set; } = true;
+
+    public int Correct { get; set; }
+    public int Wrong { get; set; }
+    public int Blank { get; set; }
+
+    public double RawScore { get; set; }
+    public double? ManualScore { get; set; }
+    public string? ManualNote { get; set; }
+    public double Bonus { get; set; }
+    public double? ProjectScore { get; set; }
+    public double FinalScore { get; set; }
+
+    /// <summary>Açık uçlu sınavlarda soru-soru verilen puanlar.</summary>
+    public double[] QuestionScores { get; set; } = Array.Empty<double>();
+}
+
+// ---------------------------------------------------------------------------
+// Öğrenme çıktıları
+// ---------------------------------------------------------------------------
+
+/// <summary>Ders koduna bağlıdır; böylece sonraki dönemlerde aynı ders için hazır gelir.</summary>
+public class LearningOutcome
+{
+    public int Id { get; set; }
+    public string CourseCode { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Description { get; set; } = "";
+}
+
+public class QuestionOutcome
+{
+    public int ExamId { get; set; }
+    public int QuestionNo { get; set; }
+    public int LearningOutcomeId { get; set; }
+    public LearningOutcome LearningOutcome { get; set; } = null!;
+}
+
+public class BolognaOutcome
+{
+    public int Id { get; set; }
+    public string CourseCode { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Description { get; set; } = "";
+}
+
+// ---------------------------------------------------------------------------
+// Sistem ayarları
+// ---------------------------------------------------------------------------
+
+public class GradingScheme
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public bool IsActive { get; set; }
+    public List<GradeRange> Ranges { get; set; } = new();
+}
+
+public class GradeRange
+{
+    public int Id { get; set; }
+    public int GradingSchemeId { get; set; }
+    public string Letter { get; set; } = "";
+    public int Min { get; set; }
+    public int Max { get; set; }
+    public string Description { get; set; } = "";
+    public double Coefficient { get; set; }
+}
+
+public enum MakeupRule
+{
+    MakeupReplacesFinal = 0, // Bütünleme esas alınır (varsayılan)
+    HigherOfBoth = 1         // Final ve bütünlemeden yüksek olan alınır
+}
+
+/// <summary>Tek satırlık ayar tablosu (Id = 1).</summary>
+public class SystemSettings
+{
+    public int Id { get; set; } = 1;
+    public double MidtermWeight { get; set; } = 40;
+    public double FinalWeight { get; set; } = 60;
+    public MakeupRule MakeupRule { get; set; } = MakeupRule.MakeupReplacesFinal;
+}
+
+/// <summary>Optik dosyasındaki alanların yerleri (1 tabanlı, başlangıç ve bitiş dahil).</summary>
+public class OpticalLayout
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public bool IsActive { get; set; }
+
+    public int StudentNoStart { get; set; } = 1;
+    public int StudentNoEnd { get; set; } = 9;
+    public int ExamTypePos { get; set; } = 10;
+    public int NameStart { get; set; } = 11;
+    public int NameEnd { get; set; } = 40;
+    public int BookletPos { get; set; } = 41;
+    public int AnswersStart { get; set; } = 42;
+
+    public string AnswerKeyMarker { get; set; } = "CEVAPANAHTARI";
+    public string MidtermCode { get; set; } = "V";
+    public string FinalCode { get; set; } = "F";
+    public string MakeupCode { get; set; } = "B";
+}

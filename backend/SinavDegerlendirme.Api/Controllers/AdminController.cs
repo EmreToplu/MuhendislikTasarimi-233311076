@@ -1,0 +1,381 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using SinavDegerlendirme.Api.Data;
+using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Logic;
+using SinavDegerlendirme.Api.Services;
+
+namespace SinavDegerlendirme.Api.Controllers;
+
+/// <summary>Yönetim paneli: şifre sıfırlama, kullanıcı işlemleri, notlandırma yönetmeliği, optik form ayarları.</summary>
+[ApiController]
+[Authorize]
+[Route("api/admin")]
+public class AdminController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    public AdminController(AppDbContext db) => _db = db;
+
+    private void EnsureAdmin()
+    {
+        var role = User.Role();
+        if (role != UserRole.Admin && role != UserRole.AdminInstructor)
+            throw ApiException.Forbidden("Yönetim paneline yalnızca yöneticiler erişebilir.");
+    }
+
+    // =================================================================== 1) Şifre sıfırlama talepleri
+
+    [HttpGet("password-requests")]
+    public async Task<List<PasswordRequestDto>> PasswordRequests([FromQuery] ResetStatus status = ResetStatus.Pending)
+    {
+        EnsureAdmin();
+        return await _db.PasswordResetRequests.Include(r => r.User)
+            .Where(r => r.Status == status)
+            .OrderByDescending(r => r.CreatedAt)
+            .Select(r => new PasswordRequestDto(r.Id, r.UserId, r.User.FullName, r.User.Email, r.User.StaffNo, r.Status, r.CreatedAt, r.ResolvedAt))
+            .ToListAsync();
+    }
+
+    /// <summary>Onaylanınca şifre varsayılan sisteme döner (e-posta@öncesi + personel no + *) ve ilk girişte değiştirilmesi istenir.</summary>
+    [HttpPost("password-requests/{id:int}/approve")]
+    public async Task<ApproveResultDto> Approve(int id)
+    {
+        EnsureAdmin();
+        var req = await _db.PasswordResetRequests.Include(r => r.User).FirstOrDefaultAsync(r => r.Id == id)
+                  ?? throw ApiException.NotFound("Talep bulunamadı.");
+        if (req.Status != ResetStatus.Pending) throw ApiException.BadRequest("Bu talep zaten sonuçlandırılmış.");
+
+        var password = PasswordRules.DefaultPassword(req.User.Email, req.User.StaffNo);
+        req.User.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
+        req.User.MustChangePassword = true;
+        req.Status = ResetStatus.Approved;
+        req.ResolvedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return new ApproveResultDto(password);
+    }
+
+    [HttpPost("password-requests/{id:int}/reject")]
+    public async Task<IActionResult> Reject(int id)
+    {
+        EnsureAdmin();
+        var req = await _db.PasswordResetRequests.FindAsync(id) ?? throw ApiException.NotFound("Talep bulunamadı.");
+        if (req.Status != ResetStatus.Pending) throw ApiException.BadRequest("Bu talep zaten sonuçlandırılmış.");
+        req.Status = ResetStatus.Rejected;
+        req.ResolvedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // =================================================================== 2) Kullanıcı işlemleri
+
+    private static AdminUserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Role, u.IsActive,
+        u.MustChangePassword, u.Courses.Select(c => c.CourseId).ToList());
+
+    [HttpGet("users")]
+    public async Task<List<AdminUserDto>> Users()
+    {
+        EnsureAdmin();
+        var users = await _db.Users.Include(u => u.Courses).OrderBy(u => u.FullName).ToListAsync();
+        return users.Select(ToDto).ToList();
+    }
+
+    private async Task<(string name, string email, string staffNo)> ValidateUser(SaveUserRequest req, int? id)
+    {
+        var name = (req.FullName ?? "").Trim();
+        var email = (req.Email ?? "").Trim().ToLowerInvariant();
+        var staffNo = (req.StaffNo ?? "").Trim();
+        if (name.Length == 0) throw ApiException.BadRequest("Ad soyad zorunludur.");
+        if (!email.Contains('@') || email.StartsWith('@')) throw ApiException.BadRequest("Geçerli bir e-posta adresi girin.");
+        if (staffNo.Length == 0) throw ApiException.BadRequest("Personel numarası zorunludur.");
+        if (await _db.Users.AnyAsync(u => u.Email == email && u.Id != id))
+            throw ApiException.BadRequest("Bu e-posta adresiyle kayıtlı bir kullanıcı zaten var.");
+        return (name, email, staffNo);
+    }
+
+    [HttpPost("users")]
+    public async Task<CreateUserResultDto> CreateUser(SaveUserRequest req)
+    {
+        EnsureAdmin();
+        var (name, email, staffNo) = await ValidateUser(req, null);
+        var password = PasswordRules.DefaultPassword(email, staffNo);
+        var user = new User
+        {
+            FullName = name, Email = email, StaffNo = staffNo, Role = req.Role,
+            MustChangePassword = true, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password)
+        };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+        return new CreateUserResultDto(ToDto(user), password);
+    }
+
+    [HttpPut("users/{id:int}")]
+    public async Task<AdminUserDto> UpdateUser(int id, SaveUserRequest req)
+    {
+        EnsureAdmin();
+        var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        var (name, email, staffNo) = await ValidateUser(req, id);
+        user.FullName = name;
+        user.Email = email;
+        user.StaffNo = staffNo;
+        await _db.SaveChangesAsync();
+        return ToDto(user);
+    }
+
+    /// <summary>Yetkilendirme: Öğretim Üyesi ⇄ Admin + Öğretim Üyesi (⇄ Admin).</summary>
+    [HttpPut("users/{id:int}/role")]
+    public async Task<AdminUserDto> SetRole(int id, SetRoleRequest req)
+    {
+        EnsureAdmin();
+        if (id == User.UserId()) throw ApiException.BadRequest("Kendi yetkinizi değiştiremezsiniz.");
+        var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        user.Role = req.Role;
+        await _db.SaveChangesAsync();
+        return ToDto(user);
+    }
+
+    /// <summary>Kullanıcıyı derslere eğitmen olarak atar.</summary>
+    [HttpPut("users/{id:int}/courses")]
+    public async Task<AdminUserDto> SetCourses(int id, SetCoursesRequest req)
+    {
+        EnsureAdmin();
+        var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        if (user.Role == UserRole.Admin) throw ApiException.BadRequest("Yönetici hesabına ders atanamaz.");
+
+        var wanted = req.CourseIds.Distinct().ToHashSet();
+        var valid = await _db.Courses.Where(c => wanted.Contains(c.Id)).Select(c => c.Id).ToListAsync();
+        if (valid.Count != wanted.Count) throw ApiException.BadRequest("Geçersiz ders seçimi.");
+
+        foreach (var ci in user.Courses.Where(c => !wanted.Contains(c.CourseId)).ToList())
+        {
+            _db.CourseInstructors.Remove(ci);
+            user.Courses.Remove(ci);
+        }
+        foreach (var cid in wanted.Where(w => user.Courses.All(c => c.CourseId != w)))
+            user.Courses.Add(new CourseInstructor { CourseId = cid, UserId = id });
+
+        await _db.SaveChangesAsync();
+        return ToDto(user);
+    }
+
+    /// <summary>Sınav verisi olan derslerin eğitmeni silinmez, pasifleştirilir (geçmiş kayıtlar korunur).</summary>
+    [HttpDelete("users/{id:int}")]
+    public async Task<DeleteUserResultDto> DeleteUser(int id)
+    {
+        EnsureAdmin();
+        if (id == User.UserId()) throw ApiException.BadRequest("Kendi hesabınızı silemezsiniz.");
+        var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+
+        var hasExams = await _db.CourseInstructors.AnyAsync(ci => ci.UserId == id && ci.Course.Exams.Any());
+        if (hasExams)
+        {
+            user.IsActive = false;
+            await _db.SaveChangesAsync();
+            return new DeleteUserResultDto(true);
+        }
+
+        _db.PasswordResetRequests.RemoveRange(_db.PasswordResetRequests.Where(r => r.UserId == id));
+        _db.CourseInstructors.RemoveRange(user.Courses);
+        _db.Users.Remove(user);
+        await _db.SaveChangesAsync();
+        return new DeleteUserResultDto(false);
+    }
+
+    [HttpPost("users/{id:int}/activate")]
+    public async Task<IActionResult> Activate(int id)
+    {
+        EnsureAdmin();
+        var user = await _db.Users.FindAsync(id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        user.IsActive = true;
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpGet("courses")]
+    public async Task<List<AdminCourseDto>> Courses()
+    {
+        EnsureAdmin();
+        return await _db.Courses.OrderByDescending(c => c.AcademicYear).ThenBy(c => c.Code)
+            .Select(c => new AdminCourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester)).ToListAsync();
+    }
+
+    // =================================================================== 3) Notlandırma yönetmeliği
+
+    [HttpGet("grading")]
+    public async Task<GradingDto> Grading()
+    {
+        EnsureAdmin();
+        var s = await _db.SystemSettings.FirstAsync();
+        var schemes = await _db.GradingSchemes.Include(x => x.Ranges).OrderBy(x => x.Id).ToListAsync();
+        return new GradingDto(s.MidtermWeight, s.FinalWeight, s.MakeupRule,
+            schemes.Select(x => new GradingSchemeDto(x.Id, x.Name, x.IsActive,
+                x.Ranges.OrderByDescending(r => r.Min)
+                    .Select(r => new GradeRangeDto(r.Letter, r.Min, r.Max, r.Description, r.Coefficient)).ToList())).ToList());
+    }
+
+    [HttpPut("grading/weights")]
+    public async Task<IActionResult> SaveWeights(SaveWeightsRequest req)
+    {
+        EnsureAdmin();
+        var err = GradeCalculator.ValidateWeights(req.MidtermWeight, req.FinalWeight);
+        if (err != null) throw ApiException.BadRequest(err);
+        var s = await _db.SystemSettings.FirstAsync();
+        s.MidtermWeight = req.MidtermWeight;
+        s.FinalWeight = req.FinalWeight;
+        s.MakeupRule = req.MakeupRule;
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    private static List<GradeRange> ToRanges(SaveSchemeRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Name)) throw ApiException.BadRequest("Şema adı zorunludur.");
+        var ranges = req.Ranges.Select(r => new GradeRange
+        {
+            Letter = (r.Letter ?? "").Trim().ToUpperInvariant(),
+            Min = r.Min,
+            Max = r.Max,
+            Description = (r.Description ?? "").Trim(),
+            Coefficient = r.Coefficient
+        }).ToList();
+        var err = GradeCalculator.Validate(ranges);
+        if (err != null) throw ApiException.BadRequest(err);
+        return ranges;
+    }
+
+    [HttpPost("grading/schemes")]
+    public async Task<IActionResult> CreateScheme(SaveSchemeRequest req)
+    {
+        EnsureAdmin();
+        _db.GradingSchemes.Add(new GradingScheme { Name = req.Name.Trim(), Ranges = ToRanges(req) });
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpPut("grading/schemes/{id:int}")]
+    public async Task<IActionResult> UpdateScheme(int id, SaveSchemeRequest req)
+    {
+        EnsureAdmin();
+        var scheme = await _db.GradingSchemes.Include(s => s.Ranges).FirstOrDefaultAsync(s => s.Id == id) ?? throw ApiException.NotFound("Şema bulunamadı.");
+        var ranges = ToRanges(req);
+        _db.GradeRanges.RemoveRange(scheme.Ranges.ToList());
+        scheme.Ranges.Clear();
+        scheme.Ranges.AddRange(ranges);
+        scheme.Name = req.Name.Trim();
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpPost("grading/schemes/{id:int}/activate")]
+    public async Task<IActionResult> ActivateScheme(int id)
+    {
+        EnsureAdmin();
+        var all = await _db.GradingSchemes.ToListAsync();
+        if (all.All(s => s.Id != id)) throw ApiException.NotFound("Şema bulunamadı.");
+        foreach (var s in all) s.IsActive = s.Id == id;
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpDelete("grading/schemes/{id:int}")]
+    public async Task<IActionResult> DeleteScheme(int id)
+    {
+        EnsureAdmin();
+        var scheme = await _db.GradingSchemes.FindAsync(id) ?? throw ApiException.NotFound("Şema bulunamadı.");
+        if (scheme.IsActive) throw ApiException.BadRequest("Seçili (aktif) şema silinemez. Önce başka bir şemayı seçin.");
+        _db.GradingSchemes.Remove(scheme);
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // =================================================================== 4) Optik form ayarları
+
+    [HttpGet("optical-layouts")]
+    public async Task<List<OpticalLayout>> Layouts()
+    {
+        EnsureAdmin();
+        return await _db.OpticalLayouts.OrderBy(l => l.Id).ToListAsync();
+    }
+
+    private static void ValidateLayout(OpticalLayout l)
+    {
+        if (string.IsNullOrWhiteSpace(l.Name)) throw ApiException.BadRequest("Ayar adı zorunludur.");
+        var ranges = new (string name, int s, int e)[]
+        {
+            ("Öğrenci No", l.StudentNoStart, l.StudentNoEnd),
+            ("Sınav Türü", l.ExamTypePos, l.ExamTypePos),
+            ("Ad Soyad", l.NameStart, l.NameEnd),
+            ("Kitapçık", l.BookletPos, l.BookletPos),
+        };
+        foreach (var (name, s, e) in ranges)
+            if (s < 1 || e < s) throw ApiException.BadRequest($"{name} alanının başlangıç/bitiş sütunu geçersiz.");
+        if (l.AnswersStart < 1) throw ApiException.BadRequest("Cevaplar başlangıç sütunu geçersiz.");
+        for (int i = 0; i < ranges.Length; i++)
+            for (int j = i + 1; j < ranges.Length; j++)
+                if (ranges[i].s <= ranges[j].e && ranges[j].s <= ranges[i].e)
+                    throw ApiException.BadRequest($"{ranges[i].name} ve {ranges[j].name} alanları çakışıyor.");
+        if (ranges.Any(r => r.e >= l.AnswersStart))
+            throw ApiException.BadRequest("Cevaplar, diğer tüm alanlardan sonra başlamalıdır.");
+    }
+
+    private static void Copy(OpticalLayout from, OpticalLayout to)
+    {
+        to.Name = from.Name.Trim();
+        to.StudentNoStart = from.StudentNoStart; to.StudentNoEnd = from.StudentNoEnd;
+        to.ExamTypePos = from.ExamTypePos;
+        to.NameStart = from.NameStart; to.NameEnd = from.NameEnd;
+        to.BookletPos = from.BookletPos;
+        to.AnswersStart = from.AnswersStart;
+        to.AnswerKeyMarker = (from.AnswerKeyMarker ?? "").Trim().ToUpperInvariant();
+        to.MidtermCode = (from.MidtermCode ?? "").Trim().ToUpperInvariant();
+        to.FinalCode = (from.FinalCode ?? "").Trim().ToUpperInvariant();
+        to.MakeupCode = (from.MakeupCode ?? "").Trim().ToUpperInvariant();
+    }
+
+    [HttpPost("optical-layouts")]
+    public async Task<OpticalLayout> CreateLayout(OpticalLayout req)
+    {
+        EnsureAdmin();
+        ValidateLayout(req);
+        var l = new OpticalLayout();
+        Copy(req, l);
+        l.IsActive = !await _db.OpticalLayouts.AnyAsync();
+        _db.OpticalLayouts.Add(l);
+        await _db.SaveChangesAsync();
+        return l;
+    }
+
+    [HttpPut("optical-layouts/{id:int}")]
+    public async Task<OpticalLayout> UpdateLayout(int id, OpticalLayout req)
+    {
+        EnsureAdmin();
+        ValidateLayout(req);
+        var l = await _db.OpticalLayouts.FindAsync(id) ?? throw ApiException.NotFound("Ayar bulunamadı.");
+        Copy(req, l);
+        await _db.SaveChangesAsync();
+        return l;
+    }
+
+    [HttpPost("optical-layouts/{id:int}/activate")]
+    public async Task<IActionResult> ActivateLayout(int id)
+    {
+        EnsureAdmin();
+        var all = await _db.OpticalLayouts.ToListAsync();
+        if (all.All(l => l.Id != id)) throw ApiException.NotFound("Ayar bulunamadı.");
+        foreach (var l in all) l.IsActive = l.Id == id;
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [HttpDelete("optical-layouts/{id:int}")]
+    public async Task<IActionResult> DeleteLayout(int id)
+    {
+        EnsureAdmin();
+        var l = await _db.OpticalLayouts.FindAsync(id) ?? throw ApiException.NotFound("Ayar bulunamadı.");
+        if (l.IsActive) throw ApiException.BadRequest("Aktif ayar silinemez.");
+        _db.OpticalLayouts.Remove(l);
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+}

@@ -1,0 +1,243 @@
+// Sunucu (ASP.NET Core) DTO'larının TypeScript karşılıkları.
+
+export type UserRole = "Admin" | "AdminInstructor" | "Instructor";
+export type ExamType = "Vize" | "Final" | "Butunleme";
+export type ExamMethod = "MultipleChoice" | "OpenEnded";
+export type ProjectMode = "None" | "AddOnTop" | "Include";
+export type MatchStatus = "None" | "Exact" | "Fuzzy" | "Manual";
+export type Semester = "Guz" | "Bahar" | "Yaz";
+export type ResetStatus = "Pending" | "Approved" | "Rejected";
+export type MakeupRule = "MakeupReplacesFinal" | "HigherOfBoth";
+
+export interface UserInfo {
+  id: number;
+  fullName: string;
+  email: string;
+  staffNo: string;
+  role: UserRole;
+  mustChangePassword: boolean;
+}
+export interface LoginResponse { token: string; user: UserInfo }
+
+export interface ExamSummary {
+  id: number;
+  type: ExamType;
+  method: ExamMethod;
+  completedStep: number;
+  isCompleted: boolean;
+  studentCount: number;
+  average: number | null;
+  updatedAt: string;
+}
+
+export interface Course {
+  id: number;
+  code: string;
+  name: string;
+  academicYear: string;
+  semester: Semester;
+  instructors: string[];
+  exams: ExamSummary[];
+  canEvaluateTerm: boolean;
+  isMine: boolean;
+}
+
+export interface Exam {
+  id: number;
+  courseId: number;
+  courseCode: string;
+  courseName: string;
+  academicYear: string;
+  type: ExamType;
+  method: ExamMethod;
+  completedStep: number;
+  totalPoints: number;
+  questionCount: number;
+  bookletCount: number;
+  questionPoints: number[];
+  projectMode: ProjectMode;
+  projectWeight: number;
+  opticalFileName: string | null;
+  classListFileName: string | null;
+  examTypeWarning: string | null;
+}
+
+export interface UploadResult {
+  studentCount: number;
+  opticalRecordCount: number;
+  answerKeyCount: number;
+  detectedQuestionCount: number;
+  encodingName: string | null;
+  warnings: string[];
+  examTypeWarning: string | null;
+}
+
+export interface BookletKey { booklet: string; answers: string[] }
+export interface AnswerKeyData {
+  totalPoints: number;
+  questionCount: number;
+  bookletCount: number;
+  keys: BookletKey[];
+  opticalKeys: BookletKey[];
+  questionPoints: number[];
+  detectedQuestionCount: number;
+}
+
+export interface OpticalRecord { id: number; studentNo: string; name: string; booklet: string }
+export interface MatchingRow {
+  resultId: number;
+  studentNo: string;
+  fullName: string;
+  recordId: number | null;
+  matchType: MatchStatus;
+  recordStudentNo: string | null;
+  recordName: string | null;
+  suggestions: OpticalRecord[];
+}
+export interface MatchingData {
+  totalStudents: number;
+  exactCount: number;
+  fuzzyCount: number;
+  manualCount: number;
+  unmatchedCount: number;
+  students: MatchingRow[];
+  unusedRecords: OpticalRecord[];
+}
+
+export interface GradeRow {
+  resultId: number;
+  studentNo: string;
+  fullName: string;
+  absent: boolean;
+  booklet: string | null;
+  correct: number;
+  wrong: number;
+  blank: number;
+  rawScore: number;
+  manualScore: number | null;
+  manualNote: string | null;
+  bonus: number;
+  projectScore: number | null;
+  finalScore: number;
+  questionScores: number[];
+}
+export interface GradesData {
+  method: ExamMethod;
+  questionCount: number;
+  questionPoints: number[];
+  totalPoints: number;
+  projectMode: ProjectMode;
+  projectWeight: number;
+  rows: GradeRow[];
+}
+
+export interface Outcome { id: number; code: string; description: string }
+export interface QuestionOutcomeMap { questionNo: number; outcomeIds: number[] }
+export interface OutcomesData {
+  courseCode: string;
+  questionCount: number;
+  outcomes: Outcome[];
+  bolognaAvailable: number;
+  map: QuestionOutcomeMap[];
+}
+
+export interface ScoreSummary { count: number; mean: number; median: number; stdDev: number; min: number; max: number }
+export interface HistogramBin { label: string; from: number; to: number; count: number }
+export interface QuestionStat {
+  questionNo: number;
+  correctAnswer: string;
+  correctRate: number;
+  choices: Record<string, number>;
+  maxPoints: number;
+  averageScore: number;
+}
+export interface BookletStats { booklet: string; studentCount: number; questions: QuestionStat[] }
+export interface OutcomeStat { code: string; description: string; questions: number[]; successRate: number }
+export interface StudentAnswer { questionNo: number; given: string; correct: string; status: string; score: number; maxPoints: number }
+export interface ReportStudent {
+  studentNo: string;
+  fullName: string;
+  absent: boolean;
+  booklet: string | null;
+  correct: number;
+  wrong: number;
+  blank: number;
+  finalScore: number;
+  answers: StudentAnswer[];
+}
+export interface Report {
+  exam: Exam;
+  summary: ScoreSummary;
+  absentCount: number;
+  histogram: HistogramBin[];
+  booklets: BookletStats[];
+  outcomes: OutcomeStat[];
+  students: ReportStudent[];
+}
+
+export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }
+export interface TermRow {
+  studentNo: string;
+  fullName: string;
+  midterm: number | null;
+  midtermAbsent: boolean;
+  final: number | null;
+  finalAbsent: boolean;
+  makeup: number | null;
+  makeupAbsent: boolean;
+  usedMakeup: boolean;
+  termScore: number | null;
+  letter: string | null;
+}
+export interface TermData {
+  available: boolean;
+  reason: string | null;
+  midtermWeight: number;
+  finalWeight: number;
+  makeupRule: MakeupRule;
+  hasMakeup: boolean;
+  ranges: GradeRange[];
+  rows: TermRow[];
+  letterCounts: { letter: string; count: number }[];
+}
+
+// ---------------------------------------------------------------- Yönetim
+export interface PasswordRequest {
+  id: number;
+  userId: number;
+  fullName: string;
+  email: string;
+  staffNo: string;
+  status: ResetStatus;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+export interface AdminUser {
+  id: number;
+  fullName: string;
+  email: string;
+  staffNo: string;
+  role: UserRole;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  courseIds: number[];
+}
+export interface AdminCourse { id: number; code: string; name: string; academicYear: string; semester: Semester }
+export interface GradingScheme { id: number; name: string; isActive: boolean; ranges: GradeRange[] }
+export interface GradingData { midtermWeight: number; finalWeight: number; makeupRule: MakeupRule; schemes: GradingScheme[] }
+export interface OpticalLayout {
+  id: number;
+  name: string;
+  isActive: boolean;
+  studentNoStart: number;
+  studentNoEnd: number;
+  examTypePos: number;
+  nameStart: number;
+  nameEnd: number;
+  bookletPos: number;
+  answersStart: number;
+  answerKeyMarker: string;
+  midtermCode: string;
+  finalCode: string;
+  makeupCode: string;
+}

@@ -1,0 +1,175 @@
+# Sınav Değerlendirme Sistemi
+
+Selçuk Üniversitesi · Bitirme Projesi
+
+Öğretim üyelerinin sınav sonrası değerlendirme işini tek bir web sisteminde yapmasını sağlar. Akış şöyledir: optik okuyucu dosyası → cevap anahtarı → öğrenci eşleştirme → not düzenleme → öğrenme çıktıları → sonuç raporu → dönem sonu harf notu.
+
+| Katman | Teknoloji |
+|---|---|
+| Sunucu | ASP.NET Core 8 (C#), Entity Framework Core, PostgreSQL, JWT, ClosedXML (Excel) |
+| Arayüz | React 18 + TypeScript, Vite, Tailwind CSS, TanStack Query, Recharts |
+| Dağıtım | Docker Compose + Nginx, GitHub Actions (CI) |
+
+Ayrıntılı tasarım için `PLAN.md` dosyasına bakın.
+
+---
+
+## 1. Hızlı başlangıç (Docker ile — önerilen)
+
+Bilgisayarınızda yalnızca **Docker Desktop** kurulu olmalıdır.
+
+```bash
+cd proje
+docker compose up --build
+```
+
+Ardından tarayıcıda **http://localhost:8080** adresini açın.
+
+Veritabanı ilk açılışta otomatik oluşturulur ve varsayılan veriler eklenir.
+
+> Gerçek kullanıma geçmeden önce `.env.example` dosyasını `.env` adıyla kopyalayın ve `DB_PASSWORD` ile `JWT_KEY` değerlerini değiştirin.
+
+---
+
+## 2. Geliştirme ortamında çalıştırma (Docker olmadan, Windows)
+
+Gerekenler:
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [Node.js 20+](https://nodejs.org)
+- [PostgreSQL 16](https://www.postgresql.org/download/windows/). Kurulumda `postgres` kullanıcısının şifresini `postgres` yapın ya da `backend/SinavDegerlendirme.Api/appsettings.json` içindeki bağlantı cümlesini kendi şifrenize göre düzenleyin.
+
+İki ayrı terminal açın.
+
+**Terminal 1 — Sunucu (API):**
+```bash
+cd proje/backend/SinavDegerlendirme.Api
+dotnet run
+```
+API `http://localhost:5000` adresinde çalışır. API belgeleri `http://localhost:5000/swagger` adresindedir.
+
+**Terminal 2 — Arayüz:**
+```bash
+cd proje/frontend
+npm install
+npm run dev
+```
+Tarayıcıda **http://localhost:5173** adresini açın. `/api` istekleri otomatik olarak 5000 portuna yönlendirilir.
+
+---
+
+## 3. Varsayılan hesaplar
+
+İlk girişte her kullanıcıdan yeni şifre belirlemesi istenir.
+
+| Rol | E-posta | İlk şifre |
+|---|---|---|
+| Admin (yalnızca yönetim paneli) | `admin@selcuk.edu.tr` | `admin00001*` |
+| Öğretim Üyesi | `ogretim@selcuk.edu.tr` | `ogretim12345*` |
+
+Şifre kuralı şudur: **e-postanın @ öncesi + personel numarası + \***. Örneğin `ali@selcuk.edu.tr` ve `12345` için şifre `ali12345*` olur. Yeni kullanıcıların ilk şifresi ve onaylanan şifre sıfırlama talepleri bu kuralla üretilir.
+
+---
+
+## 4. Örnek dosyalarla deneme
+
+`ornek-dosyalar/` klasöründe sistemi denemek için hazır dosyalar var:
+
+| Dosya | İçerik |
+|---|---|
+| `vize_optik.txt` | 20 soru, A/B kitapçığı, **Windows-1254** kodlamalı. Bir öğrencinin numarası farklı yazılmış, 2 öğrenci sınava girmemiş. |
+| `final_optik.txt` | 30 soru, UTF-8 |
+| `butunleme_optik.txt` | 25 soru, 8 öğrenci |
+| `sinif_listesi.xlsx` | 30 öğrenci (1. sütun Öğrenci No, 2. sütun Ad Soyad) |
+| `butunleme_sinif_listesi.xlsx` | Bütünlemeye giren 8 öğrenci |
+| `proje_notlari.xlsx` | Öğrenci No, Ad Soyad, Proje Notu |
+
+Önerilen deneme sırası:
+1. `ogretim@selcuk.edu.tr` ile giriş yapın ve şifrenizi değiştirin.
+2. **Yeni Ders Ekle** ile `BIL203 – Veri Yapıları` dersini oluşturun. Bu ders kodu Bologna listesinde de tanımlı.
+3. **Vize → Yeni sınav girişi → Çoktan seçmeli** yolunu izleyin. `vize_optik.txt` ve `sinif_listesi.xlsx` dosyalarını yükleyin. 2. adımda **Optikten Seç** düğmesine basın.
+4. Aynı adımları Final ve Bütünleme için de yapın. Ardından **Dönem Değerlendirme** kartı açılır.
+
+> Deneme: Vize sınavına `final_optik.txt` dosyasını yükleyin. Sistem şu uyarıyı verir: *"Vize sınavını seçtiniz ancak optik dosyada 10. sütunda "F" yazıyor…"*
+
+---
+
+## 5. Optik dosya biçimi
+
+Varsayılan sütunlar aşağıdaki gibidir. **Yönetim Paneli → Optik Form Ayarları** ekranından kod değiştirmeden güncellenebilir.
+
+```
+211100011FEMRE TOPLU                    AABCDAABBBACBEDABCEDDAEBCDDAACB
+│        ││                             ││
+│        ││                             │└ 42 → satır sonu: cevaplar (soru sayısı serbest)
+│        ││                             └ 41: kitapçık türü
+│        │└ 11–40: ad soyad
+│        └ 10: sınav türü (V = Vize, F = Final, B = Bütünleme)
+└ 1–9: öğrenci numarası
+```
+
+Cevap anahtarı satırlarında öğrenci numarası `XXXXXXXXX`, isim alanında `CEVAPANAHTARIA`, `CEVAPANAHTARIB` … yazar:
+```
+XXXXXXXXXFCEVAPANAHTARIA                A...
+XXXXXXXXXFCEVAPANAHTARIB                B...
+```
+
+Dosya önce UTF-8 olarak okunur. Geçersiz bayt varsa Türkçe Windows-1254 kodlamasıyla yeniden okunur.
+
+---
+
+## 6. Hesaplama kuralları
+
+- **Ham puan:** doğru sayısı × (toplam puan / soru sayısı). Yanlış doğruyu götürmez. İptal edilen soruda birden fazla şık doğru sayılabilir ya da soru herkese doğru sayılabilir.
+- **Proje notu** (100 üzerinden, etkisi örneğin 30 puan):
+  - *Sınav puanının üzerine ekle:* `Sınav + Proje × 30/100`
+  - *Sınav puanına dahil et:* `Sınav × 70/100 + Proje × 30/100`
+- **Bonus:** tüm öğrencilere ya da yalnızca seçili öğrencilere eklenir. Nihai not en fazla 100 olur.
+- **Dönem puanı:** `Vize × %40 + Final × %60`. Ağırlıklar yönetim panelinden değiştirilebilir, toplamları 100 olmalıdır.
+- **Bütünleme:** finalin yerine geçer ve aynı ağırlığı taşır. Varsayılan kural *bütünleme esas alınır* şeklindedir. Yönetim panelinden *yüksek olan alınır* kuralına çevrilebilir.
+- **Harf notu:** dönem puanı tam sayıya yuvarlanır ve seçili şemaya göre harfe çevrilir. Varsayılan şema: AA 88–100, BA 80–87, BB 73–79, CB 66–72, CC 60–65, DC 50–59, FF 0–49.
+- **Sınava girmeyen (G):** ilgili sınav puanı 0 kabul edilir.
+
+---
+
+## 7. Klasör yapısı
+
+```
+proje/
+├─ backend/
+│  ├─ SinavDegerlendirme.Api/
+│  │  ├─ Domain/        Veritabanı varlıkları (Entity)
+│  │  ├─ Data/          DbContext, başlangıç verileri, Seed/bologna.csv
+│  │  ├─ Logic/         Saf hesaplama: OpticalParser, StudentMatcher, Scoring, GradeCalculator, TermCalculator, Statistics
+│  │  ├─ Services/      Sihirbaz adımları, rapor, dönem, Excel, JWT, ders erişim kontrolü
+│  │  ├─ Controllers/   Auth, Courses, Exams, Reports, Admin
+│  │  └─ Program.cs
+│  └─ SinavDegerlendirme.Tests/   xUnit birim testleri
+├─ frontend/
+│  ├─ public/selcuk-logo.svg
+│  ├─ src/
+│  │  ├─ api/           Sunucu istemcisi ve tipler
+│  │  ├─ auth/          Oturum yönetimi
+│  │  ├─ components/    Ortak bileşenler (Layout, Modal, Alert…)
+│  │  └─ pages/         Giriş, Ders Panosu, Ders, Sihirbaz (exam/), Rapor, Dönem, Yönetim (admin/)
+│  └─ nginx.conf
+├─ ornek-dosyalar/
+├─ docker-compose.yml
+└─ .github/workflows/ci.yml
+```
+
+---
+
+## 8. Testler
+
+```bash
+cd backend
+dotnet test
+```
+
+Testler optik ayrıştırma (kodlama, değişken soru sayısı, cevap anahtarı satırları), puanlama, öğrenci eşleştirme, harf notu sınırları, bütünleme kuralı ve istatistikleri kapsar. Her push'ta GitHub Actions üç işi çalıştırır: backend testleri, frontend derlemesi ve Docker imajlarının derlenmesi.
+
+---
+
+## 9. Bologna öğrenme çıktıları
+
+**Bologna'dan getir** düğmesi, `backend/SinavDegerlendirme.Api/Data/Seed/bologna.csv` dosyasındaki listeyi kullanır. Dosya biçimi: `DersKodu;ÖÇKodu;Açıklama`. Bu dosya yalnızca veritabanı ilk kez oluşturulurken okunur. Yeni dersler eklemek için dosyayı güncelleyin ve veritabanını sıfırlayın, ya da çıktıları sınav girişinin 5. adımında elle ekleyin.
