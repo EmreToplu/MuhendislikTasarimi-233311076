@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { Alert, ErrorText, Logo, Modal } from "../components/ui";
+import { Alert, ErrorText, Modal } from "../components/ui";
+import { AuthButton, AuthError, AuthField, AuthShell } from "../components/AuthShell";
 
 export default function LoginPage() {
   const { user, login } = useAuth();
@@ -30,44 +31,28 @@ export default function LoginPage() {
   };
 
   return (
-    <AuthShell>
-      <form onSubmit={submit} className="space-y-4">
-        <div>
-          <label className="label" htmlFor="email">E-posta</label>
-          <input id="email" type="email" className="input" autoComplete="username" required
-            value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ad.soyad@selcuk.edu.tr" />
+    <AuthShell title="Giriş yapın" subtitle="Kurumsal e-posta adresiniz ve şifrenizle devam edin.">
+      <form onSubmit={submit} className="space-y-5">
+        <AuthField id="email" label="E-posta" icon="mail" type="email" autoComplete="username" required autoFocus
+          value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ad.soyad@selcuk.edu.tr" />
+        <AuthField id="password" label="Şifre" icon="lock" type="password" autoComplete="current-password" required
+          value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••"
+          action={
+            <button type="button" onClick={() => setForgotOpen(true)}
+              className="text-sm font-medium text-stone-500 transition hover:text-stone-900">
+              Şifremi unuttum
+            </button>
+          } />
+        <AuthError error={error} />
+        <div className="pt-1">
+          <AuthButton busy={busy}>{busy ? "Giriş yapılıyor…" : "Giriş yap"}</AuthButton>
         </div>
-        <div>
-          <label className="label" htmlFor="password">Şifre</label>
-          <input id="password" type="password" className="input" autoComplete="current-password" required
-            value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
-        <ErrorText error={error} />
-        <button className="btn-primary w-full py-2.5" disabled={busy}>{busy ? "Giriş yapılıyor…" : "Giriş Yap"}</button>
-        <button type="button" className="w-full text-center text-sm text-stone-600 hover:text-brand-dark hover:underline"
-          onClick={() => setForgotOpen(true)}>
-          Şifremi unuttum
-        </button>
       </form>
+      <p className="mt-8 text-sm text-stone-500">
+        Hesabınız yok mu? Sistem yöneticinizden hesap açılmasını isteyin.
+      </p>
       <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} initialEmail={email} />
     </AuthShell>
-  );
-}
-
-export function AuthShell({ children, title = "Sınav Değerlendirme Sistemi" }: { children: React.ReactNode; title?: string }) {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-brand-dark px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <span className="rounded-full bg-white p-1.5 shadow-lg ring-4 ring-brand-gold">
-            <Logo size={112} />
-          </span>
-          <h1 className="mt-4 text-xl font-semibold text-white">{title}</h1>
-          <p className="text-sm text-brand-gold">Selçuk Üniversitesi</p>
-        </div>
-        <div className="card p-6">{children}</div>
-      </div>
-    </div>
   );
 }
 

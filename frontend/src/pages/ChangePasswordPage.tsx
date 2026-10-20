@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { Alert, ErrorText } from "../components/ui";
-import { AuthShell } from "./LoginPage";
+import { AuthButton, AuthError, AuthField, AuthShell } from "../components/AuthShell";
 
 /** İlk girişte veya şifresi sıfırlanan kullanıcı, platformu kullanmadan önce şifresini değiştirir. */
 export default function ChangePasswordPage() {
@@ -34,31 +33,26 @@ export default function ChangePasswordPage() {
   };
 
   return (
-    <AuthShell title="Yeni Şifre Belirleyin">
-      <form onSubmit={submit} className="space-y-4">
-        <Alert kind="info">
-          Merhaba <b>{user.fullName}</b>. Güvenliğiniz için platformu kullanmadan önce yeni bir şifre belirlemelisiniz.
-        </Alert>
-        <div>
-          <label className="label">Mevcut şifre</label>
-          <input type="password" className="input" required value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
+    <AuthShell
+      title="Yeni şifre belirleyin"
+      subtitle={<>Merhaba <span className="font-medium text-stone-700">{user.fullName}</span>. Güvenliğiniz için devam etmeden önce kendinize ait bir şifre belirleyin.</>}
+    >
+      <form onSubmit={submit} className="space-y-5">
+        <AuthField id="current" label="Mevcut şifre" icon="lock" type="password" required autoFocus
+          value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
+        <AuthField id="next" label="Yeni şifre" icon="lock" type="password" required minLength={6}
+          value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" hint="En az 6 karakter." />
+        <AuthField id="again" label="Yeni şifre (tekrar)" icon="lock" type="password" required
+          value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password"
+          error={mismatch ? "Şifreler aynı değil." : undefined} />
+        <AuthError error={error} />
+        <div className="pt-1">
+          <AuthButton busy={busy} disabled={mismatch}>Şifreyi kaydet</AuthButton>
         </div>
-        <div>
-          <label className="label">Yeni şifre</label>
-          <input type="password" className="input" required minLength={6} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
-          <p className="mt-1 text-xs text-stone-500">En az 6 karakter.</p>
-        </div>
-        <div>
-          <label className="label">Yeni şifre (tekrar)</label>
-          <input type="password" className="input" required value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
-          {mismatch && <p className="mt-1 text-xs text-red-600">Şifreler aynı değil.</p>}
-        </div>
-        <ErrorText error={error} />
-        <button className="btn-primary w-full py-2.5" disabled={busy || mismatch}>Şifreyi Kaydet</button>
-        <button type="button" onClick={logout} className="w-full text-center text-sm text-stone-600 hover:underline">
-          Çıkış yap
-        </button>
       </form>
+      <button type="button" onClick={logout} className="mt-6 text-sm font-medium text-stone-500 transition hover:text-stone-900">
+        ← Farklı bir hesapla giriş yap
+      </button>
     </AuthShell>
   );
 }
