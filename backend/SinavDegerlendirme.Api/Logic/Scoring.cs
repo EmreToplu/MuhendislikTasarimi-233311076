@@ -46,23 +46,26 @@ public static class Scoring
         => Math.Round(correct * PointPerQuestion(totalPoints, questionCount), 2);
 
     /// <summary>
-    /// Nihai not:
-    ///  - Proje yok: Sınav
-    ///  - Üzerine ekle: Sınav + Proje × etki/100   (proje 100 üzerinden → etki puanına çevrilip eklenir)
-    ///  - Dahil et:     Sınav × (100−etki)/100 + Proje × etki/100
-    /// Ardından bonus eklenir; sonuç 0–maksimum aralığına sınırlanır ve 2 haneye yuvarlanır.
+    /// Nihai not (birden fazla proje notu olabilir, her birinin yöntemi ve etkisi ayrıdır):
+    ///  - "Sınava dahil et" projelerinin etkileri toplamı (D) sınavdan düşülür: Sınav × (100 − D) / 100
+    ///  - Her proje kendi etkisi kadar eklenir: Proje × etki / 100   (proje 100 üzerinden)
+    ///  - Son olarak bonus eklenir; sonuç 0–maksimum aralığına sınırlanır ve 2 haneye yuvarlanır.
+    /// Örnek: Sınav 60, P1 dahil 20 (80), P2 üzerine ekle 10 (90) → 60×0,8 + 80×0,2 + 90×0,1 = 73
     /// </summary>
-    public static double FinalScore(double examScore, ProjectMode mode, double weight, double? projectScore, double bonus, double max = 100)
+    public static double FinalScore(double examScore, IEnumerable<ProjectInput> projects, double bonus, double max = 100)
     {
-        double p = projectScore ?? 0;
-        double s = mode switch
-        {
-            ProjectMode.AddOnTop => examScore + p * weight / 100.0,
-            ProjectMode.Include => examScore * (100.0 - weight) / 100.0 + p * weight / 100.0,
-            _ => examScore
-        };
+        var list = projects.Where(p => p.Mode != ProjectMode.None).ToList();
+        double included = Math.Min(100, list.Where(p => p.Mode == ProjectMode.Include).Sum(p => p.Weight));
+        double s = examScore * (100.0 - included) / 100.0;
+        foreach (var p in list) s += (p.Score ?? 0) * p.Weight / 100.0;
         s += bonus;
         s = Math.Clamp(s, 0, max);
         return Math.Round(s, 2, MidpointRounding.AwayFromZero);
     }
+
+    /// <summary>Tek projeli kısa yol.</summary>
+    public static double FinalScore(double examScore, ProjectMode mode, double weight, double? projectScore, double bonus, double max = 100)
+        => FinalScore(examScore, new[] { new ProjectInput(mode, weight, projectScore) }, bonus, max);
 }
+
+public record ProjectInput(ProjectMode Mode, double Weight, double? Score);

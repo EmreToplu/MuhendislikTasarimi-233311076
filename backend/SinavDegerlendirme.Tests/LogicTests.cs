@@ -132,6 +132,25 @@ public class ScoringTests
     }
 
     [Fact]
+    public void Birden_fazla_proje_kendi_ayariyla_uygulanir()
+    {
+        // 60×0,80 + 80×0,20 (dahil) + 90×0,10 (üzerine) + 2 bonus = 48 + 16 + 9 + 2 = 75
+        var projects = new[]
+        {
+            new ProjectInput(ProjectMode.Include, 20, 80),
+            new ProjectInput(ProjectMode.AddOnTop, 10, 90),
+        };
+        Assert.Equal(75, Scoring.FinalScore(60, projects, 2));
+    }
+
+    [Fact]
+    public void Otomatik_eslestirme_aciklamasi()
+    {
+        Assert.Equal("1. hane farklı (optikte 3, listede 2); başka benzer numara yok.", StudentMatcher.Explain("211100014", "311100014"));
+        Assert.Contains("eksik", StudentMatcher.Explain("211100014", "21110014"));
+    }
+
+    [Fact]
     public void Bonus_eklenir_ve_100_ile_sinirlanir()
     {
         Assert.Equal(65, Scoring.FinalScore(60, ProjectMode.None, 0, null, 5));

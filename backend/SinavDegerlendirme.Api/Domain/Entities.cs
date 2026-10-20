@@ -17,6 +17,8 @@ public class User
     public string FullName { get; set; } = "";
     public string Email { get; set; } = "";
     public string StaffNo { get; set; } = "";
+    /// <summary>Akademik unvan (örn. "Dr. Öğr. Üyesi"). Raporlarda adın önüne yazılır.</summary>
+    public string Title { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public UserRole Role { get; set; } = UserRole.Instructor;
     public bool MustChangePassword { get; set; } = true;
@@ -51,6 +53,9 @@ public class Course
     public string Name { get; set; } = "";
     public string AcademicYear { get; set; } = "";   // örn. "2026-2027"
     public Semester Semester { get; set; } = Semester.Guz;
+    public string Department { get; set; } = "";     // örn. "Bilgisayar Mühendisliği"
+    public string EducationType { get; set; } = "";  // örn. "Normal Öğretim / İkinci Öğretim"
+    public string ClassLevel { get; set; } = "";     // örn. "1"
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<CourseInstructor> Instructors { get; set; } = new();
@@ -93,8 +98,15 @@ public class Exam
     /// <summary>Açık uçlu sınavlarda soru başına puanlar.</summary>
     public double[] QuestionPoints { get; set; } = Array.Empty<double>();
 
+    // Eski sürümden kalan tekli proje alanları (yalnızca veri taşıma için okunur).
     public ProjectMode ProjectMode { get; set; } = ProjectMode.None;
     public double ProjectWeight { get; set; }
+
+    /// <summary>Herkese verilen ortak bonus. Öğrenciye özel bonus bunun üzerine eklenir.</summary>
+    public double CommonBonus { get; set; }
+
+    /// <summary>Sınav tarihi (henüz girilmiyor; raporda XX-XX-XXXX yazılır).</summary>
+    public string? ExamDate { get; set; }
 
     public string? OpticalFileName { get; set; }
     public byte[]? OpticalFile { get; set; }
@@ -108,6 +120,29 @@ public class Exam
     public List<OpticalRecord> OpticalRecords { get; set; } = new();
     public List<ExamResult> Results { get; set; } = new();
     public List<QuestionOutcome> QuestionOutcomes { get; set; } = new();
+    public List<ExamProject> Projects { get; set; } = new();
+}
+
+/// <summary>
+/// Sınava eklenen bir proje notu. Birden fazla olabilir; her birinin yöntemi ve etkisi ayrıdır.
+/// Pasif proje hesaba katılmaz; sınav girişi tamamlanırken pasif projeler silinir.
+/// </summary>
+public class ExamProject
+{
+    public int Id { get; set; }
+    public int ExamId { get; set; }
+    public string Name { get; set; } = "";
+    public ProjectMode Mode { get; set; } = ProjectMode.AddOnTop;
+    public double Weight { get; set; }
+    public bool IsActive { get; set; } = true;
+    /// <summary>Öğrenci no → proje notu (100 üzerinden), JSON olarak saklanır.</summary>
+    public string ScoresJson { get; set; } = "{}";
+
+    public Dictionary<string, double> GetScores()
+        => System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, double>>(ScoresJson) ?? new();
+
+    public void SetScores(Dictionary<string, double> scores)
+        => ScoresJson = System.Text.Json.JsonSerializer.Serialize(scores);
 }
 
 public class AnswerKey
@@ -156,8 +191,9 @@ public class ExamResult
     public double RawScore { get; set; }
     public double? ManualScore { get; set; }
     public string? ManualNote { get; set; }
+    /// <summary>Öğrenciye özel bonus (ortak bonusa ek olarak). Negatif olabilir.</summary>
     public double Bonus { get; set; }
-    public double? ProjectScore { get; set; }
+    public double? ProjectScore { get; set; } // eski sürüm alanı
     public double FinalScore { get; set; }
 
     /// <summary>Açık uçlu sınavlarda soru-soru verilen puanlar.</summary>

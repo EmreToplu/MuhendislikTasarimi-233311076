@@ -1,0 +1,615 @@
+using System.Drawing;
+using Microsoft.EntityFrameworkCore;
+using OfficeOpenXml;
+using OfficeOpenXml.Drawing.Chart;
+using OfficeOpenXml.Style;
+using SinavDegerlendirme.Api.Data;
+using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Logic;
+
+namespace SinavDegerlendirme.Api.Services;
+
+/// <summary>
+/// "Sınav Başarısı Analiz ve Değerlendirme Formu" Excel çıktısı (EPPlus).
+/// Üç sayfa: Analiz, Liste, İOK Kağıt. Hepsi yatay A4'e (genişlik) sığacak şekilde ayarlanır;
+/// üst bilgi bloğu her basılı sayfada tekrarlanır.
+/// </summary>
+public class ExcelReportService
+{
+    static ExcelReportService()
+    {
+        // EPPlus ticari olmayan kullanımda ücretsizdir (bitirme projesi).
+        ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+    }
+
+    private readonly AppDbContext _db;
+    private readonly ReportService _reports;
+
+    public ExcelReportService(AppDbContext db, ReportService reports)
+    {
+        _db = db;
+        _reports = reports;
+    }
+
+    // ---------------------------------------------------------------- renkler ve sabitler
+    private static readonly Color Accent = ColorTranslator.FromHtml("#F97316");
+    private static readonly Color AccentSoft = ColorTranslator.FromHtml("#FFF7ED");
+    private static readonly Color Ink = ColorTranslator.FromHtml("#1C1917");
+    private static readonly Color Muted = ColorTranslator.FromHtml("#78716C");
+    private static readonly Color Line = ColorTranslator.FromHtml("#D6D3D1");
+    private static readonly Color Zebra = ColorTranslator.FromHtml("#F5F5F4");
+    private static readonly Color Red = ColorTranslator.FromHtml("#DC2626");
+    private const string Font = "Calibri";
+    private const int HeaderRows = 6;
+
+    /// <summary>Formdaki sabit not aralıkları (yüksekten düşüğe).</summary>
+    private static readonly (int Min, int Max)[] Ranges =
+    {
+        (88, 100), (80, 87), (73, 79), (66, 72), (60, 65), (55, 59), (50, 54), (16, 49), (0, 15),
+    };
+
+    private record Context(Exam Exam, Course Course, ReportDto Report, string Instructor, List<LearningOutcome> Outcomes,
+        Dictionary<int, HashSet<int>> OutcomeQuestions, string Date);
+
+    public async Task<(byte[] Bytes, string FileName)> BuildAsync(Exam exam, int requestingUserId)
+    {
+        var report = await _reports.BuildAsync(exam);
+        var course = await _db.Courses.Include(c => c.Instructors).ThenInclude(i => i.User).FirstAsync(c => c.Id == exam.CourseId);
+
+        var instructorUser = course.Instructors.Select(i => i.User).FirstOrDefault(u => u.Id == requestingUserId)
+                             ?? course.Instructors.Select(i => i.User).FirstOrDefault();
+        var instructor = instructorUser == null ? "" : $"{instructorUser.Title} {instructorUser.FullName}".Trim();
+
+        var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code).ToListAsync();
+        var map = outcomes.ToDictionary(o => o.Id, o => exam.QuestionOutcomes.Where(q => q.LearningOutcomeId == o.Id).Select(q => q.QuestionNo).ToHashSet());
+
+        var ctx = new Context(exam, course, report, instructor, outcomes, map, Today());
+
+        using var pkg = new ExcelPackage();
+        pkg.Workbook.Properties.Title = "Sınav Başarısı Analiz ve Değerlendirme Formu";
+        pkg.Workbook.Properties.Company = "Selçuk Üniversitesi";
+
+        var analysis = pkg.Workbook.Worksheets.Add("Analiz");
+        var list = pkg.Workbook.Worksheets.Add("Liste");
+        var iok = pkg.Workbook.Worksheets.Add("İOK Kağıt");
+
+        BuildAnalysis(analysis, ctx, 1, 3);
+        BuildList(list, ctx, 2, 3);
+        BuildIok(iok, ctx, 3, 3);
+
+        var fileName = $"{course.Code}_{OpticalParser.ExamTypeName(exam.Type)}_Analiz.xlsx";
+        return (await pkg.GetAsByteArrayAsync(), fileName);
+    }
+
+    private static string Today()
+    {
+        DateTime now;
+        try { now = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Europe/Istanbul"); }
+        catch { now = DateTime.UtcNow.AddHours(3); }
+        return now.ToString("dd.MM.yyyy");
+    }
+
+    private static string EduShort(string t)
+    {
+        bool n = t.Contains("Normal", StringComparison.OrdinalIgnoreCase);
+        bool i = t.Contains("İkinci", StringComparison.OrdinalIgnoreCase);
+        return n && i ? "NÖ+İÖ" : i ? "İÖ" : n ? "NÖ" : "";
+    }
+
+    private static string SemesterName(Semester s) => s switch { Semester.Guz => "GÜZ", Semester.Bahar => "BAHAR", _ => "YAZ" };
+
+    private static string Up(string s) => s.ToUpper(new System.Globalization.CultureInfo("tr-TR"));
+
+    // ================================================================ ortak üst bilgi
+
+    /// <summary>Logo, başlık satırları ve sağdaki revizyon tarihi / sayfa no kutusu (satır 1–6).</summary>
+    private static void Header(ExcelWorksheet ws, Context c, int lastCol, int page, int pages)
+    {
+        var e = c.Exam;
+        ws.Cells.Style.Font.Name = Font;
+        ws.Cells.Style.Font.Size = 10;
+
+        int boxFrom = lastCol - 5;        // sağ kutu: 6 sütun
+        int titleTo = boxFrom - 1;
+
+        // Logo
+        var logoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "selcuk-logo.png");
+        if (File.Exists(logoPath))
+        {
+            var pic = ws.Drawings.AddPicture("logo", new FileInfo(logoPath));
+            pic.SetPosition(0, 6, 0, 10);
+            pic.SetSize(78, 78);
+        }
+
+        var dept = string.IsNullOrWhiteSpace(c.Course.Department) ? "" : Up(c.Course.Department) + " BÖLÜMÜ";
+        var edu = EduShort(c.Course.EducationType);
+        var lines = new[]
+        {
+            ("T.C.", 11f),
+            ("SELÇUK ÜNİVERSİTESİ", 12f),
+            (dept, 11f),
+            ($"{c.Course.Name}{(edu.Length > 0 ? $" ({edu})" : "")} DERSİ", 11f),
+            ("SINAV BAŞARISI ANALİZ VE DEĞERLENDİRME FORMU", 12f),
+        };
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var r = ws.Cells[i + 1, 2, i + 1, titleTo];
+            r.Merge = true;
+            r.Value = lines[i].Item1;
+            r.Style.Font.Bold = true;
+            r.Style.Font.Size = lines[i].Item2;
+            r.Style.Font.Color.SetColor(i == 4 ? Accent : Ink);
+            r.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            r.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+            ws.Row(i + 1).Height = 17;
+        }
+
+        // Sağ kutu: Revizyon tarihi ve sayfa no
+        var info = new[] { ("Revizyon Tarihi:", c.Date), ("Sayfa No:", $"{page} / {pages}"), ("Sınav:", $"{OpticalParser.ExamTypeName(e.Type)}") };
+        for (int i = 0; i < info.Length; i++)
+        {
+            int row = i + 2;
+            var l = ws.Cells[row, boxFrom, row, boxFrom + 2];
+            l.Merge = true; l.Value = info[i].Item1;
+            l.Style.Font.Color.SetColor(Muted);
+            var v = ws.Cells[row, boxFrom + 3, row, lastCol];
+            v.Merge = true; v.Value = info[i].Item2; v.Style.Font.Bold = true;
+            Box(ws.Cells[row, boxFrom, row, lastCol]);
+        }
+
+        // Alt çizgi
+        var line = ws.Cells[HeaderRows, 1, HeaderRows, lastCol];
+        line.Style.Border.Bottom.Style = ExcelBorderStyle.Medium;
+        line.Style.Border.Bottom.Color.SetColor(Accent);
+        ws.Row(HeaderRows).Height = 6;
+    }
+
+    private static void Print(ExcelWorksheet ws, int lastCol, int lastRow, string repeatRows)
+    {
+        var ps = ws.PrinterSettings;
+        ps.PaperSize = ePaperSize.A4;
+        ps.Orientation = eOrientation.Landscape;
+        ps.FitToPage = true;
+        ps.FitToWidth = 1;
+        ps.FitToHeight = 0;
+        ps.TopMargin = 0.4m; ps.BottomMargin = 0.55m; ps.LeftMargin = 0.3m; ps.RightMargin = 0.3m;
+        ps.HeaderMargin = 0.2m; ps.FooterMargin = 0.25m;
+        ps.HorizontalCentered = true;
+        ps.PrintArea = ws.Cells[1, 1, lastRow, lastCol];
+        ps.RepeatRows = ws.Cells[repeatRows];
+        ws.HeaderFooter.OddFooter.RightAlignedText = "&P / &N";
+        ws.HeaderFooter.OddFooter.LeftAlignedText = "Sınav Değerlendirme Sistemi";
+        ws.View.ShowGridLines = false;
+    }
+
+    private static void Box(ExcelRange r, ExcelBorderStyle style = ExcelBorderStyle.Thin)
+    {
+        r.Style.Border.Top.Style = r.Style.Border.Bottom.Style = r.Style.Border.Left.Style = r.Style.Border.Right.Style = style;
+        r.Style.Border.Top.Color.SetColor(Line); r.Style.Border.Bottom.Color.SetColor(Line);
+        r.Style.Border.Left.Color.SetColor(Line); r.Style.Border.Right.Color.SetColor(Line);
+    }
+
+    private static void Band(ExcelRange r, string text)
+    {
+        r.Merge = true;
+        r.Value = text;
+        r.Style.Font.Bold = true;
+        r.Style.Font.Color.SetColor(Color.White);
+        r.Style.Fill.PatternType = ExcelFillStyle.Solid;
+        r.Style.Fill.BackgroundColor.SetColor(Accent);
+        r.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        r.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+    }
+
+    private static void SoftHead(ExcelRange r)
+    {
+        r.Style.Font.Bold = true;
+        r.Style.Font.Color.SetColor(Ink);
+        r.Style.Fill.PatternType = ExcelFillStyle.Solid;
+        r.Style.Fill.BackgroundColor.SetColor(AccentSoft);
+        r.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        r.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+    }
+
+    // ================================================================ ANALİZ
+
+    private static void BuildAnalysis(ExcelWorksheet ws, Context c, int page, int pages)
+    {
+        var e = c.Exam;
+        var rep = c.Report;
+        int q = Math.Max(1, e.QuestionCount);
+        int qc = Math.Max(q, 28);       // soru sütunları (bilgi blokları için en az 28)
+        int last = 1 + qc;
+
+        ws.Column(1).Width = 26;
+        for (int col = 2; col <= last; col++) ws.Column(col).Width = 4.4;
+
+        Header(ws, c, last, page, pages);
+
+        // ---------- Bilgi blokları (satır 8–17)
+        int top = 8;
+        var present = rep.Students.Where(s => !s.Absent).Select(s => s.FinalScore).ToList();
+        var above15 = present.Where(x => x > 15).ToList();
+
+        // Ders bilgileri: A + B..L
+        Band(ws.Cells[top, 1, top, 12], "DERS BİLGİLERİ");
+        var course = c.Course;
+        var ders = new (string, string)[]
+        {
+            ("Adı", course.Name),
+            ("Öğretim Türü", Up(course.EducationType)),
+            ("Kodu", course.Code),
+            ("Öğretim Yılı", course.AcademicYear.Replace("-", " - ")),
+            ("Sınıfı", course.ClassLevel),
+            ("Dönemi", SemesterName(course.Semester)),
+            ("Öğretim Elemanı", Up(c.Instructor)),
+            ("Öğrenci Sayısı", rep.Students.Count.ToString()),
+        };
+        for (int i = 0; i < ders.Length; i++)
+        {
+            int r = top + 1 + i;
+            ws.Cells[r, 1].Value = ders[i].Item1 + ":";
+            ws.Cells[r, 1].Style.Font.Bold = true;
+            var v = ws.Cells[r, 2, r, 12];
+            v.Merge = true;
+            v.Value = ders[i].Item2;
+            Box(ws.Cells[r, 1, r, 12]);
+            if (i % 2 == 1) Fill(ws.Cells[r, 1, r, 12], Zebra);
+        }
+
+        // Sınav bilgileri: N..R etiket, S..U değer
+        Band(ws.Cells[top, 14, top, 21], "SINAV BİLGİLERİ");
+        var sinav = new (string, object)[]
+        {
+            ("Türü", OpticalParser.ExamTypeName(e.Type)),
+            ("Tarihi", string.IsNullOrWhiteSpace(e.ExamDate) ? "XX-XX-XXXX" : e.ExamDate!),
+            ("Grup (Kitapçık) Sayısı", e.Method == ExamMethod.MultipleChoice ? e.BookletCount : 1),
+            ("Soru Sayısı", e.QuestionCount),
+            ("Öğrenci Sayısı", rep.Students.Count),
+            ("Girmeyen Öğr. Sayısı", rep.AbsentCount),
+            ("Std. Sapma", rep.Summary.StdDev),
+            ("Ort. (0–15 Dahil)", present.Count == 0 ? 0 : Math.Round(present.Average(), 2)),
+            ("Ort. (0–15 Hariç)", above15.Count == 0 ? 0 : Math.Round(above15.Average(), 2)),
+        };
+        for (int i = 0; i < sinav.Length; i++)
+        {
+            int r = top + 1 + i;
+            var l = ws.Cells[r, 14, r, 18]; l.Merge = true; l.Value = sinav[i].Item1 + ":"; l.Style.Font.Bold = true;
+            var v = ws.Cells[r, 19, r, 21]; v.Merge = true; v.Value = sinav[i].Item2;
+            v.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            if (sinav[i].Item2 is double) v.Style.Numberformat.Format = "0.00";
+            Box(ws.Cells[r, 14, r, 21]);
+            if (i % 2 == 1) Fill(ws.Cells[r, 14, r, 21], Zebra);
+        }
+
+        // Aralık tablosu: W..X aralık, Y..Z sayı, AA..AB yüzde
+        int a0 = 23;
+        Band(ws.Cells[top, a0, top, a0 + 1], "ARALIK");
+        Band(ws.Cells[top, a0 + 2, top, a0 + 3], "ÖĞ. SAY.");
+        Band(ws.Cells[top, a0 + 4, top, a0 + 5], "YÜZDE");
+        var rounded = present.Select(x => (int)Math.Round(x, MidpointRounding.AwayFromZero)).ToList();
+        var counts = Ranges.Select(rg => rounded.Count(x => x >= rg.Min && x <= rg.Max)).ToArray();
+        for (int i = 0; i < Ranges.Length; i++)
+        {
+            int r = top + 1 + i;
+            Merge(ws, r, a0, a0 + 1, $"{Ranges[i].Min} - {Ranges[i].Max}");
+            Merge(ws, r, a0 + 2, a0 + 3, counts[i]);
+            Merge(ws, r, a0 + 4, a0 + 5, present.Count == 0 ? "% 0" : $"% {Math.Round(100.0 * counts[i] / present.Count)}");
+            ws.Cells[r, a0, r, a0 + 5].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            Box(ws.Cells[r, a0, r, a0 + 5]);
+            if (i % 2 == 1) Fill(ws.Cells[r, a0, r, a0 + 5], Zebra);
+        }
+
+        // ---------- Öğrenim çıktıları + Sınavın değerlendirmesi
+        int ocTop = top + 1 + Math.Max(sinav.Length, Ranges.Length) + 1;
+        int evalFrom = last - 6;
+        Band(ws.Cells[ocTop, 1, ocTop, evalFrom - 2], "ÖĞRENİM ÇIKTILARI");
+        Band(ws.Cells[ocTop, evalFrom, ocTop, last], "SINAVIN DEĞERLENDİRMESİ");
+        int ocRows = Math.Max(c.Outcomes.Count, 6);
+        for (int i = 0; i < ocRows; i++)
+        {
+            int r = ocTop + 1 + i;
+            var o = i < c.Outcomes.Count ? c.Outcomes[i] : null;
+            ws.Cells[r, 1].Value = o == null ? "" : $"{i + 1}. {o.Code}";
+            ws.Cells[r, 1].Style.Font.Bold = true;
+            var d = ws.Cells[r, 2, r, evalFrom - 2];
+            d.Merge = true;
+            d.Value = o?.Description ?? "";
+            d.Style.WrapText = true;
+            Box(ws.Cells[r, 1, r, evalFrom - 2]);
+            if (i % 2 == 1) Fill(ws.Cells[r, 1, r, evalFrom - 2], Zebra);
+            ws.Row(r).Height = 18;
+        }
+        var ev = ws.Cells[ocTop + 1, evalFrom, ocTop + ocRows, last];
+        ev.Merge = true;
+        ev.Value = "Bu bölüm ileride yapay zekâ destekli sınav değerlendirmesi ile otomatik olarak doldurulacaktır.";
+        ev.Style.WrapText = true;
+        ev.Style.Font.Italic = true;
+        ev.Style.Font.Color.SetColor(Muted);
+        ev.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        ev.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+        Box(ev, ExcelBorderStyle.Thin);
+
+        // ---------- Soruların öğrenim çıktıları ile ilişkilendirilmesi
+        int mTop = ocTop + ocRows + 2;
+        int mLast = 1 + Math.Max(q, 20);   // soru tablosu genişliği
+        ws.Row(mTop - 1).PageBreak = true;  // soru tablosu, istatistikler ve grafikler 2. sayfada
+        Band(ws.Cells[mTop, 1, mTop, last], "SORULARIN DERS ÖĞRENİM ÇIKTILARI İLE İLİŞKİLENDİRİLMESİ");
+        ws.Cells[mTop + 1, 1].Value = "SORU NO";
+        SoftHead(ws.Cells[mTop + 1, 1, mTop + 1, mLast]);
+        for (int k = 1; k <= q; k++) ws.Cells[mTop + 1, 1 + k].Value = k;
+        int mRows = Math.Max(c.Outcomes.Count, 1);
+        for (int i = 0; i < mRows; i++)
+        {
+            int r = mTop + 2 + i;
+            var o = i < c.Outcomes.Count ? c.Outcomes[i] : null;
+            ws.Cells[r, 1].Value = o == null ? "—" : $"Öğrenim Çıktısı - {i + 1} ({o.Code})";
+            ws.Cells[r, 1].Style.Font.Bold = true;
+            if (o != null && c.OutcomeQuestions.TryGetValue(o.Id, out var qs))
+                foreach (var qn in qs.Where(x => x <= q))
+                {
+                    var cell = ws.Cells[r, 1 + qn];
+                    cell.Value = "x";
+                    cell.Style.Font.Bold = true;
+                    cell.Style.Font.Color.SetColor(Accent);
+                }
+            ws.Cells[r, 2, r, mLast].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            Box(ws.Cells[r, 1, r, mLast]);
+            if (i % 2 == 1) Fill(ws.Cells[r, 1, r, mLast], Zebra);
+        }
+
+        // ---------- Sorunun puanı / sınıf ortalaması / zorluk derecesi
+        int sTop = mTop + 2 + mRows + 1;
+        ws.Cells[sTop, 1].Value = "SORUNUN";
+        SoftHead(ws.Cells[sTop, 1, sTop, mLast]);
+        for (int k = 1; k <= q; k++) ws.Cells[sTop, 1 + k].Value = k;
+
+        var mainStats = rep.Booklets.FirstOrDefault()?.Questions ?? new List<QuestionStatDto>();
+        int rPoint = sTop + 1, rAvg = sTop + 2, rDiff = sTop + 3;
+        ws.Cells[rPoint, 1].Value = "Puanı";
+        ws.Cells[rAvg, 1].Value = "Sınıf Ortalaması";
+        ws.Cells[rDiff, 1].Value = "Zorluk Derecesi *";
+        for (int k = 1; k <= q; k++)
+        {
+            var st = mainStats.FirstOrDefault(x => x.QuestionNo == k);
+            double max = st?.MaxPoints ?? 0, avg = st?.AverageScore ?? 0;
+            ws.Cells[rPoint, 1 + k].Value = Math.Round(max, 2);
+            ws.Cells[rAvg, 1 + k].Value = Math.Round(avg, 2);
+            ws.Cells[rAvg, 1 + k].Style.Numberformat.Format = "0.00";
+            int diff = Difficulty(max <= 0 ? 0 : avg / max);
+            ws.Cells[rDiff, 1 + k].Value = diff;
+            if (diff >= 5) ws.Cells[rDiff, 1 + k].Style.Font.Color.SetColor(Red);
+        }
+        for (int r = rPoint; r <= rDiff; r++)
+        {
+            ws.Cells[r, 1].Style.Font.Bold = true;
+            ws.Cells[r, 1].Style.HorizontalAlignment = ExcelHorizontalAlignment.Right;
+            ws.Cells[r, 2, r, mLast].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            ws.Cells[r, 2, r, mLast].Style.Font.Size = 9;
+            Box(ws.Cells[r, 1, r, mLast]);
+        }
+        Fill(ws.Cells[rAvg, 1, rAvg, mLast], Zebra);
+        var legend = ws.Cells[rDiff + 1, 1, rDiff + 1, last];
+        legend.Merge = true;
+        legend.Value = "* Zorluk derecesi (sınıf ortalamasının soru puanına oranı):  Çok Kolay 1 (%80+)   ·   Kolay 2 (%60–80)   ·   Orta 3 (%40–60)   ·   Zor 4 (%20–40)   ·   Çok Zor 5 (%20 altı)";
+        legend.Style.Font.Italic = true;
+        legend.Style.Font.Size = 9;
+        legend.Style.Font.Color.SetColor(Muted);
+        legend.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+
+        // ---------- Grafikler
+        int cTop = rDiff + 3;
+        int chartRows = 15;
+
+        // Histogram verisi: gizli yardımcı sütunlar (artan sırada)
+        int hx = last + 3;
+        var asc = Ranges.Reverse().ToArray();
+        var ascCounts = counts.Reverse().ToArray();
+        for (int i = 0; i < asc.Length; i++)
+        {
+            ws.Cells[cTop + i, hx].Value = asc[i].Min == 0 ? "0-15" : $"{asc[i].Min}-{asc[i].Max}";
+            ws.Cells[cTop + i, hx + 1].Value = present.Count == 0 ? 0 : Math.Round(100.0 * ascCounts[i] / present.Count);
+        }
+        ws.Column(hx).Hidden = true;
+        ws.Column(hx + 1).Hidden = true;
+
+        var c1 = (ExcelBarChart)ws.Drawings.AddChart("sorular", eChartType.ColumnClustered);
+        c1.Title.Text = "Sorulara Göre Ortalama Puanlar";
+        c1.Title.Font.Size = 11;
+        c1.Title.Font.Bold = true;
+        var s1 = c1.Series.Add(ws.Cells[rPoint, 2, rPoint, 1 + q], ws.Cells[sTop, 2, sTop, 1 + q]);
+        s1.Header = "Soru puanı";
+        s1.Fill.Color = ColorTranslator.FromHtml("#E7E5E4");
+        var s2 = c1.Series.Add(ws.Cells[rAvg, 2, rAvg, 1 + q], ws.Cells[sTop, 2, sTop, 1 + q]);
+        s2.Header = "Sınıf ortalaması";
+        s2.Fill.Color = Accent;
+        c1.Overlap = 100;
+        c1.GapWidth = 50;
+        c1.Legend.Position = eLegendPosition.Bottom;
+        c1.YAxis.MinValue = 0;
+        c1.SetPosition(cTop - 1, 0, 0, 0);
+        int c1Width = (int)(26 * 7 + (q <= 20 ? 18 : 20) * 4.4 * 7);
+        c1.SetSize(c1Width, chartRows * 20);
+
+        var c2 = (ExcelBarChart)ws.Drawings.AddChart("histogram", eChartType.ColumnClustered);
+        c2.Title.Text = "Tüm Notlar İçin Histogram (%)";
+        c2.Title.Font.Size = 11;
+        c2.Title.Font.Bold = true;
+        var h = c2.Series.Add(ws.Cells[cTop, hx + 1, cTop + asc.Length - 1, hx + 1], ws.Cells[cTop, hx, cTop + asc.Length - 1, hx]);
+        h.Header = "Yüzde";
+        h.Fill.Color = Accent;
+        c2.GapWidth = 60;
+        c2.Legend.Remove();
+        c2.YAxis.MinValue = 0;
+        c2.YAxis.MaxValue = 100;
+        c2.DataLabel.ShowValue = true;
+        c2.ShowHiddenData = true;   // veri gizli yardımcı sütunlarda
+        c2.SetPosition(cTop - 1, 0, 0, c1Width + 24);
+        int totalWidth = (int)(26 * 7 + qc * 4.4 * 7);
+        c2.SetSize(Math.Max(240, totalWidth - c1Width - 24), chartRows * 20);
+
+        // ---------- İmza
+        int sig = cTop + chartRows + 1;
+        var who = ws.Cells[sig, last - 10, sig, last];
+        who.Merge = true;
+        who.Value = c.Instructor;
+        who.Style.Font.Bold = true;
+        who.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        var lbl = ws.Cells[sig + 1, last - 10, sig + 1, last];
+        lbl.Merge = true;
+        lbl.Value = "Dersin Öğretim Elemanı";
+        lbl.Style.Font.Color.SetColor(Muted);
+        lbl.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        who.Style.Border.Top.Style = ExcelBorderStyle.Thin;
+        who.Style.Border.Top.Color.SetColor(Line);
+
+        Print(ws, last, sig + 1, $"1:{HeaderRows}");
+    }
+
+    /// <summary>Sınıf ortalamasının soru puanına oranına göre zorluk: 1 çok kolay … 5 çok zor.</summary>
+    public static int Difficulty(double ratio) => ratio >= 0.8 ? 1 : ratio >= 0.6 ? 2 : ratio >= 0.4 ? 3 : ratio >= 0.2 ? 4 : 5;
+
+    // ================================================================ LİSTE
+
+    private static void BuildList(ExcelWorksheet ws, Context c, int page, int pages)
+    {
+        var e = c.Exam;
+        var rep = c.Report;
+        int q = Math.Max(1, e.QuestionCount);
+        int first = 5;                 // S1 sütunu
+        int last = Math.Max(first + q - 1, 4 + 12);
+
+        ws.Column(1).Width = 4.5;      // SN
+        ws.Column(2).Width = 12;       // No
+        ws.Column(3).Width = 28;       // Ad Soyad
+        ws.Column(4).Width = 7.5;      // Puan
+        for (int col = first; col <= last; col++) ws.Column(col).Width = q > 30 ? 3.6 : 4.4;
+
+        Header(ws, c, last, page, pages);
+
+        // Sorulara göre ortalama puanlar
+        int avgRow = 8;
+        var students = rep.Students
+            .OrderBy(s => s.Absent)
+            .ThenByDescending(s => s.FinalScore)
+            .ThenBy(s => s.FullName, StringComparer.Create(new System.Globalization.CultureInfo("tr-TR"), false))
+            .ToList();
+        var present = students.Where(s => !s.Absent).ToList();
+
+        var label = ws.Cells[avgRow, 1, avgRow, 3];
+        label.Merge = true;
+        label.Value = "SORULARA GÖRE ORTALAMA PUANLAR";
+        Band(label, "SORULARA GÖRE ORTALAMA PUANLAR");
+        label.Style.HorizontalAlignment = ExcelHorizontalAlignment.Right;
+        ws.Cells[avgRow, 4].Value = present.Count == 0 ? 0 : Math.Round(present.Average(s => s.FinalScore), 2);
+        for (int k = 0; k < q; k++)
+            ws.Cells[avgRow, first + k].Value = present.Count == 0 ? 0 : Math.Round(present.Average(s => k < s.Answers.Count ? s.Answers[k].Score : 0), 2);
+        var avgCells = ws.Cells[avgRow, 4, avgRow, first + q - 1];
+        avgCells.Style.Numberformat.Format = "0.00";
+        avgCells.Style.Font.Bold = true;
+        avgCells.Style.Font.Size = 8;
+        avgCells.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        ws.Cells[avgRow, 4].Style.Font.Size = 10;
+        Fill(avgCells, AccentSoft);
+        Box(ws.Cells[avgRow, 1, avgRow, first + q - 1]);
+        ws.Row(avgRow).Height = 20;
+
+        // Sütun başlıkları
+        int head = 10;
+        var heads = new[] { "SN", "ÖĞR. NO", "ÖĞRENCİ ADI SOYADI", "PUAN" };
+        for (int i = 0; i < heads.Length; i++) ws.Cells[head, i + 1].Value = heads[i];
+        for (int k = 0; k < q; k++) ws.Cells[head, first + k].Value = $"S{k + 1}";
+        Band(ws.Cells[head, 1, head, 1], "SN");
+        foreach (var col in Enumerable.Range(2, first + q - 2))
+        {
+            var cell = ws.Cells[head, col];
+            cell.Style.Font.Bold = true;
+            cell.Style.Font.Color.SetColor(Color.White);
+            cell.Style.Fill.PatternType = ExcelFillStyle.Solid;
+            cell.Style.Fill.BackgroundColor.SetColor(Accent);
+            cell.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        }
+        ws.Cells[head, first, head, first + q - 1].Style.Font.Size = 8;
+        ws.Row(head).Height = 20;
+
+        // Öğrenciler
+        for (int i = 0; i < students.Count; i++)
+        {
+            var s = students[i];
+            int r = head + 1 + i;
+            ws.Cells[r, 1].Value = i + 1;
+            ws.Cells[r, 2].Value = s.StudentNo;
+            ws.Cells[r, 3].Value = s.FullName;
+            if (s.Absent) ws.Cells[r, 4].Value = "G";
+            else ws.Cells[r, 4].Value = s.FinalScore;
+            ws.Cells[r, 4].Style.Font.Bold = true;
+            ws.Cells[r, 4].Style.Numberformat.Format = "0.##";
+            for (int k = 0; k < q; k++)
+            {
+                if (s.Absent || k >= s.Answers.Count) continue;
+                var a = s.Answers[k];
+                var cell = ws.Cells[r, first + k];
+                cell.Value = a.Score;
+                cell.Style.Numberformat.Format = "0.##";
+                if (a.Score <= 0) cell.Style.Font.Color.SetColor(ColorTranslator.FromHtml("#A8A29E"));
+            }
+            var row = ws.Cells[r, 1, r, first + q - 1];
+            row.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            ws.Cells[r, 3].Style.HorizontalAlignment = ExcelHorizontalAlignment.Left;
+            ws.Cells[r, first, r, first + q - 1].Style.Font.Size = 9;
+            if (i % 2 == 1) Fill(row, Zebra);
+            row.Style.Border.Bottom.Style = ExcelBorderStyle.Hair;
+            row.Style.Border.Bottom.Color.SetColor(Line);
+            if (s.Absent) ws.Cells[r, 1, r, 4].Style.Font.Color.SetColor(Muted);
+            ws.Row(r).Height = 16;
+        }
+        Box(ws.Cells[head, 1, head + Math.Max(students.Count, 1), first + q - 1]);
+
+        int lastRow = head + students.Count + 1;
+        var note = ws.Cells[lastRow + 1, 1, lastRow + 1, last];
+        note.Merge = true;
+        note.Value = "G: Sınava girmedi.   Puan: bonus ve proje notları dahil nihai puandır; soru sütunları öğrencinin kendi kitapçığındaki soru sırasına göredir.";
+        note.Style.Font.Size = 8;
+        note.Style.Font.Italic = true;
+        note.Style.Font.Color.SetColor(Muted);
+
+        ws.View.FreezePanes(head + 1, first);
+        Print(ws, last, lastRow + 1, $"1:{head}");
+    }
+
+    // ================================================================ İOK KAĞIT
+
+    private static void BuildIok(ExcelWorksheet ws, Context c, int page, int pages)
+    {
+        int last = 20;
+        ws.Column(1).Width = 26;
+        for (int col = 2; col <= last; col++) ws.Column(col).Width = 6;
+        Header(ws, c, last, page, pages);
+        var r = ws.Cells[9, 1, 14, last];
+        r.Merge = true;
+        r.Value = "İOK KAĞIT\n\nBu sayfa daha sonra eklenecektir.";
+        r.Style.WrapText = true;
+        r.Style.Font.Size = 12;
+        r.Style.Font.Color.SetColor(Muted);
+        r.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+        r.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+        r.Style.Border.BorderAround(ExcelBorderStyle.Dashed, Line);
+        Print(ws, last, 15, $"1:{HeaderRows}");
+    }
+
+    // ================================================================ yardımcılar
+
+    private static void Fill(ExcelRange r, Color color)
+    {
+        r.Style.Fill.PatternType = ExcelFillStyle.Solid;
+        r.Style.Fill.BackgroundColor.SetColor(color);
+    }
+
+    private static void Merge(ExcelWorksheet ws, int row, int from, int to, object value)
+    {
+        var r = ws.Cells[row, from, row, to];
+        r.Merge = true;
+        r.Value = value;
+    }
+}

@@ -14,6 +14,7 @@ export interface UserInfo {
   fullName: string;
   email: string;
   staffNo: string;
+  title: string;
   role: UserRole;
   mustChangePassword: boolean;
 }
@@ -36,6 +37,9 @@ export interface Course {
   name: string;
   academicYear: string;
   semester: Semester;
+  department: string;
+  educationType: string;
+  classLevel: string;
   instructors: string[];
   exams: ExamSummary[];
   canEvaluateTerm: boolean;
@@ -55,8 +59,7 @@ export interface Exam {
   questionCount: number;
   bookletCount: number;
   questionPoints: number[];
-  projectMode: ProjectMode;
-  projectWeight: number;
+  commonBonus: number;
   opticalFileName: string | null;
   classListFileName: string | null;
   examTypeWarning: string | null;
@@ -92,6 +95,7 @@ export interface MatchingRow {
   matchType: MatchStatus;
   recordStudentNo: string | null;
   recordName: string | null;
+  matchNote: string | null;
   suggestions: OpticalRecord[];
 }
 export interface MatchingData {
@@ -114,20 +118,28 @@ export interface GradeRow {
   wrong: number;
   blank: number;
   rawScore: number;
-  manualScore: number | null;
-  manualNote: string | null;
+  /** Öğrenciye özel bonus (ortak bonusa ek). */
   bonus: number;
-  projectScore: number | null;
+  /** Proje id → proje notu */
+  projectScores: Record<string, number | null>;
   finalScore: number;
   questionScores: number[];
+}
+export interface ExamProject {
+  id: number;
+  name: string;
+  mode: ProjectMode;
+  weight: number;
+  isActive: boolean;
+  scoreCount: number;
 }
 export interface GradesData {
   method: ExamMethod;
   questionCount: number;
   questionPoints: number[];
   totalPoints: number;
-  projectMode: ProjectMode;
-  projectWeight: number;
+  commonBonus: number;
+  projects: ExamProject[];
   rows: GradeRow[];
 }
 
@@ -217,6 +229,7 @@ export interface AdminUser {
   fullName: string;
   email: string;
   staffNo: string;
+  title: string;
   role: UserRole;
   isActive: boolean;
   mustChangePassword: boolean;

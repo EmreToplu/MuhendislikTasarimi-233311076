@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Course, Exam, ExamMethod, ExamSummary, ExamType } from "../api/types";
 import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
+import { CourseFormModal } from "../components/CourseFormModal";
 import { examTypeLabel, fmt, methodLabel, semesterLabel } from "../lib/labels";
 
 const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
@@ -12,6 +13,7 @@ const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
 export default function CoursePage() {
   const { courseId } = useParams();
   const [startType, setStartType] = useState<ExamType | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
 
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => api.get<Course>(`/courses/${courseId}`) });
 
@@ -21,11 +23,21 @@ export default function CoursePage() {
 
   return (
     <div>
-      <Link to="/panel" className="no-print text-sm text-stone-500 hover:underline">← Ders Panosu</Link>
+      <Link to="/panel" className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900"><span aria-hidden>←</span> Ders Panosu</Link>
       <PageHeader
         title={<>{c.code} · {c.name}</>}
-        subtitle={`${c.academicYear} ${semesterLabel[c.semester]} dönemi · Eğitmen: ${c.instructors.join(", ")}`}
+        subtitle={[`${c.academicYear} ${semesterLabel[c.semester]} dönemi`, c.department, c.educationType, c.classLevel && (/^\d$/.test(c.classLevel) ? `${c.classLevel}. sınıf` : c.classLevel), `Eğitmen: ${c.instructors.join(", ")}`].filter(Boolean).join(" · ")}
+        actions={<button className="btn-outline" onClick={() => setInfoOpen(true)}>Ders bilgileri</button>}
       />
+      {!c.department && (
+        <div className="mb-6">
+          <Alert kind="info">
+            Sınav analiz raporunun (Excel) başlığı için bölüm, öğretim türü ve sınıf bilgilerini tamamlayın.{" "}
+            <button className="font-semibold underline underline-offset-2" onClick={() => setInfoOpen(true)}>Şimdi tamamla</button>
+          </Alert>
+        </div>
+      )}
+      <CourseFormModal open={infoOpen} onClose={() => setInfoOpen(false)} year={c.academicYear} course={c} />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {EXAM_TYPES.map((t) => (
@@ -86,7 +98,7 @@ function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary;
 function TermCard({ course }: { course: Course }) {
   const locked = !course.canEvaluateTerm;
   return (
-    <div className={`card flex flex-col p-5 ${locked ? "bg-stone-50" : "ring-2 ring-brand-gold"}`}>
+    <div className={`card flex flex-col p-5 ${locked ? "bg-stone-50" : "ring-2 ring-orange-300"}`}>
       <div className="flex items-center justify-between">
         <h2 className="text-xl">Dönem Değerlendirme</h2>
         <span className="text-xl" aria-hidden>{locked ? "🔒" : "📊"}</span>

@@ -20,7 +20,7 @@ public class ExamService
     public static ExamDto ToDto(Exam e) => new(
         e.Id, e.CourseId, e.Course.Code, e.Course.Name, e.Course.AcademicYear,
         e.Type, e.Method, e.CompletedStep, e.TotalPoints, e.QuestionCount, e.BookletCount,
-        e.QuestionPoints, e.ProjectMode, e.ProjectWeight,
+        e.QuestionPoints, e.CommonBonus,
         e.OpticalFileName, e.ClassListFileName, e.ExamTypeWarning);
 
     public static void RequireStep(Exam exam, int step)
@@ -118,8 +118,10 @@ public class ExamService
             exam.QuestionCount = parsed.DetectedQuestionCount;
             exam.BookletCount = Math.Clamp(parsed.AnswerKeys.Select(k => k.Booklet).Where(b => b.Length > 0).Distinct().Count(), 1, 4);
         }
+        _db.ExamProjects.RemoveRange(_db.ExamProjects.Where(x => x.ExamId == exam.Id));
         exam.ProjectMode = ProjectMode.None;
         exam.ProjectWeight = 0;
+        exam.CommonBonus = 0;
         exam.CompletedStep = 1;
         exam.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
@@ -251,15 +253,17 @@ public class ExamService
                 ? StudentMatcher.Suggest(new MatchStudent(r.Id, r.StudentNo, r.FullName), unusedMatch)
                     .Select(m => ToRecordDto(recs[m.Id])).ToList()
                 : new List<OpticalRecordDto>();
-            return new MatchingRowDto(r.Id, r.StudentNo, r.FullName, rec?.Id, rec == null ? MatchStatus.None : r.MatchStatus,
-                rec?.StudentNoRaw, rec?.NameRaw, suggestions);
+            var status = rec == null ? MatchStatus.None : r.MatchStatus;
+            var note = status == MatchStatus.Fuzzy && rec != null ? StudentMatcher.Explain(r.StudentNo, rec.StudentNoRaw) : null;
+            return new MatchingRowDto(r.Id, r.StudentNo, r.FullName, rec?.Id, status,
+                rec?.StudentNoRaw, rec?.NameRaw, note, suggestions);
         }).ToList();
 
         return new MatchingDto(
             rows.Count,
-            rows.Count(r => r.MatchStatus == MatchStatus.Exact),
-            rows.Count(r => r.MatchStatus == MatchStatus.Fuzzy),
-            rows.Count(r => r.MatchStatus == MatchStatus.Manual),
+            rows.Count(r => r.MatchType == MatchStatus.Exact),
+            rows.Count(r => r.MatchType == MatchStatus.Fuzzy),
+            rows.Count(r => r.MatchType == MatchStatus.Manual),
             rows.Count(r => r.RecordId == null),
             rows, unusedDto);
     }
@@ -298,42 +302,39 @@ public class ExamService
     // =====================================================================
     // 4) Not düzenleme
     // =====================================================================
+    public static ExamProjectDto ToProjectDto(ExamProject p) => new(p.Id, p.Name, p.Mode, p.Weight, p.IsActive, p.GetScores().Count);
+
     public GradesDto GetGrades(Exam exam)
     {
         RequireStep(exam, 4);
         var recs = exam.OpticalRecords.ToDictionary(r => r.Id);
+        var projects = exam.Projects.OrderBy(p => p.Id).ToList();
+        var scores = projects.ToDictionary(p => p.Id, p => p.GetScores());
         var rows = exam.Results.OrderBy(r => r.StudentNo).Select(r => new GradeRowDto(
             r.Id, r.StudentNo, r.FullName, r.Absent,
             r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var rec) ? rec.Booklet : null,
-            r.Correct, r.Wrong, r.Blank, r.RawScore, r.ManualScore, r.ManualNote, r.Bonus, r.ProjectScore, r.FinalScore,
-            r.QuestionScores)).ToList();
+            r.Correct, r.Wrong, r.Blank, r.RawScore, r.Bonus,
+            projects.ToDictionary(p => p.Id, p => scores[p.Id].TryGetValue(r.StudentNo, out var v) ? (double?)v : null),
+            r.FinalScore, r.QuestionScores)).ToList();
         return new GradesDto(exam.Method, exam.QuestionCount, exam.QuestionPoints, exam.TotalPoints,
-            exam.ProjectMode, exam.ProjectWeight, rows);
+            exam.CommonBonus, projects.Select(ToProjectDto).ToList(), rows);
     }
 
     public async Task SaveGradesAsync(Exam exam, SaveGradesRequest req)
     {
         RequireStep(exam, 4);
-        if (req.ProjectWeight < 0 || req.ProjectWeight > 100)
-            throw ApiException.BadRequest("Proje etkisi 0 ile 100 arasında olmalıdır.");
+        if (req.CommonBonus < -100 || req.CommonBonus > 100)
+            throw ApiException.BadRequest("Ortak bonus puanı geçersiz.");
 
         var results = exam.Results.ToDictionary(r => r.Id);
         foreach (var e in req.Rows)
         {
             if (!results.TryGetValue(e.ResultId, out var r)) throw ApiException.BadRequest("Geçersiz öğrenci kaydı.");
-
-            if (e.ManualScore != null && (e.ManualScore < 0 || e.ManualScore > exam.TotalPoints))
-                throw ApiException.BadRequest($"{r.StudentNo}: düzeltilmiş puan 0 ile {exam.TotalPoints} arasında olmalıdır.");
             if (e.Bonus < -100 || e.Bonus > 100)
                 throw ApiException.BadRequest($"{r.StudentNo}: bonus puanı geçersiz.");
-            if (e.ProjectScore != null && (e.ProjectScore < 0 || e.ProjectScore > 100))
-                throw ApiException.BadRequest($"{r.StudentNo}: proje notu 0 ile 100 arasında olmalıdır.");
 
-            r.Absent = e.Absent;
-            r.ManualScore = e.ManualScore;
-            r.ManualNote = string.IsNullOrWhiteSpace(e.ManualNote) ? null : e.ManualNote.Trim();
             r.Bonus = e.Bonus;
-            r.ProjectScore = e.ProjectScore;
+            if (e.Absent != null) r.Absent = e.Absent.Value;
 
             if (exam.Method == ExamMethod.OpenEnded && e.QuestionScores != null)
             {
@@ -346,38 +347,83 @@ public class ExamService
             }
         }
 
-        exam.ProjectMode = req.ProjectMode;
-        exam.ProjectWeight = req.ProjectMode == ProjectMode.None ? 0 : req.ProjectWeight;
+        exam.CommonBonus = req.CommonBonus;
         Recalculate(exam);
         Touch(exam, 4);
         await _db.SaveChangesAsync();
     }
 
-    public async Task<ProjectImportResultDto> ImportProjectScoresAsync(Exam exam, IFormFile file, ProjectMode mode, double weight)
+    private static void ValidateProject(Exam exam, int? projectId, ProjectMode mode, double weight, bool isActive)
     {
-        RequireStep(exam, 4);
         if (mode == ProjectMode.None) throw ApiException.BadRequest("Proje notunun nasıl ekleneceğini seçin.");
         if (weight <= 0 || weight > 100) throw ApiException.BadRequest("Proje etkisi 1 ile 100 arasında olmalıdır.");
+        if (isActive && mode == ProjectMode.Include)
+        {
+            var others = exam.Projects.Where(p => p.Id != projectId && p.IsActive && p.Mode == ProjectMode.Include).Sum(p => p.Weight);
+            if (others + weight > 100)
+                throw ApiException.BadRequest($"\"Sınava dahil et\" projelerinin toplam etkisi 100'ü geçemez (şu an {others + weight}).");
+        }
+    }
+
+    /// <summary>Yeni proje notu: Excel (No, Ad Soyad, Proje Notu) + ad + yöntem + etki.</summary>
+    public async Task<ProjectImportResultDto> AddProjectAsync(Exam exam, IFormFile file, string? name, ProjectMode mode, double weight)
+    {
+        RequireStep(exam, 4);
+        ValidateProject(exam, null, mode, weight, true);
 
         List<ProjectScoreRow> rows;
         await using (var s = file.OpenReadStream())
             rows = ExcelService.ReadProjectScores(s);
 
-        var byNo = exam.Results.ToDictionary(r => r.StudentNo);
-        int matched = 0;
+        var byNo = exam.Results.Select(r => r.StudentNo).ToHashSet();
+        var scores = new Dictionary<string, double>();
         var unmatched = new List<string>();
         foreach (var row in rows)
         {
-            if (byNo.TryGetValue(row.StudentNo, out var r)) { r.ProjectScore = row.Score; matched++; }
+            if (byNo.Contains(row.StudentNo)) scores[row.StudentNo] = row.Score;
             else unmatched.Add($"{row.StudentNo} — {row.FullName}");
         }
 
-        exam.ProjectMode = mode;
-        exam.ProjectWeight = weight;
+        var project = new ExamProject
+        {
+            ExamId = exam.Id,
+            Name = string.IsNullOrWhiteSpace(name) ? $"Proje {exam.Projects.Count + 1}" : name.Trim(),
+            Mode = mode,
+            Weight = weight,
+            IsActive = true,
+        };
+        project.SetScores(scores);
+        exam.Projects.Add(project);
         Recalculate(exam);
         exam.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return new ProjectImportResultDto(matched, unmatched);
+        return new ProjectImportResultDto(scores.Count, unmatched, ToProjectDto(project));
+    }
+
+    public async Task<ExamProjectDto> UpdateProjectAsync(Exam exam, int projectId, SaveProjectRequest req)
+    {
+        RequireStep(exam, 4);
+        var p = exam.Projects.FirstOrDefault(x => x.Id == projectId) ?? throw ApiException.NotFound("Proje bulunamadı.");
+        ValidateProject(exam, projectId, req.Mode, req.Weight, req.IsActive);
+        p.Name = string.IsNullOrWhiteSpace(req.Name) ? p.Name : req.Name.Trim();
+        p.Mode = req.Mode;
+        p.Weight = req.Weight;
+        p.IsActive = req.IsActive;
+        Recalculate(exam);
+        exam.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return ToProjectDto(p);
+    }
+
+    public async Task DeleteProjectAsync(Exam exam, int projectId)
+    {
+        RequireStep(exam, 4);
+        var p = exam.Projects.FirstOrDefault(x => x.Id == projectId) ?? throw ApiException.NotFound("Proje bulunamadı.");
+        _db.ExamProjects.Remove(p);
+        exam.Projects.Remove(p);
+        Recalculate(exam);
+        exam.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
     }
 
     // =====================================================================
@@ -424,6 +470,13 @@ public class ExamService
         }
         foreach (var (qNo, oId) in wanted.Where(w => !existing.Any(e => e.QuestionNo == w.Q && e.LearningOutcomeId == w.O)))
             exam.QuestionOutcomes.Add(new QuestionOutcome { ExamId = exam.Id, QuestionNo = qNo, LearningOutcomeId = oId });
+
+        // Sınav girişi tamamlanırken pasif bırakılan proje notları silinir.
+        foreach (var p in exam.Projects.Where(p => !p.IsActive).ToList())
+        {
+            _db.ExamProjects.Remove(p);
+            exam.Projects.Remove(p);
+        }
         Touch(exam, 5);
         await _db.SaveChangesAsync();
     }
@@ -436,6 +489,8 @@ public class ExamService
     {
         var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
         var recs = exam.OpticalRecords.ToDictionary(r => r.Id);
+        var projects = exam.Projects.Where(p => p.IsActive)
+            .Select(p => new { p.Mode, p.Weight, Scores = p.GetScores() }).ToList();
 
         foreach (var r in exam.Results)
         {
@@ -463,7 +518,10 @@ public class ExamService
 
             r.FinalScore = r.Absent
                 ? 0
-                : Scoring.FinalScore(r.ManualScore ?? r.RawScore, exam.ProjectMode, exam.ProjectWeight, r.ProjectScore, r.Bonus);
+                : Scoring.FinalScore(r.ManualScore ?? r.RawScore,
+                    projects.Select(p => new ProjectInput(p.Mode, p.Weight,
+                        p.Scores.TryGetValue(r.StudentNo, out var ps) ? ps : null)),
+                    exam.CommonBonus + r.Bonus);
         }
     }
 
@@ -480,5 +538,6 @@ public class ExamService
         .Include(e => e.AnswerKeys)
         .Include(e => e.OpticalRecords)
         .Include(e => e.Results)
-        .Include(e => e.QuestionOutcomes);
+        .Include(e => e.QuestionOutcomes)
+        .Include(e => e.Projects);
 }

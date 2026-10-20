@@ -18,6 +18,10 @@ Ayrıntılı tasarım için `PLAN.md` dosyasına bakın.
 
 Bilgisayarınızda yalnızca **Docker Desktop** kurulu olmalıdır.
 
+**En kolayı:** proje klasöründeki **`guncelle.bat`** dosyasına çift tıklayın. Docker Desktop kapalıysa açar, güncel kodu derler, sistemi arka planda başlatır ve tarayıcıda siteyi açar. Kod her güncellendiğinde aynı dosyayı çalıştırmanız yeterlidir; veriler silinmez. Durdurmak için `durdur.bat`.
+
+Elle çalıştırmak isterseniz:
+
 ```bash
 cd proje
 docker compose up --build
@@ -120,10 +124,12 @@ Dosya önce UTF-8 olarak okunur. Geçersiz bayt varsa Türkçe Windows-1254 kodl
 ## 6. Hesaplama kuralları
 
 - **Ham puan:** doğru sayısı × (toplam puan / soru sayısı). Yanlış doğruyu götürmez. İptal edilen soruda birden fazla şık doğru sayılabilir ya da soru herkese doğru sayılabilir.
-- **Proje notu** (100 üzerinden, etkisi örneğin 30 puan):
-  - *Sınav puanının üzerine ekle:* `Sınav + Proje × 30/100`
-  - *Sınav puanına dahil et:* `Sınav × 70/100 + Proje × 30/100`
-- **Bonus:** tüm öğrencilere ya da yalnızca seçili öğrencilere eklenir. Nihai not en fazla 100 olur.
+- **Proje notları** (birden fazla eklenebilir; her biri 100 üzerinden, kendi yöntemi ve etkisiyle):
+  - *Sınav puanının üzerine ekle:* proje notu etkisi kadar puana çevrilip eklenir (`Proje × etki/100`).
+  - *Sınav puanına dahil et:* sınav puanının etkisi kadar kısmının yerine geçer.
+  - Örnek: Sınav 60, P1 dahil 20 (80), P2 üzerine 10 (90) → `60×0,80 + 80×0,20 + 90×0,10 = 73`
+  - Devre dışı bırakılan proje notu saklanır; sınav girişi tamamlanırken hâlâ devre dışıysa silinir.
+- **Bonus:** "Herkese ekle" ortak bonus verir; "Seçililere ekle" seçili öğrencilere bunun üzerine ek bonus verir (üst üste eklenir). Negatif bonus da verilebilir. Nihai not en fazla 100 olur.
 - **Dönem puanı:** `Vize × %40 + Final × %60`. Ağırlıklar yönetim panelinden değiştirilebilir, toplamları 100 olmalıdır.
 - **Bütünleme:** finalin yerine geçer ve aynı ağırlığı taşır. Varsayılan kural *bütünleme esas alınır* şeklindedir. Yönetim panelinden *yüksek olan alınır* kuralına çevrilebilir.
 - **Harf notu:** dönem puanı tam sayıya yuvarlanır ve seçili şemaya göre harfe çevrilir. Varsayılan şema: AA 88–100, BA 80–87, BB 73–79, CB 66–72, CC 60–65, DC 50–59, FF 0–49.
@@ -131,7 +137,17 @@ Dosya önce UTF-8 olarak okunur. Geçersiz bayt varsa Türkçe Windows-1254 kodl
 
 ---
 
-## 7. Klasör yapısı
+## 7. Excel raporu
+
+Sınav sonuç raporundaki **Excel indir**, "Sınav Başarısı Analiz ve Değerlendirme Formu"nu üretir:
+
+- **Analiz:** ders ve sınav bilgileri, not aralıkları, öğrenim çıktıları, soru–çıktı tablosu, soru puanı / sınıf ortalaması / zorluk derecesi, iki grafik ve öğretim elemanı.
+- **Liste:** öğrenci no, ad soyad, puan ve soru soru puanlar (puana göre sıralı, satırlar dönüşümlü renkli).
+- **İOK Kağıt:** daha sonra eklenecek.
+
+Tüm sayfalar yatay A4 genişliğine sığar; logo ve başlık bloğu her basılı sayfada tekrar eder. Başlıktaki bölüm, öğretim türü, sınıf ve unvan bilgileri ders eklenirken (veya **Ders bilgileri** düğmesinden) girilir.
+
+## 8. Klasör yapısı
 
 ```
 proje/
@@ -159,7 +175,7 @@ proje/
 
 ---
 
-## 8. Testler
+## 9. Testler
 
 ```bash
 cd backend
@@ -170,6 +186,6 @@ Testler optik ayrıştırma (kodlama, değişken soru sayısı, cevap anahtarı 
 
 ---
 
-## 9. Bologna öğrenme çıktıları
+## 10. Bologna öğrenme çıktıları
 
 **Bologna'dan getir** düğmesi, `backend/SinavDegerlendirme.Api/Data/Seed/bologna.csv` dosyasındaki listeyi kullanır. Dosya biçimi: `DersKodu;ÖÇKodu;Açıklama`. Bu dosya yalnızca veritabanı ilk kez oluşturulurken okunur. Yeni dersler eklemek için dosyayı güncelleyin ve veritabanını sıfırlayın, ya da çıktıları sınav girişinin 5. adımında elle ekleyin.

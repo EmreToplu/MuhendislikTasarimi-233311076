@@ -12,7 +12,9 @@ public static class Seed
         if (!await db.Users.AnyAsync())
         {
             db.Users.Add(NewUser("Sistem Yöneticisi", "admin@selcuk.edu.tr", "00001", UserRole.Admin));
-            db.Users.Add(NewUser("Örnek Öğretim Üyesi", "ogretim@selcuk.edu.tr", "12345", UserRole.Instructor));
+            var demo = NewUser("Örnek Öğretim Üyesi", "ogretim@selcuk.edu.tr", "12345", UserRole.Instructor);
+            demo.Title = "Dr. Öğr. Üyesi";
+            db.Users.Add(demo);
             logger.LogInformation("Varsayılan kullanıcılar oluşturuldu: admin@selcuk.edu.tr / admin00001*  ve  ogretim@selcuk.edu.tr / ogretim12345*");
         }
 

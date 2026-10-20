@@ -2,15 +2,18 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { UploadResult } from "../../api/types";
+import { useConfirm, useToast } from "../../components/feedback";
 import { Alert, ErrorText, FileDrop } from "../../components/ui";
-import { StepFooter, type StepProps } from "./ExamWizardPage";
+import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
+import { clearDraft } from "./draft";
 
 export default function Step1Upload({ exam, onDone }: StepProps) {
   const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
   const isMc = exam.method === "MultipleChoice";
   const [optical, setOptical] = useState<File | null>(null);
   const [classList, setClassList] = useState<File | null>(null);
-  const [result, setResult] = useState<UploadResult | null>(null);
 
   const alreadyUploaded = exam.completedStep >= 1;
   const hasNewFiles = Boolean(classList || optical);
@@ -23,30 +26,56 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
       if (classList) fd.append("classList", classList);
       return api.post<UploadResult>(`/exams/${exam.id}/upload`, fd);
     },
-    onSuccess: (r) => {
-      setResult(r);
+    onSuccess: async (r) => {
       setOptical(null);
       setClassList(null);
-      qc.invalidateQueries({ queryKey: ["exam", String(exam.id)] });
+      // Yeni dosyalar sonraki adımların taslaklarını geçersiz kılar
+      ["answer-key", "matching", "grades"].forEach((k) => clearDraft(`${exam.id}:${k}`));
+      qc.removeQueries({ queryKey: ["answer-key", exam.id] });
+      qc.removeQueries({ queryKey: ["matching", exam.id] });
+      qc.removeQueries({ queryKey: ["grades", exam.id] });
+
+      const summary = isMc
+        ? `${r.studentCount} öğrenci, ${r.opticalRecordCount} optik kaydı, ${r.answerKeyCount} cevap anahtarı ve ${r.detectedQuestionCount} soru okundu.`
+        : `${r.studentCount} öğrenci okundu.`;
+
+      const warnings = [r.examTypeWarning, ...r.warnings].filter(Boolean) as string[];
+      if (warnings.length > 0) {
+        await qc.invalidateQueries({ queryKey: ["exam", String(exam.id)] });
+        const go = await confirm({
+          title: "Dosyalar okundu, ancak kontrol edin",
+          message: (
+            <div className="space-y-3">
+              <p>{summary}</p>
+              {warnings.map((w) => <Alert key={w} kind="warning">{w}</Alert>)}
+            </div>
+          ),
+          confirmText: "Yine de devam et",
+          cancelText: "Dosyaları değiştir",
+        });
+        if (go) await onDone();
+        return;
+      }
+      toast.success(summary);
+      await onDone();
     },
   });
 
   return (
-    <div className="card p-6">
-      <h2>1. Dosya Yükleme</h2>
-      <p className="mt-1 text-sm text-stone-600">
+    <div className="card p-6 sm:p-8">
+      <StepHeader no={1} title="Dosya Yükleme">
         {isMc
-          ? "Optik okuyucunun ürettiği .txt dosyasını ve sınıf listesini (.xlsx) seçin. İkisi de yüklenmeden ilerlenemez."
-          : "Sınıf listesini (.xlsx) seçin. Puanları 4. adımda soru soru gireceksiniz."}
-      </p>
+          ? "Optik okuyucunun ürettiği .txt dosyasını ve sınıf listesini (.xlsx) seçin ya da kutulara sürükleyip bırakın."
+          : "Sınıf listesini (.xlsx) seçin ya da kutuya sürükleyip bırakın. Puanları 4. adımda soru soru gireceksiniz."}
+      </StepHeader>
 
-      <div className={`mt-5 grid gap-4 ${isMc ? "md:grid-cols-2" : "max-w-md"}`}>
+      <div className={`mt-6 grid gap-4 ${isMc ? "md:grid-cols-2" : "max-w-xl"}`}>
         {isMc && (
-          <FileDrop label="Optik dosyası (.txt)" accept=".txt,.dat,text/plain" file={optical} onFile={setOptical}
-            hint="Optik okuyucu çıktısı" existing={exam.opticalFileName} />
+          <FileDrop label="Optik dosyası" accept=".txt,.dat" file={optical} onFile={setOptical}
+            hint="Optik okuyucu çıktısı (.txt)" existing={exam.opticalFileName} />
         )}
-        <FileDrop label="Sınıf listesi (.xlsx)" accept=".xlsx" file={classList} onFile={setClassList}
-          hint="1. sütun Öğrenci No, 2. sütun Ad Soyad" existing={exam.classListFileName} />
+        <FileDrop label="Sınıf listesi" accept=".xlsx" file={classList} onFile={setClassList}
+          hint="1. sütun Öğrenci No, 2. sütun Ad Soyad (.xlsx)" existing={exam.classListFileName} />
       </div>
 
       {alreadyUploaded && hasNewFiles && (
@@ -55,24 +84,8 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
           {!canUpload && <Alert kind="info">Yeniden yüklemek için {isMc ? "iki dosyayı da" : "sınıf listesini"} seçin.</Alert>}
         </div>
       )}
-
-      {result && (
-        <div className="mt-5 space-y-3">
-          <Alert kind="success">
-            Dosyalar okundu: <b>{result.studentCount}</b> öğrenci
-            {isMc && (
-              <>
-                , <b>{result.opticalRecordCount}</b> optik kaydı, <b>{result.answerKeyCount}</b> cevap anahtarı satırı,{" "}
-                <b>{result.detectedQuestionCount}</b> soru. Dosya kodlaması: {result.encodingName}.
-              </>
-            )}
-          </Alert>
-          {result.examTypeWarning && <Alert kind="warning">{result.examTypeWarning}</Alert>}
-          {result.warnings.map((w) => <Alert key={w} kind="warning">{w}</Alert>)}
-        </div>
-      )}
-      {!result && exam.examTypeWarning && alreadyUploaded && !hasNewFiles && (
-        <div className="mt-5"><Alert kind="warning">{exam.examTypeWarning}</Alert></div>
+      {alreadyUploaded && !hasNewFiles && exam.examTypeWarning && (
+        <div className="mt-4"><Alert kind="warning">{exam.examTypeWarning}</Alert></div>
       )}
 
       <div className="mt-4"><ErrorText error={upload.error} /></div>
@@ -80,10 +93,10 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
       <StepFooter>
         {hasNewFiles || !alreadyUploaded ? (
           <button className="btn-primary" disabled={!canUpload || upload.isPending} onClick={() => upload.mutate()}>
-            {upload.isPending ? "Dosyalar okunuyor…" : "Yükle ve Oku"}
+            {upload.isPending ? "Dosyalar okunuyor…" : "Yükle ve İlerle →"}
           </button>
         ) : (
-          <button className="btn-primary" onClick={onDone}>İleri →</button>
+          <button className="btn-primary" onClick={() => onDone()}>İleri →</button>
         )}
       </StepFooter>
     </div>

@@ -68,11 +68,24 @@ public class ExamsController : ControllerBase
         return NoContent();
     }
 
-    [HttpPost("project-scores")]
-    public async Task<ProjectImportResultDto> ImportProjectScores(int id, IFormFile? file, [FromForm] ProjectMode mode, [FromForm] double weight)
+    // Proje notları (birden fazla olabilir)
+    [HttpPost("projects")]
+    public async Task<ProjectImportResultDto> AddProject(int id, IFormFile? file, [FromForm] string? name,
+        [FromForm] ProjectMode mode, [FromForm] double weight)
     {
         if (file == null || file.Length == 0) throw ApiException.BadRequest("Proje notu Excel dosyası seçilmelidir.");
-        return await _exams.ImportProjectScoresAsync(await LoadAsync(id), file, mode, weight);
+        return await _exams.AddProjectAsync(await LoadAsync(id), file, name, mode, weight);
+    }
+
+    [HttpPut("projects/{projectId:int}")]
+    public async Task<ExamProjectDto> UpdateProject(int id, int projectId, SaveProjectRequest req)
+        => await _exams.UpdateProjectAsync(await LoadAsync(id), projectId, req);
+
+    [HttpDelete("projects/{projectId:int}")]
+    public async Task<IActionResult> DeleteProject(int id, int projectId)
+    {
+        await _exams.DeleteProjectAsync(await LoadAsync(id), projectId);
+        return NoContent();
     }
 
     // 5) Öğrenme çıktıları

@@ -92,10 +92,44 @@ public class CoursesController : ControllerBase
             throw ApiException.BadRequest("Bu ders bu dönem için zaten panonuzda var.");
 
         var course = new Course { Code = code, Name = name, AcademicYear = year, Semester = req.Semester };
+        ApplyInfo(course, req);
         course.Instructors.Add(new CourseInstructor { UserId = userId });
         _db.Courses.Add(course);
+        await SaveTitleAsync(req.Title);
         await _db.SaveChangesAsync();
         return await Get(course.Id);
+    }
+
+    /// <summary>Ders bilgilerini düzenler (raporlarda kullanılan bölüm, öğretim türü, sınıf ve unvan dahil).</summary>
+    [HttpPut("{id:int}")]
+    public async Task<CourseDto> Update(int id, CreateCourseRequest req)
+    {
+        EnsureNotPureAdmin();
+        var course = await _access.GetCourseAsync(User, id);
+        var name = (req.Name ?? "").Trim();
+        if (name.Length == 0) throw ApiException.BadRequest("Ders adı zorunludur.");
+        course.Name = name;
+        if (!string.IsNullOrWhiteSpace(req.Code)) course.Code = req.Code.Trim().ToUpperInvariant();
+        course.Semester = req.Semester;
+        ApplyInfo(course, req);
+        await SaveTitleAsync(req.Title);
+        await _db.SaveChangesAsync();
+        return await Get(id);
+    }
+
+    private static void ApplyInfo(Course c, CreateCourseRequest req)
+    {
+        c.Department = (req.Department ?? "").Trim();
+        c.EducationType = (req.EducationType ?? "").Trim();
+        c.ClassLevel = (req.ClassLevel ?? "").Trim();
+    }
+
+    /// <summary>Dersi açan öğretim üyesinin unvanını profiline kaydeder.</summary>
+    private async Task SaveTitleAsync(string? title)
+    {
+        if (title == null) return;
+        var me = await _db.Users.FindAsync(User.UserId());
+        if (me != null) me.Title = title.Trim();
     }
 
     /// <summary>Yeni sınav girişi başlatır. Aynı türde sınav varsa (onaylandıktan sonra) silinip yeniden başlar.</summary>
@@ -179,6 +213,7 @@ public class CoursesController : ControllerBase
         }).ToList();
 
         return new CourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester,
+            c.Department, c.EducationType, c.ClassLevel,
             c.Instructors.Select(i => i.User.FullName).ToList(),
             exams,
             TermService.CanEvaluate(c.Exams),

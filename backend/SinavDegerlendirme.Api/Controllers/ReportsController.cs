@@ -16,25 +16,27 @@ public class ReportsController : ControllerBase
     private readonly CourseAccessService _access;
     private readonly ReportService _reports;
     private readonly TermService _term;
+    private readonly ExcelReportService _excel;
 
-    public ReportsController(CourseAccessService access, ReportService reports, TermService term)
+    public ReportsController(CourseAccessService access, ReportService reports, TermService term, ExcelReportService excel)
     {
         _access = access;
         _reports = reports;
         _term = term;
+        _excel = excel;
     }
 
     [HttpGet("exams/{id:int}/report")]
     public async Task<ReportDto> Report(int id)
         => await _reports.BuildAsync(await _access.GetExamAsync(User, id, ExamService.IncludeAll));
 
+    /// <summary>Sınav Başarısı Analiz ve Değerlendirme Formu (Analiz, Liste, İOK Kağıt).</summary>
     [HttpGet("exams/{id:int}/report.xlsx")]
     public async Task<IActionResult> ReportExcel(int id)
     {
         var exam = await _access.GetExamAsync(User, id, ExamService.IncludeAll);
-        var report = await _reports.BuildAsync(exam);
-        var file = $"{exam.Course.Code}_{OpticalParser.ExamTypeName(exam.Type)}_Rapor.xlsx";
-        return File(ReportService.ToExcel(report), XlsxType, file);
+        var (bytes, file) = await _excel.BuildAsync(exam, User.UserId());
+        return File(bytes, XlsxType, file);
     }
 
     [HttpGet("courses/{id:int}/term")]

@@ -13,6 +13,7 @@ public class AppDbContext : DbContext
     public DbSet<CourseInstructor> CourseInstructors => Set<CourseInstructor>();
     public DbSet<Exam> Exams => Set<Exam>();
     public DbSet<AnswerKey> AnswerKeys => Set<AnswerKey>();
+    public DbSet<ExamProject> ExamProjects => Set<ExamProject>();
     public DbSet<OpticalRecord> OpticalRecords => Set<OpticalRecord>();
     public DbSet<ExamResult> ExamResults => Set<ExamResult>();
     public DbSet<LearningOutcome> LearningOutcomes => Set<LearningOutcome>();
@@ -55,6 +56,7 @@ public class AppDbContext : DbContext
             e.HasMany(x => x.OpticalRecords).WithOne().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Results).WithOne().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.QuestionOutcomes).WithOne().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Projects).WithOne().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ExamResult>(e => e.HasIndex(x => new { x.ExamId, x.StudentNo }));

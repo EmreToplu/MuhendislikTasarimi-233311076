@@ -5,6 +5,7 @@ import type { AdminCourse, AdminUser, UserRole } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
 import { roleLabel, semesterLabel } from "../../lib/labels";
+import { TITLES } from "../../components/CourseFormModal";
 
 const ROLES: UserRole[] = ["Instructor", "AdminInstructor", "Admin"];
 const roleBadge: Record<UserRole, string> = {
@@ -74,7 +75,7 @@ export default function UsersTab() {
             {list.map((u) => (
               <tr key={u.id} className={u.isActive ? "" : "opacity-60"}>
                 <td className="font-medium">
-                  {u.fullName}
+                  {u.title && <span className="mr-1 text-stone-500">{u.title}</span>}{u.fullName}
                   {!u.isActive && <span className="badge ml-2 bg-stone-200 text-stone-600">Pasif</span>}
                   {u.mustChangePassword && u.isActive && <span className="badge ml-2 bg-amber-100 text-amber-800" title="İlk girişte şifre değiştirecek">Şifre bekliyor</span>}
                 </td>
@@ -125,6 +126,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
   const [fullName, setFullName] = useState(user?.fullName ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [staffNo, setStaffNo] = useState(user?.staffNo ?? "");
+  const [title, setTitle] = useState(user?.title ?? "");
   const [role, setRole] = useState<UserRole>(user?.role ?? "Instructor");
   const [courseIds, setCourseIds] = useState<Set<number>>(new Set(user?.courseIds ?? []));
   const [courseFilter, setCourseFilter] = useState("");
@@ -133,7 +135,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
 
   const save = useMutation({
     mutationFn: async () => {
-      const body = { fullName, email, staffNo, role };
+      const body = { fullName, email, staffNo, role, title };
       if (user) {
         await api.put(`/admin/users/${user.id}`, body);
         if (user.role !== "Admin") await api.put(`/admin/users/${user.id}/courses`, { courseIds: [...courseIds] });
@@ -146,7 +148,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
     onSuccess: (msg) => {
       onSaved(msg);
       if (!user) {
-        setFullName(""); setEmail(""); setStaffNo(""); setRole("Instructor"); setCourseIds(new Set());
+        setFullName(""); setEmail(""); setStaffNo(""); setTitle(""); setRole("Instructor"); setCourseIds(new Set());
       }
       onClose();
     },
@@ -165,7 +167,14 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
       }>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2">
+          <div>
+            <label className="label">Unvan</label>
+            <select className="input" value={title} onChange={(e) => setTitle(e.target.value)}>
+              <option value="">—</option>
+              {TITLES.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </div>
+          <div>
             <label className="label">Ad Soyad</label>
             <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </div>

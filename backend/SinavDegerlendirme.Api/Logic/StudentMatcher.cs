@@ -94,6 +94,34 @@ public static class StudentMatcher
             .ToList();
 
     /// <summary>
+    /// Otomatik düzeltilen eşleşmenin kullanıcıya gösterilecek açıklaması.
+    /// Örn: "1. hane farklı (optikte 3, listede 2)".
+    /// </summary>
+    public static string Explain(string listNo, string opticalNo)
+    {
+        listNo = listNo.Trim(); opticalNo = opticalNo.Trim();
+        if (listNo.Length == opticalNo.Length)
+        {
+            var diffs = Enumerable.Range(0, listNo.Length).Where(i => listNo[i] != opticalNo[i]).ToList();
+            if (diffs.Count == 0) return "Numara aynı.";
+            if (diffs.Count == 1)
+            {
+                int i = diffs[0];
+                char o = opticalNo[i];
+                return IsWildcard(o)
+                    ? $"{i + 1}. hane optikte okunamamış; diğer haneler aynı."
+                    : $"{i + 1}. hane farklı (optikte {o}, listede {listNo[i]}); başka benzer numara yok.";
+            }
+            return "Numara farklı ancak isim birebir aynı; başka aday yok.";
+        }
+        if (Math.Abs(listNo.Length - opticalNo.Length) == 1 && NumberDistance(listNo, opticalNo) == 1)
+            return opticalNo.Length < listNo.Length
+                ? "Optikte bir hane eksik okunmuş; diğer haneler aynı."
+                : "Optikte fazladan bir hane okunmuş; diğer haneler aynı.";
+        return "Numara farklı ancak isim birebir aynı; başka aday yok.";
+    }
+
+    /// <summary>
     /// Levenshtein uzaklığı. Okunamayan haneler (boşluk, '*', '?') her rakamla eşleşir.
     /// </summary>
     public static int NumberDistance(string a, string b)

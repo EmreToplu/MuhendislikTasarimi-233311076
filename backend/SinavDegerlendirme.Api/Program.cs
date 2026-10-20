@@ -53,6 +53,7 @@ builder.Services.AddScoped<CourseAccessService>();
 builder.Services.AddScoped<ExamService>();
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<TermService>();
+builder.Services.AddScoped<ExcelReportService>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -71,6 +72,7 @@ using (var scope = app.Services.CreateScope())
         try
         {
             await db.Database.EnsureCreatedAsync();
+            await SchemaUpgrade.RunAsync(db, logger);
             await Seed.RunAsync(db, logger);
             break;
         }

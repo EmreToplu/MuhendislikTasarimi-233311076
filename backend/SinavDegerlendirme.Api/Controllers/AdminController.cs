@@ -70,7 +70,7 @@ public class AdminController : ControllerBase
 
     // =================================================================== 2) Kullanıcı işlemleri
 
-    private static AdminUserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Role, u.IsActive,
+    private static AdminUserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.IsActive,
         u.MustChangePassword, u.Courses.Select(c => c.CourseId).ToList());
 
     [HttpGet("users")]
@@ -102,7 +102,7 @@ public class AdminController : ControllerBase
         var password = PasswordRules.DefaultPassword(email, staffNo);
         var user = new User
         {
-            FullName = name, Email = email, StaffNo = staffNo, Role = req.Role,
+            FullName = name, Email = email, StaffNo = staffNo, Role = req.Role, Title = (req.Title ?? "").Trim(),
             MustChangePassword = true, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password)
         };
         _db.Users.Add(user);
@@ -119,6 +119,7 @@ public class AdminController : ControllerBase
         user.FullName = name;
         user.Email = email;
         user.StaffNo = staffNo;
+        if (req.Title != null) user.Title = req.Title.Trim();
         await _db.SaveChangesAsync();
         return ToDto(user);
     }

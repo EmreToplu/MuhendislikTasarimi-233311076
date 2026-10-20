@@ -92,7 +92,7 @@ export default function TermPage() {
           <h2>Öğrenci notları</h2>
           <input className="input no-print max-w-xs" placeholder="Öğrenci no veya ad ara…" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </div>
-        <div className="mt-3 overflow-x-auto rounded-lg border border-stone-200">
+        <div className="table-wrap mt-3">
           <table className="table">
             <thead>
               <tr>

@@ -48,9 +48,6 @@ export default function LoginPage() {
           <AuthButton busy={busy}>{busy ? "Giriş yapılıyor…" : "Giriş yap"}</AuthButton>
         </div>
       </form>
-      <p className="mt-8 text-sm text-stone-500">
-        Hesabınız yok mu? Sistem yöneticinizden hesap açılmasını isteyin.
-      </p>
       <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} initialEmail={email} />
     </AuthShell>
   );

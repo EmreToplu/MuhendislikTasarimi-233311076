@@ -27,42 +27,17 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         <p className="text-xs text-stone-400">© {new Date().getFullYear()} Selçuk Üniversitesi</p>
       </div>
 
-      {/* Marka paneli */}
-      <aside className="relative hidden flex-1 overflow-hidden bg-[#0f0e0c] lg:flex">
-        <div className="pointer-events-none absolute -right-40 -top-40 h-[520px] w-[520px] rounded-full bg-brand-gold/20 blur-[120px]" />
-        <div className="pointer-events-none absolute -bottom-48 -left-32 h-[420px] w-[420px] rounded-full bg-amber-600/10 blur-[110px]" />
+      {/* Marka paneli: sade */}
+      <aside className="relative hidden flex-1 overflow-hidden bg-gradient-to-br from-orange-500 to-orange-600 lg:flex">
         <img src="/selcuk-logo.svg" alt="" aria-hidden
-          className="pointer-events-none absolute -bottom-24 -right-24 h-[460px] w-[460px] opacity-[0.06] grayscale" />
-
-        <div className="relative z-10 flex w-full flex-col justify-between p-14 xl:p-20">
-          <div className="h-1 w-12 rounded-full bg-brand-gold" />
-
-          <div className="max-w-lg">
-            <h2 className="text-4xl font-semibold leading-[1.15] tracking-tight text-white xl:text-[44px]">
-              Sınav değerlendirmesi,<br />
-              <span className="text-brand-gold">tek bir platformda.</span>
-            </h2>
-            <p className="mt-6 text-base leading-relaxed text-stone-400">
-              Optik okuma, puanlama, öğrenme çıktıları ve dönem sonu harf notları; baştan sona otomatik.
-            </p>
-
-            <ul className="mt-10 space-y-4">
-              {[
-                "Optik dosyadan otomatik puanlama",
-                "Soru ve çeldirici analizi",
-                "AMÜDEK uyumlu raporlar ve Excel çıktısı",
-              ].map((t) => (
-                <li key={t} className="flex items-center gap-3 text-[15px] text-stone-300">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-gold/15 text-brand-gold">
-                    <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5"><path fillRule="evenodd" d="M16.7 5.3a1 1 0 0 1 0 1.4l-7.5 7.5a1 1 0 0 1-1.4 0L3.3 9.7a1 1 0 1 1 1.4-1.4l3.8 3.8 6.8-6.8a1 1 0 0 1 1.4 0Z" clipRule="evenodd" /></svg>
-                  </span>
-                  {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <p className="text-sm text-stone-500">Konya · 1908</p>
+          className="pointer-events-none absolute -bottom-28 -right-28 h-[480px] w-[480px] opacity-[0.12] mix-blend-luminosity" />
+        <div className="relative z-10 flex w-full flex-col justify-center p-14 xl:p-20">
+          <h2 className="max-w-md text-4xl font-semibold leading-[1.15] tracking-tight text-white xl:text-[42px]">
+            Sınav değerlendirmesi, tek bir platformda.
+          </h2>
+          <p className="mt-5 max-w-md text-base leading-relaxed text-orange-50/90">
+            Optik okumadan harf notuna kadar tüm süreç, baştan sona otomatik.
+          </p>
         </div>
       </aside>
     </div>
@@ -103,7 +78,7 @@ export function AuthField({ label, icon, hint, error, action, id, type, ...rest 
           id={id}
           type={isPassword && visible ? "text" : type}
           className={`h-11 w-full rounded-lg border bg-white pl-10 ${isPassword ? "pr-11" : "pr-3.5"} text-[15px] text-stone-900 shadow-sm outline-none transition placeholder:text-stone-400 focus:ring-4 ${
-            error ? "border-red-300 focus:border-red-400 focus:ring-red-100" : "border-stone-300 focus:border-stone-900 focus:ring-stone-900/5"
+            error ? "border-red-300 focus:border-red-400 focus:ring-red-100" : "border-stone-300 focus:border-orange-400 focus:ring-orange-500/10"
           }`}
           {...rest}
         />
@@ -128,7 +103,7 @@ export function AuthField({ label, icon, hint, error, action, id, type, ...rest 
 export function AuthButton({ busy, children, disabled }: { busy?: boolean; children: ReactNode; disabled?: boolean }) {
   return (
     <button type="submit" disabled={busy || disabled}
-      className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-stone-900 text-[15px] font-medium text-white shadow-sm transition hover:bg-black focus:outline-none focus:ring-4 focus:ring-brand-gold/40 disabled:cursor-not-allowed disabled:opacity-60">
+      className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-orange-500 text-[15px] font-medium text-white shadow-sm transition hover:bg-orange-600 focus:outline-none focus:ring-4 focus:ring-orange-500/25 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400">
       {busy && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />}
       {children}
     </button>

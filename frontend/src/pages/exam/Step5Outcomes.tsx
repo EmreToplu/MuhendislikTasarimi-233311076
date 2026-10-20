@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Outcome, OutcomesData } from "../../api/types";
 import { Alert, ErrorText, Spinner } from "../../components/ui";
-import { StepFooter, type StepProps } from "./ExamWizardPage";
+import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 
 export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const navigate = useNavigate();
@@ -89,12 +89,11 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const unmapped = questions.filter((q) => !(map[q]?.size));
 
   return (
-    <div className="card p-6">
-      <h2>5. Öğrenme Çıktıları</h2>
-      <p className="mt-1 text-sm text-stone-600">
-        <b>{d.courseCode}</b> dersinin öğrenme çıktılarını tanımlayın ve her çıktının hangi sorularla ölçüldüğünü işaretleyin.
+    <div className="card p-6 sm:p-8">
+      <StepHeader no={5} title="Öğrenme Çıktıları">
+        <b className="text-stone-700">{d.courseCode}</b> dersinin öğrenme çıktılarını tanımlayın ve her çıktının hangi sorularla ölçüldüğünü işaretleyin.
         Çıktılar ders koduna kaydedilir; sonraki sınav ve dönemlerde hazır gelir.
-      </p>
+      </StepHeader>
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         {/* Çıktı listesi */}
@@ -136,7 +135,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
           {d.outcomes.length === 0 ? (
             <p className="mt-3 text-sm text-stone-500">Önce en az bir öğrenme çıktısı ekleyin.</p>
           ) : (
-            <div className="mt-3 max-h-[55vh] overflow-auto rounded-lg border border-stone-200">
+            <div className="table-wrap mt-3 max-h-[55vh]">
               <table className="table">
                 <thead>
                   <tr>
@@ -156,7 +155,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
                       <td className="font-medium">{q}. soru</td>
                       {d.outcomes.map((o) => (
                         <td key={o.id} className="text-center">
-                          <input type="checkbox" className="h-4 w-4 accent-brand-dark" checked={map[q]?.has(o.id) ?? false}
+                          <input type="checkbox" className="h-4 w-4 accent-orange-500" checked={map[q]?.has(o.id) ?? false}
                             onChange={() => toggle(q, o.id)} aria-label={`${q}. soru ${o.code}`} />
                         </td>
                       ))}
@@ -177,7 +176,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
       </div>
 
       <StepFooter onBack={onBack}>
-        <button className="btn-gold" disabled={d.outcomes.length === 0 || save.isPending} onClick={() => save.mutate()}>
+        <button className="btn-primary" disabled={d.outcomes.length === 0 || save.isPending} onClick={() => save.mutate()}>
           Kaydet ve Analizi Gör →
         </button>
       </StepFooter>

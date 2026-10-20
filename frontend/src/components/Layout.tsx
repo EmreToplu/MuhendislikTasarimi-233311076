@@ -7,55 +7,58 @@ export default function Layout() {
   const { user, logout } = useAuth();
 
   const navCls = ({ isActive }: { isActive: boolean }) =>
-    `rounded-md px-3 py-1.5 text-sm font-medium transition ${
-      isActive ? "bg-brand-gold text-brand-dark" : "text-stone-200 hover:bg-white/10"
+    `rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+      isActive ? "bg-orange-50 text-orange-700" : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
     }`;
+
+  const initials = (user?.fullName ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toLocaleUpperCase("tr");
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="no-print bg-brand-dark text-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-4 py-3">
+      <header className="no-print sticky top-0 z-40 border-b border-stone-200/80 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4">
           <Link to="/" className="flex items-center gap-3">
-            <span className="rounded-full bg-white p-0.5">
-              <Logo size={40} />
-            </span>
+            <Logo size={36} />
             <span className="leading-tight">
-              <span className="block text-sm font-semibold">Sınav Değerlendirme Sistemi</span>
-              <span className="block text-xs text-brand-gold">Selçuk Üniversitesi</span>
+              <span className="block text-sm font-semibold text-stone-900">Sınav Değerlendirme</span>
+              <span className="block text-xs text-stone-500">Selçuk Üniversitesi</span>
             </span>
           </Link>
 
-          <nav className="ml-2 flex gap-1">
-            {hasCourses(user?.role) && (
-              <NavLink to="/panel" className={navCls}>
-                Ders Panosu
-              </NavLink>
-            )}
-            {isAdminRole(user?.role) && (
-              <NavLink to="/yonetim" className={navCls}>
-                Yönetim Paneli
-              </NavLink>
-            )}
+          <nav className="flex gap-1">
+            {hasCourses(user?.role) && <NavLink to="/panel" className={navCls}>Ders Panosu</NavLink>}
+            {isAdminRole(user?.role) && <NavLink to="/yonetim" className={navCls}>Yönetim Paneli</NavLink>}
           </nav>
 
-          <div className="ml-auto flex items-center gap-3 text-sm">
-            <div className="text-right leading-tight">
-              <div className="font-medium">{user?.fullName}</div>
-              <div className="text-xs text-stone-400">{user && roleLabel[user.role]}</div>
+          <div className="ml-auto flex items-center gap-3">
+            <div className="hidden text-right leading-tight sm:block">
+              <div className="text-sm font-medium text-stone-900">{user?.fullName}</div>
+              <div className="text-xs text-stone-500">{user && roleLabel[user.role]}</div>
             </div>
-            <button onClick={logout} className="rounded-md border border-white/20 px-3 py-1.5 text-xs hover:bg-white/10">
-              Çıkış
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-orange-100 text-xs font-semibold text-orange-700">
+              {initials}
+            </span>
+            <button onClick={logout} title="Çıkış yap" aria-label="Çıkış yap"
+              className="rounded-lg p-2 text-stone-500 transition hover:bg-stone-100 hover:text-stone-900">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
+                <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" />
+              </svg>
             </button>
           </div>
         </div>
-        <div className="h-1 bg-brand-gold" />
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">
         <Outlet />
       </main>
 
-      <footer className="no-print border-t border-stone-200 py-4 text-center text-xs text-stone-500">
+      <footer className="no-print py-6 text-center text-xs text-stone-400">
         © {new Date().getFullYear()} Selçuk Üniversitesi · Sınav Değerlendirme Sistemi
       </footer>
     </div>

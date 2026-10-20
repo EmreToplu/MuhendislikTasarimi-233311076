@@ -1,365 +1,622 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { GradeRow, GradesData, ProjectMode } from "../../api/types";
-import { Alert, ErrorText, FileDrop, Modal, Spinner } from "../../components/ui";
-import { fmt, parseNum, projectModeLabel } from "../../lib/labels";
-import { StepFooter, type StepProps } from "./ExamWizardPage";
+import type { ExamProject, GradesData, ProjectMode } from "../../api/types";
+import { errorText, useConfirm, useToast } from "../../components/feedback";
+import { ErrorText, FileDrop, Spinner, StatTile } from "../../components/ui";
+import { fmt, parseNum } from "../../lib/labels";
+import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
+import { useDraft } from "./draft";
 
-/** Düzenlenebilir satır (input değerleri metin olarak tutulur). */
-interface EditRow {
-  resultId: number;
-  absent: boolean;
-  manual: string;
-  note: string;
-  bonus: string;
-  project: string;
-  q: string[];
+export default function Step4Grades(props: StepProps) {
+  const { exam } = props;
+  const data = useQuery({
+    queryKey: ["grades", exam.id],
+    queryFn: () => api.get<GradesData>(`/exams/${exam.id}/grades`),
+  });
+  if (data.isLoading) return <Spinner />;
+  if (data.error) return <ErrorText error={data.error} />;
+  return <Grades {...props} d={data.data!} />;
 }
 
-const toEdit = (r: GradeRow): EditRow => ({
-  resultId: r.resultId,
-  absent: r.absent,
-  manual: r.manualScore === null ? "" : String(r.manualScore),
-  note: r.manualNote ?? "",
-  bonus: r.bonus ? String(r.bonus) : "",
-  project: r.projectScore === null ? "" : String(r.projectScore),
-  q: r.questionScores.map((x) => (x ? String(x) : "")),
-});
+// ---------------------------------------------------------------- yardımcılar
 
-/** Sunucudaki formülün aynısı (önizleme için). */
-function finalScore(exam: number, mode: ProjectMode, weight: number, project: number | null, bonus: number) {
-  const p = project ?? 0;
-  let s = mode === "AddOnTop" ? exam + (p * weight) / 100 : mode === "Include" ? (exam * (100 - weight)) / 100 + (p * weight) / 100 : exam;
+interface Draft {
+  /** resultId → öğrenciye özel bonus (ortak bonusa ek) */
+  bonus: Record<number, number>;
+  /** herkese verilen ortak bonus */
+  common: number;
+  /** açık uçlu: resultId → soru puanları (metin) */
+  q: Record<number, string[]>;
+}
+
+type SortKey = "no" | "name" | "booklet" | "raw" | "final";
+interface SortItem { key: SortKey; dir: "asc" | "desc" }
+
+const isScore = (k: SortKey) => k === "raw" || k === "final";
+/** Birlikte kullanılabilen sıralamalar: Ad+Kitapçık, Kitapçık+Puan, Puan+Ad. Öğrenci No tek başına. */
+const compatible = (a: SortKey, b: SortKey) =>
+  a !== "no" && b !== "no" && a !== b && !(isScore(a) && isScore(b));
+
+function finalScore(base: number, projects: { mode: ProjectMode; weight: number; score: number | null }[], bonus: number) {
+  const included = Math.min(100, projects.filter((p) => p.mode === "Include").reduce((s, p) => s + p.weight, 0));
+  let s = (base * (100 - included)) / 100;
+  for (const p of projects) s += ((p.score ?? 0) * p.weight) / 100;
   s += bonus;
   return Math.round(Math.min(100, Math.max(0, s)) * 100) / 100;
 }
 
-export default function Step4Grades({ exam, onDone, onBack }: StepProps) {
-  const qc = useQueryClient();
-  const data = useQuery({
-    queryKey: ["grades", exam.id],
-    queryFn: () => api.get<GradesData>(`/exams/${exam.id}/grades`),
-    staleTime: 0,
-  });
+function stats(values: number[]) {
+  if (values.length === 0) return { mean: 0, median: 0, std: 0, min: 0, max: 0 };
+  const v = [...values].sort((a, b) => a - b);
+  const mean = v.reduce((a, b) => a + b, 0) / v.length;
+  const median = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+  const std = v.length > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - mean) ** 2, 0) / (v.length - 1)) : 0;
+  return { mean, median, std, min: v[0], max: v[v.length - 1] };
+}
 
-  const [rows, setRows] = useState<EditRow[]>([]);
-  const [mode, setMode] = useState<ProjectMode>("None");
-  const [weight, setWeight] = useState("30");
+// ---------------------------------------------------------------- ana bileşen
+
+function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const isOpen = d.method === "OpenEnded";
+
+  const [dr, setDr, clearDraft] = useDraft<Draft>(`${exam.id}:grades`, () => ({
+    bonus: Object.fromEntries(d.rows.map((r) => [r.resultId, r.bonus])),
+    common: d.commonBonus,
+    q: Object.fromEntries(d.rows.map((r) => [r.resultId, r.questionScores.map((x) => (x ? String(x) : ""))])),
+  }));
+
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bonusOpen, setBonusOpen] = useState(false);
   const [bonusAmount, setBonusAmount] = useState("5");
-  const [projectOpen, setProjectOpen] = useState(false);
+  const [projectOpen, setProjectOpen] = useState(() => d.projects.some((p) => p.isActive));
+  const [sort, setSort] = useState<SortItem[]>([{ key: "no", dir: "asc" }]);
   const [filter, setFilter] = useState("");
 
-  useEffect(() => {
-    if (!data.data) return;
-    setRows(data.data.rows.map(toEdit));
-    setMode(data.data.projectMode);
-    if (data.data.projectWeight) setWeight(String(data.data.projectWeight));
-  }, [data.data]);
+  const activeProjects = d.projects.filter((p) => p.isActive);
 
-  const d = data.data;
-  const isOpen = d?.method === "OpenEnded";
-  const byId = useMemo(() => new Map(d?.rows.map((r) => [r.resultId, r]) ?? []), [d]);
-  const w = parseNum(weight) ?? 0;
+  // ---- hesaplanan satırlar
+  const computed = useMemo(() => d.rows.map((r) => {
+    const indiv = dr.bonus[r.resultId] ?? 0;
+    const qs = dr.q[r.resultId] ?? [];
+    const raw = isOpen ? Math.round(qs.reduce((s, x) => s + (parseNum(x) ?? 0), 0) * 100) / 100 : r.rawScore;
+    const final = r.absent ? null : finalScore(raw,
+      activeProjects.map((p) => ({ mode: p.mode, weight: p.weight, score: r.projectScores[p.id] ?? null })),
+      dr.common + indiv);
+    return { row: r, raw, final, totalBonus: dr.common + indiv };
+  }), [d.rows, dr, isOpen, activeProjects]);
 
-  const computed = (e: EditRow) => {
-    const src = byId.get(e.resultId)!;
-    const raw = isOpen ? e.q.reduce((s, x) => s + (parseNum(x) ?? 0), 0) : src.rawScore;
-    const manual = parseNum(e.manual);
-    const final = e.absent ? 0 : finalScore(manual ?? raw, mode, w, parseNum(e.project), parseNum(e.bonus) ?? 0);
-    return { raw: Math.round(raw * 100) / 100, final };
+  // ---- sıralama
+  const sorted = useMemo(() => {
+    const cmp = (a: (typeof computed)[number], b: (typeof computed)[number], k: SortItem) => {
+      let v = 0;
+      switch (k.key) {
+        case "no": v = a.row.studentNo.localeCompare(b.row.studentNo, "tr", { numeric: true }); break;
+        case "name": v = a.row.fullName.localeCompare(b.row.fullName, "tr"); break;
+        case "booklet": v = (a.row.booklet ?? "~").localeCompare(b.row.booklet ?? "~", "tr"); break;
+        case "raw": v = (a.row.absent ? -1 : a.raw) - (b.row.absent ? -1 : b.raw); break;
+        case "final": v = (a.final ?? -1) - (b.final ?? -1); break;
+      }
+      return k.dir === "asc" ? v : -v;
+    };
+    const q = filter.trim().toLocaleLowerCase("tr");
+    return computed
+      .filter((c) => !q || c.row.studentNo.includes(q) || c.row.fullName.toLocaleLowerCase("tr").includes(q))
+      .sort((a, b) => {
+        for (const k of sort) {
+          const v = cmp(a, b, k);
+          if (v !== 0) return v;
+        }
+        return a.row.studentNo.localeCompare(b.row.studentNo, "tr", { numeric: true });
+      });
+  }, [computed, sort, filter]);
+
+  const clickHeader = (key: SortKey) => {
+    setSort((cur) => {
+      const i = cur.findIndex((s) => s.key === key);
+      const firstDir: "asc" | "desc" = isScore(key) ? "desc" : "asc";
+      if (key === "no") return [{ key: "no", dir: i >= 0 && cur.length === 1 && cur[0].dir === "asc" ? "desc" : "asc" }];
+      if (i >= 0) {
+        // aynı başlık: yön değiştir; ikinci tıklamadan sonra sıralamadan çıkar
+        if (cur[i].dir === firstDir) return cur.map((s, j) => (j === i ? { ...s, dir: firstDir === "asc" ? "desc" : "asc" } : s));
+        const rest = cur.filter((_, j) => j !== i);
+        return rest.length ? rest : [{ key: "no", dir: "asc" }];
+      }
+      const keep = cur.filter((s) => compatible(s.key, key)).slice(-1);
+      return [...keep, { key, dir: firstDir }];
+    });
   };
 
-  const update = (id: number, patch: Partial<EditRow>) => setRows((rs) => rs.map((r) => (r.resultId === id ? { ...r, ...patch } : r)));
+  // ---- seçim
+  const toggleRow = (id: number) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
 
-  const applyBonus = (onlySelected: boolean) => {
-    const amount = parseNum(bonusAmount) ?? 0;
-    setRows((rs) => rs.map((r) => (onlySelected && !selected.has(r.resultId) ? r : { ...r, bonus: amount ? String(amount) : "" })));
+  // ---- bonus
+  const amount = parseNum(bonusAmount) ?? 0;
+  const addToSelected = () => {
+    if (selected.size === 0) return toast.info("Önce tablodan öğrenci seçin (satıra tıklayarak).");
+    if (!amount) return toast.warning("Eklenecek bonus puanını girin.");
+    setDr((p) => {
+      const bonus = { ...p.bonus };
+      selected.forEach((id) => (bonus[id] = Math.round(((bonus[id] ?? 0) + amount) * 100) / 100));
+      return { ...p, bonus };
+    });
+    toast.success(`Seçili ${selected.size} öğrenciye ${fmt(amount)} puan eklendi.`);
   };
+  const addToAll = () => {
+    if (!amount) return toast.warning("Eklenecek bonus puanını girin.");
+    if (dr.common === amount) return toast.info(`Herkese zaten ${fmt(amount)} puan eklendi.`);
+    const prev = dr.common;
+    setDr((p) => ({ ...p, common: amount }));
+    toast.success(prev ? `Ortak bonus ${fmt(prev)} yerine ${fmt(amount)} puan oldu.` : `Herkese ${fmt(amount)} puan eklendi.`);
+  };
+  const setRowTotalBonus = (id: number, total: number) =>
+    setDr((p) => ({ ...p, bonus: { ...p.bonus, [id]: Math.round((total - p.common) * 100) / 100 } }));
+
+  // ---- kaydet
+  const invalidQ = isOpen && d.rows.some((r) => (dr.q[r.resultId] ?? []).some((x, i) => {
+    const n = parseNum(x);
+    return n !== null && (n < 0 || n > d.questionPoints[i]);
+  }));
 
   const save = useMutation({
     mutationFn: () => api.put(`/exams/${exam.id}/grades`, {
-      projectMode: mode,
-      projectWeight: mode === "None" ? 0 : w,
-      rows: rows.map((e) => ({
-        resultId: e.resultId,
-        absent: e.absent,
-        manualScore: parseNum(e.manual),
-        manualNote: e.note || null,
-        bonus: parseNum(e.bonus) ?? 0,
-        projectScore: parseNum(e.project),
-        questionScores: isOpen ? e.q.map((x) => parseNum(x) ?? 0) : null,
+      commonBonus: dr.common,
+      rows: d.rows.map((r) => ({
+        resultId: r.resultId,
+        bonus: dr.bonus[r.resultId] ?? 0,
+        questionScores: isOpen ? (dr.q[r.resultId] ?? []).map((x) => parseNum(x) ?? 0) : null,
+        absent: null,
       })),
     }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["grades", exam.id] });
-      onDone();
+    onSuccess: async () => {
+      clearDraft();
+      qc.removeQueries({ queryKey: ["grades", exam.id] });
+      await onDone();
     },
   });
 
-  if (data.isLoading || (d && rows.length === 0 && d.rows.length > 0)) return <Spinner />;
-  if (data.error) return <ErrorText error={data.error} />;
+  // ---- özet
+  const present = computed.filter((c) => c.final !== null);
+  const st = stats(present.map((c) => c.final as number));
 
-  const visible = rows.filter((r) => {
-    if (!filter) return true;
-    const src = byId.get(r.resultId)!;
-    return src.studentNo.includes(filter) || src.fullName.toLocaleLowerCase("tr").includes(filter.toLocaleLowerCase("tr"));
-  });
-  const allSelected = visible.length > 0 && visible.every((r) => selected.has(r.resultId));
-  const presentFinals = rows.filter((r) => !r.absent).map((r) => computed(r).final);
-  const avg = presentFinals.length ? presentFinals.reduce((a, b) => a + b, 0) / presentFinals.length : 0;
-  const invalidQ = isOpen && rows.some((r) => r.q.some((x, i) => { const n = parseNum(x); return n !== null && (n < 0 || n > d!.questionPoints[i]); }));
+  const SortHead = ({ k, label, className = "" }: { k: SortKey; label: string; className?: string }) => {
+    const i = sort.findIndex((s) => s.key === k);
+    const s = sort[i];
+    const hint = isScore(k) ? (s?.dir === "asc" ? "Küçükten büyüğe" : "Büyükten küçüğe") : s?.dir === "desc" ? "Z'den A'ya" : "A'dan Z'ye";
+    return (
+      <th className={className}>
+        <button type="button" onClick={() => clickHeader(k)} title={s ? hint : "Sıralamak için tıklayın"}
+          className={`inline-flex items-center gap-1 rounded px-1 -mx-1 transition hover:text-stone-900 ${s ? "text-orange-700" : ""}`}>
+          {label}
+          <span className="inline-flex w-4 flex-col items-center text-[10px] leading-none">
+            {s ? (
+              <>
+                <span>{s.dir === "asc" ? "▲" : "▼"}</span>
+                {sort.length > 1 && <span className="mt-px rounded bg-orange-100 px-0.5 text-[9px] text-orange-700">{i + 1}</span>}
+              </>
+            ) : <span className="text-stone-300">⇅</span>}
+          </span>
+        </button>
+      </th>
+    );
+  };
 
   return (
-    <div className="card p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2>4. {isOpen ? "Puan Girişi" : "Not Düzenleme"}</h2>
-          <p className="mt-1 text-sm text-stone-600">
-            {isOpen
-              ? "Her öğrencinin her sorudan aldığı puanı girin."
-              : "Ham puanlar cevap anahtarıyla otomatik hesaplandı. İtiraz veya iptal durumunda puanı elle düzeltebilirsiniz."}
-          </p>
-        </div>
-        <div className="text-right text-sm text-stone-600">
-          Sınıf ortalaması (önizleme): <b className="text-lg text-brand-dark">{fmt(avg)}</b>
-        </div>
-      </div>
+    <div className="card p-6 sm:p-8">
+      <StepHeader no={4} title={isOpen ? "Puan Girişi" : "Not Düzenleme"}
+        actions={
+          <div className="rounded-xl bg-orange-50 px-4 py-2 text-right">
+            <div className="text-xs font-medium text-orange-700">Sınıf Ortalaması</div>
+            <div className="text-xl font-semibold tabular-nums text-stone-900">{fmt(st.mean)}</div>
+          </div>
+        }>
+        {isOpen
+          ? "Her öğrencinin her sorudan aldığı puanı girin."
+          : "Ham puanlar cevap anahtarıyla otomatik hesaplandı. İtiraz veya iptal durumlarında bonus sütunundan + / − puan verebilirsiniz."}
+      </StepHeader>
 
-      {/* Araç çubuğu */}
-      <div className="mt-5 flex flex-wrap items-end gap-3 rounded-lg bg-stone-50 p-3">
-        <div>
-          <label className="label">Bonus puan</label>
-          <div className="flex gap-2">
-            <input className="input w-20" value={bonusAmount} onChange={(e) => setBonusAmount(e.target.value)} inputMode="decimal" />
-            <button className="btn-outline" disabled={selected.size === 0} onClick={() => applyBonus(true)}>
-              Seçili {selected.size > 0 ? `${selected.size} ` : ""}öğrenciye ekle
+      {/* Araç çubuğu: solda bonus, sağda proje notu (aç-kapa) */}
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => setBonusOpen((o) => !o)}
+          className={bonusOpen ? "btn border border-orange-500 bg-orange-500 text-white hover:bg-orange-600" : "btn-outline"}>
+          <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" /></svg>
+          Bonus puan ekle
+        </button>
+
+        {bonusOpen && (
+          <div className="flex flex-wrap items-center gap-2 animate-[toastIn_.15s_ease-out]">
+            <div className="relative">
+              <input className="input w-24 pr-9 text-center" value={bonusAmount} onChange={(e) => setBonusAmount(e.target.value)} inputMode="decimal" aria-label="Bonus puan" />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400">puan</span>
+            </div>
+            <button className="btn-outline" onClick={addToSelected}>
+              Seçililere ekle{selected.size > 0 && <span className="rounded-full bg-orange-100 px-1.5 text-xs text-orange-700">{selected.size}</span>}
             </button>
-            <button className="btn-outline" onClick={() => applyBonus(false)}>Tümüne ekle</button>
+            <button className="btn-outline" onClick={addToAll}>Herkese ekle</button>
           </div>
-        </div>
+        )}
+
+        {dr.common !== 0 && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 py-1 pl-3 pr-1 text-xs font-medium text-orange-800">
+            Herkese {dr.common > 0 ? "+" : ""}{fmt(dr.common)}
+            <button className="rounded-full p-0.5 hover:bg-orange-100" aria-label="Ortak bonusu kaldır" title="Ortak bonusu kaldır"
+              onClick={() => { setDr((p) => ({ ...p, common: 0 })); toast.info("Ortak bonus kaldırıldı."); }}>
+              <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5"><path d="M6.3 5.3a1 1 0 0 0-1.4 1.4L8.6 10l-3.7 3.3a1 1 0 1 0 1.4 1.4L10 11.4l3.3 3.3a1 1 0 0 0 1.4-1.4L11.4 10l3.3-3.3a1 1 0 0 0-1.4-1.4L10 8.6 6.3 5.3Z" /></svg>
+            </button>
+          </span>
+        )}
+
         <div className="ml-auto">
-          <label className="label">Proje notu</label>
-          <div className="flex items-center gap-2">
-            {mode !== "None" && <span className="badge bg-brand-goldSoft text-brand-dark">{projectModeLabel[mode]} · etkisi {fmt(w)} puan</span>}
-            <button className="btn-gold" onClick={() => setProjectOpen(true)}>+ Proje notu ekle</button>
-            {mode !== "None" && <button className="btn-outline btn-sm" onClick={() => setMode("None")}>Kaldır</button>}
-          </div>
+          <ProjectToggle examId={exam.id} projects={d.projects} open={projectOpen} setOpen={setProjectOpen} />
         </div>
       </div>
 
-      <div className="mt-4 flex items-center gap-3">
-        <input className="input max-w-xs" placeholder="Öğrenci no veya ad ara…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <span className="text-xs text-stone-500">{rows.length} öğrenci · {rows.filter((r) => r.absent).length} girmedi</span>
+      {projectOpen && <ProjectsPanel examId={exam.id} projects={d.projects} onEmptyClose={() => setProjectOpen(false)} />}
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <div className="relative w-full max-w-xs">
+          <svg viewBox="0 0 20 20" fill="currentColor" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"><path fillRule="evenodd" clipRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.08 3.08a.75.75 0 1 1-1.06 1.06l-3.08-3.08A7 7 0 0 1 2 9Z" /></svg>
+          <input className="input pl-9" placeholder="Öğrenci no veya ad ara…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </div>
+        <span className="text-xs text-stone-500">Satıra tıklayarak öğrenci seçin</span>
+        {selected.size > 0 && (
+          <span className="ml-auto inline-flex items-center gap-2 text-sm text-stone-600">
+            <b className="text-orange-700">{selected.size}</b> öğrenci seçili
+            <button className="text-xs font-medium text-stone-500 underline-offset-2 hover:text-stone-900 hover:underline" onClick={() => setSelected(new Set())}>Temizle</button>
+          </span>
+        )}
       </div>
 
-      <div className="mt-3 max-h-[60vh] overflow-auto rounded-lg border border-stone-200">
+      <div className="table-wrap mt-3 max-h-[62vh]">
         <table className="table">
           <thead>
             <tr>
-              <th className="w-8">
-                <input type="checkbox" checked={allSelected} aria-label="Tümünü seç"
-                  onChange={(e) => setSelected(e.target.checked ? new Set(visible.map((r) => r.resultId)) : new Set())} />
-              </th>
-              <th>Öğrenci No</th>
-              <th>Ad Soyad</th>
+              <SortHead k="no" label="Öğrenci No" />
+              <SortHead k="name" label="Ad Soyad" />
               {isOpen ? (
-                d!.questionPoints.map((p, i) => <th key={i} className="text-center">S{i + 1}<div className="font-normal normal-case">/{fmt(p)}</div></th>)
+                d.questionPoints.map((p, i) => <th key={i} className="text-center">S{i + 1}<span className="ml-0.5 font-normal text-stone-400">/{fmt(p)}</span></th>)
               ) : (
                 <>
-                  <th>Kit.</th>
+                  <SortHead k="booklet" label="Kitapçık" className="text-center" />
                   <th className="text-center">D / Y / B</th>
                 </>
               )}
-              <th className="text-right">Ham</th>
-              {!isOpen && <th>Düzeltme</th>}
-              <th>Bonus</th>
-              {mode !== "None" && <th>Proje</th>}
-              <th className="text-right">Nihai</th>
-              <th>Girmedi</th>
+              <SortHead k="raw" label="Ham Puan" className="text-right" />
+              <th className="text-center">Bonus</th>
+              {activeProjects.map((p) => (
+                <th key={p.id} className="text-center" title={`${p.mode === "Include" ? "Sınava dahil" : "Üzerine ekle"} · etkisi ${fmt(p.weight)} puan`}>{p.name}</th>
+              ))}
+              <SortHead k="final" label="Nihai Puan" className="text-right" />
             </tr>
           </thead>
           <tbody>
-            {visible.map((e) => {
-              const src = byId.get(e.resultId)!;
-              const c = computed(e);
-              const manualSet = e.manual.trim() !== "";
+            {sorted.map(({ row, raw, final, totalBonus }) => {
+              const sel = selected.has(row.resultId);
+              const qs = dr.q[row.resultId] ?? [];
               return (
-                <tr key={e.resultId} className={e.absent ? "text-stone-400" : ""}>
-                  <td>
-                    <input type="checkbox" checked={selected.has(e.resultId)} aria-label="Seç"
-                      onChange={(ev) => setSelected((s) => { const n = new Set(s); if (ev.target.checked) n.add(e.resultId); else n.delete(e.resultId); return n; })} />
-                  </td>
-                  <td className="font-mono">{src.studentNo}</td>
-                  <td className="whitespace-nowrap">{src.fullName}</td>
+                <tr key={row.resultId} onClick={() => toggleRow(row.resultId)} aria-selected={sel}
+                  className={`cursor-pointer select-none ${row.absent ? "text-stone-400" : ""} ${sel ? "[&>td]:!bg-orange-50 [&>td:first-child]:shadow-[inset_3px_0_0_#f97316]" : ""}`}>
+                  <td className="font-mono text-[13px]">{row.studentNo}</td>
+                  <td className={`whitespace-nowrap ${row.absent ? "" : "text-stone-900"}`}>{row.fullName}</td>
                   {isOpen ? (
-                    e.q.map((x, i) => {
+                    qs.map((x, i) => {
                       const n = parseNum(x);
-                      const bad = n !== null && (n < 0 || n > d!.questionPoints[i]);
+                      const bad = n !== null && (n < 0 || n > d.questionPoints[i]);
                       return (
-                        <td key={i} className="px-1">
-                          <input className={`input w-14 px-1.5 text-center ${bad ? "border-red-400 bg-red-50" : ""}`} value={x} disabled={e.absent}
-                            inputMode="decimal" onChange={(ev) => update(e.resultId, { q: e.q.map((y, j) => (j === i ? ev.target.value : y)) })} />
+                        <td key={i} className="px-1 text-center" onClick={(e) => e.stopPropagation()}>
+                          <input className={`input w-14 px-1.5 text-center ${bad ? "border-red-400 bg-red-50" : ""}`} value={x} disabled={row.absent} inputMode="decimal"
+                            onChange={(e) => setDr((p) => ({ ...p, q: { ...p.q, [row.resultId]: (p.q[row.resultId] ?? []).map((y, j) => (j === i ? e.target.value : y)) } }))} />
                         </td>
                       );
                     })
                   ) : (
                     <>
-                      <td>{src.booklet ?? "—"}</td>
+                      <td className="text-center">{row.booklet ?? "—"}</td>
                       <td className="whitespace-nowrap text-center tabular-nums">
-                        {e.absent ? "—" : <><span className="text-emerald-700">{src.correct}</span> / <span className="text-red-600">{src.wrong}</span> / {src.blank}</>}
+                        {row.absent ? "—" : <><span className="text-emerald-600">{row.correct}</span><span className="text-stone-300"> / </span><span className="text-red-500">{row.wrong}</span><span className="text-stone-300"> / </span><span className="text-stone-500">{row.blank}</span></>}
                       </td>
                     </>
                   )}
-                  <td className={`text-right tabular-nums ${manualSet ? "text-stone-400 line-through" : ""}`}>{e.absent ? "—" : fmt(c.raw)}</td>
-                  {!isOpen && (
-                    <td>
-                      <div className="flex gap-1">
-                        <input className={`input w-16 px-1.5 ${manualSet ? "border-amber-400 bg-amber-50" : ""}`} value={e.manual} disabled={e.absent}
-                          inputMode="decimal" placeholder="—" onChange={(ev) => update(e.resultId, { manual: ev.target.value })} />
-                        {manualSet && (
-                          <input className="input w-32 px-1.5 text-xs" placeholder="Gerekçe (itiraz…)" value={e.note}
-                            onChange={(ev) => update(e.resultId, { note: ev.target.value })} />
-                        )}
-                      </div>
-                    </td>
-                  )}
-                  <td>
-                    <input className="input w-14 px-1.5" value={e.bonus} disabled={e.absent} inputMode="decimal" placeholder="0"
-                      onChange={(ev) => update(e.resultId, { bonus: ev.target.value })} />
+                  <td className="text-right tabular-nums">{row.absent ? <AbsentMark /> : fmt(raw)}</td>
+                  <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                    <BonusInput value={totalBonus} disabled={row.absent} onChange={(v) => setRowTotalBonus(row.resultId, v)} />
                   </td>
-                  {mode !== "None" && (
-                    <td>
-                      <input className="input w-16 px-1.5" value={e.project} disabled={e.absent} inputMode="decimal" placeholder="—"
-                        onChange={(ev) => update(e.resultId, { project: ev.target.value })} />
-                    </td>
-                  )}
-                  <td className="text-right text-base font-semibold tabular-nums text-brand-dark">{e.absent ? "G" : fmt(c.final)}</td>
-                  <td className="text-center">
-                    <input type="checkbox" checked={e.absent} aria-label="Sınava girmedi" onChange={(ev) => update(e.resultId, { absent: ev.target.checked })} />
-                  </td>
+                  {activeProjects.map((p) => (
+                    <td key={p.id} className="text-center tabular-nums">{row.absent ? "—" : fmt(row.projectScores[p.id] ?? null)}</td>
+                  ))}
+                  <td className="text-right text-[15px] font-semibold tabular-nums text-stone-900">{final === null ? <AbsentMark /> : fmt(final)}</td>
                 </tr>
               );
             })}
+            {sorted.length === 0 && (
+              <tr><td colSpan={20} className="py-10 text-center text-stone-500">Aramaya uyan öğrenci yok.</td></tr>
+            )}
           </tbody>
         </table>
       </div>
 
-      {mode !== "None" && (
-        <p className="mt-2 text-xs text-stone-500">
-          {mode === "AddOnTop"
-            ? `Nihai = Sınav + Proje × ${fmt(w)}/100 + Bonus`
-            : `Nihai = Sınav × ${fmt(100 - w)}/100 + Proje × ${fmt(w)}/100 + Bonus`}
-          {" "}(en fazla 100)
-        </p>
-      )}
-
-      <div className="mt-4 space-y-2">
-        {invalidQ && <Alert kind="error">Bazı puanlar sorunun puan sınırını aşıyor (kırmızı hücreler).</Alert>}
-        <ErrorText error={save.error} />
+      {/* Özet istatistikler */}
+      <div className="mt-5">
+        <h3 className="mb-3 text-sm font-semibold text-stone-900">Özet istatistikler</h3>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <StatTile label="Sınava giren" value={present.length} sub={`/${d.rows.length}`} />
+          <StatTile label="Ortalama" value={fmt(st.mean)} />
+          <StatTile label="Medyan" value={fmt(st.median)} />
+          <StatTile label="Std. sapma" value={fmt(st.std)} />
+          <StatTile label="En yüksek" value={fmt(st.max)} />
+          <StatTile label="En düşük" value={fmt(st.min)} />
+        </div>
       </div>
 
+      <div className="mt-4"><ErrorText error={save.error} /></div>
       <StepFooter onBack={onBack}>
         <button className="btn-primary" disabled={save.isPending || invalidQ} onClick={() => save.mutate()}>Kaydet ve İlerle →</button>
       </StepFooter>
-
-      <ProjectModal
-        examId={exam.id}
-        open={projectOpen}
-        initialMode={mode === "None" ? "AddOnTop" : mode}
-        initialWeight={weight}
-        onClose={() => setProjectOpen(false)}
-        onImported={async (m, wt) => {
-          setMode(m);
-          setWeight(wt);
-          // Yalnızca proje notlarını tazele; ekrandaki diğer düzenlemeler korunur.
-          const fresh = await api.get<GradesData>(`/exams/${exam.id}/grades`);
-          const proj = new Map(fresh.rows.map((r) => [r.resultId, r.projectScore]));
-          setRows((rs) => rs.map((r) => {
-            const p = proj.get(r.resultId);
-            return { ...r, project: p === null || p === undefined ? "" : String(p) };
-          }));
-        }}
-      />
     </div>
   );
 }
 
-/** "Proje notu ekle": Excel (No, Ad Soyad, Proje Notu) + etki + yöntem. */
-function ProjectModal({ examId, open, initialMode, initialWeight, onClose, onImported }: {
-  examId: number;
-  open: boolean;
-  initialMode: ProjectMode;
-  initialWeight: string;
-  onClose: () => void;
-  onImported: (mode: ProjectMode, weight: string) => void;
+const AbsentMark = () => (
+  <span title="Sınava girmedi" className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-stone-100 px-1.5 text-xs font-semibold text-stone-500">G</span>
+);
+
+/** Bonus kutusu: ortalı; sadece kutu seçiliyken fare tekerleğiyle artırıp azaltılır. */
+function BonusInput({ value, disabled, onChange }: { value: number; disabled?: boolean; onChange: (v: number) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(value ? String(value) : "");
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current) setText(value ? String(value) : "");
+  }, [value]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (document.activeElement !== el) return; // seçili değilse sayfa normal kayar
+      e.preventDefault();
+      const next = Math.round(((parseNum(el.value) ?? 0) + (e.deltaY < 0 ? 1 : -1)) * 100) / 100;
+      setText(next ? String(next) : "");
+      onChange(next);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [onChange]);
+
+  return (
+    <input
+      ref={ref}
+      value={text}
+      disabled={disabled}
+      inputMode="decimal"
+      placeholder="0"
+      title="Seçiliyken fare tekerleğiyle artırıp azaltabilirsiniz"
+      onFocus={() => (focused.current = true)}
+      onBlur={() => { focused.current = false; setText(value ? String(value) : ""); }}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = parseNum(e.target.value);
+        if (e.target.value.trim() === "") onChange(0);
+        else if (n !== null) onChange(n);
+      }}
+      className={`h-8 w-16 rounded-lg border bg-white text-center text-sm tabular-nums shadow-sm outline-none transition focus:border-orange-400 focus:ring-4 focus:ring-orange-500/10 disabled:bg-stone-50 disabled:text-stone-300 ${
+        value > 0 ? "border-emerald-200 text-emerald-700" : value < 0 ? "border-red-200 text-red-600" : "border-stone-200 text-stone-700"
+      }`}
+    />
+  );
+}
+
+// ================================================================ Proje notları
+
+/** Aç-kapa düğmesi: açıkken (turuncu) projeler sınava yansır; kapatınca devre dışı kalır ama silinmez. */
+function ProjectToggle({ examId, projects, open, setOpen }: {
+  examId: number; projects: ExamProject[]; open: boolean; setOpen: (v: boolean) => void;
 }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [mode, setMode] = useState<ProjectMode>(initialMode);
-  const [weight, setWeight] = useState(initialWeight);
-  const [result, setResult] = useState<{ matched: number; unmatched: string[] } | null>(null);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const active = projects.filter((p) => p.isActive);
+  const [busy, setBusy] = useState(false);
 
-  const w = parseNum(weight) ?? 0;
-  const run = useMutation({
-    mutationFn: () => {
-      const fd = new FormData();
-      fd.append("file", file!);
-      fd.append("mode", mode);
-      fd.append("weight", String(w));
-      return api.post<{ matched: number; unmatched: string[] }>(`/exams/${examId}/project-scores`, fd);
-    },
-    onSuccess: (r) => {
-      setResult(r);
-      onImported(mode, weight);
-    },
-  });
+  const setAll = async (isActive: boolean) => {
+    setBusy(true);
+    try {
+      for (const p of projects.filter((x) => x.isActive !== isActive))
+        await api.put(`/exams/${examId}/projects/${p.id}`, { name: p.name, mode: p.mode, weight: p.weight, isActive });
+      await qc.invalidateQueries({ queryKey: ["grades", examId] });
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  const close = () => {
-    setResult(null);
-    setFile(null);
-    onClose();
+  const click = async () => {
+    if (open) {
+      setOpen(false);
+      if (active.length > 0) {
+        await setAll(false);
+        toast.info("Proje notları devre dışı bırakıldı. Girdiğiniz değerler saklanıyor; tekrar açınca geri gelir.");
+      }
+    } else {
+      setOpen(true);
+      if (projects.length > 0 && active.length === 0) {
+        await setAll(true);
+        toast.success("Proje notları yeniden etkinleştirildi.");
+      }
+    }
   };
 
   return (
-    <Modal open={open} title="Proje notu ekle" onClose={close} wide
-      footer={result ? <button className="btn-primary" onClick={close}>Tamam</button> : (
-        <>
-          <button className="btn-outline" onClick={close}>Vazgeç</button>
-          <button className="btn-primary" disabled={!file || w <= 0 || w > 100 || run.isPending} onClick={() => run.mutate()}>Notları Ekle</button>
-        </>
-      )}>
-      {result ? (
-        <div className="space-y-3">
-          <Alert kind="success"><b>{result.matched}</b> öğrencinin proje notu eklendi.</Alert>
-          {result.unmatched.length > 0 && (
-            <Alert kind="warning">Sınıf listesinde bulunamayan {result.unmatched.length} satır: {result.unmatched.join(", ")}</Alert>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-5">
-          <FileDrop label="Proje notları (.xlsx)" accept=".xlsx" file={file} onFile={setFile}
-            hint="Sütunlar: Öğrenci No · Ad Soyad · Proje Notu (100 üzerinden)" />
-          <div>
-            <label className="label">Proje notunun etkisi (puan)</label>
-            <input className="input w-28" value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {(["AddOnTop", "Include"] as const).map((m) => (
-              <button key={m} type="button" onClick={() => setMode(m)}
-                className={`rounded-xl border-2 p-4 text-left ${mode === m ? "border-brand-goldDark bg-brand-goldSoft" : "border-stone-200"}`}>
-                <div className="font-semibold text-brand-dark">{projectModeLabel[m]}</div>
-                <div className="mt-1 text-sm text-stone-600">
-                  {m === "AddOnTop"
-                    ? `100 üzerinden proje notu ${fmt(w)} puana çevrilip sınav puanının üzerine eklenir. Örn: 60 + 80×${fmt(w)}/100 = ${fmt(60 + (80 * w) / 100)}`
-                    : `Proje, sınavın ${fmt(w)} puanlık kısmını kapsar. Örn: 60×${fmt(100 - w)}/100 + 80×${fmt(w)}/100 = ${fmt((60 * (100 - w)) / 100 + (80 * w) / 100)}`}
-                </div>
-              </button>
-            ))}
-          </div>
-          <ErrorText error={run.error} />
+    <button type="button" onClick={click} disabled={busy}
+      className={open ? "btn border border-orange-500 bg-orange-500 text-white hover:bg-orange-600" : "btn-outline"}>
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path fillRule="evenodd" clipRule="evenodd" d="M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.62a1.5 1.5 0 0 0-.44-1.06l-4.12-4.12A1.5 1.5 0 0 0 11.38 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Z" /></svg>
+      {active.length > 0 ? `Proje notu · ${active.length}` : "Proje notu ekle"}
+    </button>
+  );
+}
+
+const MODES: { value: ProjectMode; title: string; text: string }[] = [
+  { value: "AddOnTop", title: "Sınav puanının üzerine ekle", text: "Proje notu, etkisi kadar puana çevrilip sınav puanına eklenir." },
+  { value: "Include", title: "Sınav puanına dahil et", text: "Proje, sınav puanının etkisi kadar kısmının yerine geçer." },
+];
+
+function ProjectsPanel({ examId, projects, onEmptyClose }: { examId: number; projects: ExamProject[]; onEmptyClose: () => void }) {
+  const [adding, setAdding] = useState(projects.length === 0);
+  useEffect(() => {
+    if (projects.length === 0) setAdding(true);
+  }, [projects.length]);
+
+  return (
+    <div className="mt-4 rounded-2xl border border-orange-200 bg-orange-50/40 p-4 sm:p-5">
+      {projects.length > 0 && (
+        <div className="space-y-2">
+          {projects.map((p) => <ProjectRow key={p.id} examId={examId} p={p} />)}
         </div>
       )}
-    </Modal>
+
+      {adding ? (
+        <AddProjectForm examId={examId} nextName={`Proje ${projects.length + 1}`}
+          onCancel={projects.length === 0 ? onEmptyClose : () => setAdding(false)}
+          onAdded={() => setAdding(false)} />
+      ) : (
+        <button className="mt-3 text-sm font-medium text-orange-700 hover:text-orange-800" onClick={() => setAdding(true)}>
+          + Başka bir proje notu ekle
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ProjectRow({ examId, p }: { examId: number; p: ExamProject }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [name, setName] = useState(p.name);
+  const [weight, setWeight] = useState(String(p.weight));
+
+  const update = async (patch: Partial<ExamProject>) => {
+    try {
+      await api.put(`/exams/${examId}/projects/${p.id}`, { name: p.name, mode: p.mode, weight: p.weight, isActive: p.isActive, ...patch });
+      await qc.invalidateQueries({ queryKey: ["grades", examId] });
+    } catch (e) {
+      toast.error(errorText(e));
+      setWeight(String(p.weight));
+      setName(p.name);
+    }
+  };
+
+  const remove = async () => {
+    const ok = await confirm({ title: "Proje notu silinsin mi?", message: `"${p.name}" ve yüklenen notları silinecek.`, confirmText: "Sil", tone: "danger" });
+    if (!ok) return;
+    try {
+      await api.del(`/exams/${examId}/projects/${p.id}`);
+      await qc.invalidateQueries({ queryKey: ["grades", examId] });
+      toast.success(`"${p.name}" silindi.`);
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
+
+  return (
+    <div className={`flex flex-wrap items-center gap-3 rounded-xl border bg-white px-3 py-2.5 ${p.isActive ? "border-stone-200" : "border-dashed border-stone-300 opacity-70"}`}>
+      <label className="relative inline-flex cursor-pointer items-center" title={p.isActive ? "Sınava yansıyor" : "Devre dışı"}>
+        <input type="checkbox" className="peer sr-only" checked={p.isActive} onChange={(e) => update({ isActive: e.target.checked })} />
+        <span className="h-5 w-9 rounded-full bg-stone-300 transition peer-checked:bg-orange-500" />
+        <span className="absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition peer-checked:translate-x-4" />
+      </label>
+      <input className="input h-9 w-36 font-medium" value={name} onChange={(e) => setName(e.target.value)}
+        onBlur={() => name.trim() && name !== p.name && update({ name: name.trim() })} aria-label="Proje adı" />
+      <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-xs">
+        {MODES.map((m) => (
+          <button key={m.value} type="button" title={m.text} onClick={() => m.value !== p.mode && update({ mode: m.value })}
+            className={`rounded-md px-2.5 py-1.5 font-medium transition ${p.mode === m.value ? "bg-white text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-800"}`}>
+            {m.value === "AddOnTop" ? "Üzerine ekle" : "Sınava dahil"}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-1.5 text-sm text-stone-500">
+        Etkisi
+        <input className="input h-9 w-16 text-center" value={weight} inputMode="decimal" onChange={(e) => setWeight(e.target.value)}
+          onBlur={() => { const w = parseNum(weight); if (w !== null && w !== p.weight) update({ weight: w }); }} aria-label="Etki" />
+        puan
+      </div>
+      <span className="text-xs text-stone-400">{p.scoreCount} öğrenci</span>
+      <button className="ml-auto rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600" onClick={remove} aria-label="Sil" title="Sil">
+        <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path fillRule="evenodd" clipRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.44c-.8.08-1.58.18-2.36.3a.75.75 0 1 0 .22 1.49l.15-.02.83 10.4A2.75 2.75 0 0 0 7.58 19h4.84a2.75 2.75 0 0 0 2.74-2.53l.84-10.4.15.02a.75.75 0 1 0 .22-1.49A41 41 0 0 0 14 4.19v-.44A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.67.03 2.5.08v-.33c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.33C8.33 4.03 9.16 4 10 4Z" /></svg>
+      </button>
+    </div>
+  );
+}
+
+function AddProjectForm({ examId, nextName, onCancel, onAdded }: { examId: number; nextName: string; onCancel: () => void; onAdded: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [file, setFile] = useState<File | null>(null);
+  const [name, setName] = useState(nextName);
+  const [mode, setMode] = useState<ProjectMode>("AddOnTop");
+  const [weight, setWeight] = useState("30");
+  const w = parseNum(weight) ?? 0;
+
+  const add = useMutation({
+    mutationFn: () => {
+      const fd = new FormData();
+      fd.append("file", file!);
+      fd.append("name", name);
+      fd.append("mode", mode);
+      fd.append("weight", String(w));
+      return api.post<{ matched: number; unmatched: string[] }>(`/exams/${examId}/projects`, fd);
+    },
+    onSuccess: async (r) => {
+      await qc.invalidateQueries({ queryKey: ["grades", examId] });
+      toast.success(`${r.matched} öğrencinin proje notu eklendi.`);
+      if (r.unmatched.length > 0) toast.warning(`Sınıf listesinde bulunamayan ${r.unmatched.length} satır atlandı: ${r.unmatched.slice(0, 3).join(", ")}${r.unmatched.length > 3 ? "…" : ""}`, 6000);
+      onAdded();
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  return (
+    <div className="mt-3 rounded-xl border border-stone-200 bg-white p-4">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <FileDrop label="Proje notları" accept=".xlsx" file={file} onFile={setFile} hint="Sütunlar: Öğrenci No · Ad Soyad · Proje Notu (100 üzerinden)" />
+        <div className="grid grid-cols-[1fr_auto] gap-3">
+          <div>
+            <label className="label">Ad</label>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">Etkisi</label>
+            <div className="relative">
+              <input className="input w-24 pr-11 text-center" value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400">puan</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        {MODES.map((m) => (
+          <button key={m.value} type="button" onClick={() => setMode(m.value)}
+            className={`rounded-xl border-2 px-4 py-3 text-left transition ${mode === m.value ? "border-orange-500 bg-orange-50" : "border-stone-200 hover:border-stone-300"}`}>
+            <div className="text-sm font-semibold text-stone-900">{m.title}</div>
+            <div className="mt-0.5 text-xs text-stone-500">{m.text}</div>
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 flex justify-end gap-2">
+        <button className="btn-outline" onClick={onCancel}>Vazgeç</button>
+        <button className="btn-primary" disabled={!file || w <= 0 || w > 100 || add.isPending} onClick={() => add.mutate()}>
+          {add.isPending ? "Ekleniyor…" : "Notları ekle"}
+        </button>
+      </div>
+    </div>
   );
 }

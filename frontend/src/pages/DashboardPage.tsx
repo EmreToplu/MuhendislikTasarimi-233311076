@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Course, Semester } from "../api/types";
+import type { Course } from "../api/types";
+import { CourseFormModal } from "../components/CourseFormModal";
 import { useAuth } from "../auth/AuthContext";
-import { ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
+import { ErrorText, PageHeader, Spinner } from "../components/ui";
 import { currentAcademicYear, examTypeLabel, semesterLabel } from "../lib/labels";
 
 /** Ders Panosu: seçilen akademik yıla ait dersler kart hâlinde. */
@@ -60,7 +61,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <NewCourseModal open={newOpen} onClose={() => setNewOpen(false)} year={year} />
+      <CourseFormModal open={newOpen} onClose={() => setNewOpen(false)} year={year} />
     </div>
   );
 }
@@ -72,7 +73,7 @@ function CourseCard({ course }: { course: Course }) {
       <div className="h-1.5 bg-brand-gold" />
       <div className="p-5">
         <div className="flex items-start justify-between gap-2">
-          <span className="badge bg-brand-dark text-white">{course.code}</span>
+          <span className="badge bg-orange-50 text-orange-700">{course.code}</span>
           <span className="text-xs text-stone-500">{semesterLabel[course.semester]} dönemi</span>
         </div>
         <h2 className="mt-3 group-hover:underline">{course.name}</h2>
@@ -99,63 +100,5 @@ function CourseCard({ course }: { course: Course }) {
         </p>
       </div>
     </Link>
-  );
-}
-
-function NewCourseModal({ open, onClose, year }: { open: boolean; onClose: () => void; year: string }) {
-  const qc = useQueryClient();
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [semester, setSemester] = useState<Semester>(new Date().getMonth() >= 1 && new Date().getMonth() <= 6 ? "Bahar" : "Guz");
-
-  const create = useMutation({
-    mutationFn: () => api.post<Course>("/courses", { code, name, academicYear: year, semester }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["courses"] });
-      qc.invalidateQueries({ queryKey: ["years"] });
-      setCode("");
-      setName("");
-      onClose();
-    },
-  });
-
-  return (
-    <Modal open={open} title="Yeni Ders Ekle" onClose={onClose}
-      footer={
-        <>
-          <button className="btn-outline" onClick={onClose}>Vazgeç</button>
-          <button className="btn-primary" disabled={!code.trim() || !name.trim() || create.isPending} onClick={() => create.mutate()}>
-            Dersi Oluştur
-          </button>
-        </>
-      }>
-      <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-3">
-          <div>
-            <label className="label">Ders kodu</label>
-            <input className="input uppercase" value={code} onChange={(e) => setCode(e.target.value)} placeholder="BIL203" autoFocus />
-          </div>
-          <div className="col-span-2">
-            <label className="label">Ders adı</label>
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Veri Yapıları" />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="label">Akademik yıl</label>
-            <input className="input bg-stone-50" value={year} readOnly />
-          </div>
-          <div>
-            <label className="label">Dönem</label>
-            <select className="input" value={semester} onChange={(e) => setSemester(e.target.value as Semester)}>
-              <option value="Guz">Güz</option>
-              <option value="Bahar">Bahar</option>
-              <option value="Yaz">Yaz</option>
-            </select>
-          </div>
-        </div>
-        <ErrorText error={create.error} />
-      </div>
-    </Modal>
   );
 }

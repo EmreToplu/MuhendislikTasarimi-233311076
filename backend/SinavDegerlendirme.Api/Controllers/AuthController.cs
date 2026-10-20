@@ -23,7 +23,7 @@ public class AuthController : ControllerBase
         _tokens = tokens;
     }
 
-    public static UserInfo ToInfo(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Role, u.MustChangePassword);
+    public static UserInfo ToInfo(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.MustChangePassword);
 
     [HttpPost("login")]
     [AllowAnonymous]
