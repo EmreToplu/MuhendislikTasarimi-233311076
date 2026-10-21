@@ -115,6 +115,22 @@ public class Exam
     public string? ClassListFileName { get; set; }
     public string? ExamTypeWarning { get; set; }
 
+    /// <summary>
+    /// Kitapçıklar arası soru karşılıkları (Sınav ile Otomatik Eşleştir'den): kitapçık → (ilk kitapçıktaki soru no → o kitapçıktaki soru no).
+    /// Ör. {"B": {"1": 10, "2": 17}}. 5. adımda A'daki değişikliği diğer kitapçıklara yansıtmak ve rapordaki "Tümü" için kullanılır.
+    /// </summary>
+    public string? BookletLinksJson { get; set; }
+
+    public Dictionary<string, Dictionary<int, int>> GetBookletLinks()
+    {
+        if (string.IsNullOrWhiteSpace(BookletLinksJson)) return new();
+        try { return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<int, int>>>(BookletLinksJson) ?? new(); }
+        catch (System.Text.Json.JsonException) { return new(); }
+    }
+
+    public void SetBookletLinks(Dictionary<string, Dictionary<int, int>>? links) =>
+        BookletLinksJson = links == null || links.All(l => l.Value.Count == 0) ? null : System.Text.Json.JsonSerializer.Serialize(links);
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

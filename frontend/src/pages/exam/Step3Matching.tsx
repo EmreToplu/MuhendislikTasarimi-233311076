@@ -55,25 +55,33 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
     },
   });
 
-  const recordsById = useMemo(() => {
+  // Tüm optik kayıtları: başlangıçta boşta olanlar + öğrencilere bağlı olanlar.
+  // Bir öğrenci "Sınava girmedi" yapılınca bağlı olduğu kayıt serbest kalır ve sahipsiz listesine döner.
+  const allRecords = useMemo<OpticalRecord[]>(() => {
+    if (d.allRecords?.length) return d.allRecords;
     const m = new Map<number, OpticalRecord>();
     d.unusedRecords.forEach((r) => m.set(r.id, r));
     d.students.forEach((s) => s.recordId && m.set(s.recordId, { id: s.recordId, studentNo: s.recordStudentNo ?? "", name: s.recordName ?? "", booklet: "" }));
-    return m;
+    return [...m.values()].sort((a, b) => a.studentNo.localeCompare(b.studentNo));
   }, [d]);
+  const recordsById = useMemo(() => new Map(allRecords.map((r) => [r.id, r])), [allRecords]);
 
   const value = (row: MatchingRow) => (row.resultId in edits ? edits[row.resultId] : row.recordId);
   const usedIds = new Set(d.students.map(value).filter((x): x is number => x != null));
+  const originallyUnused = new Set(d.unusedRecords.map((r) => r.id));
+  /** Seçim listelerinde sunulacak boştaki kayıtlar (şu anki seçimlere göre) */
+  const pool = allRecords.filter((r) => !usedIds.has(r.id));
+  /** Sahipsiz bölümünde gösterilenler: şu an boşta olanlar + başta boşta olup sonradan atananlar */
+  const orphanList = allRecords.filter((r) => !usedIds.has(r.id) || originallyUnused.has(r.id));
 
   const unmatched = d.students.filter((s) => s.recordId == null);
   const fuzzy = d.students.filter((s) => s.matchType === "Fuzzy" || s.matchType === "Manual");
-  const freeRecords = d.unusedRecords.filter((r) => !usedIds.has(r.id));
   const matchedCount = d.totalStudents - d.unmatchedCount;
   const allGood = unmatched.length === 0 && fuzzy.length === 0;
 
   const renderSelect = (row: MatchingRow) => {
     const current = value(row);
-    const free = d.unusedRecords.filter((r) => !usedIds.has(r.id) || r.id === current);
+    const free = [...pool, ...(current != null && recordsById.has(current) ? [recordsById.get(current)!] : [])];
     const suggested = row.suggestions.filter((s) => free.some((f) => f.id === s.id));
     const rest = free.filter((f) => !suggested.some((s) => s.id === f.id));
     const currentRec = current != null ? recordsById.get(current) : undefined;
@@ -163,7 +171,7 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
       {/* Optikte olup sınıf listesinde bulunmayan kayıtlar */}
       <section className="mt-8">
         <h3 className="font-semibold text-stone-900">Sınıf listesinde olmayan optik kayıtları</h3>
-        {d.unusedRecords.length === 0 ? (
+        {orphanList.length === 0 ? (
           <p className="mt-1 text-sm text-stone-500">Yok. Optikteki her kayıt bir öğrenciyle eşleşti.</p>
         ) : (
           <>
@@ -171,8 +179,8 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
               Bu kayıtlar bir öğrenciye atanmazsa değerlendirmeye alınmaz. Atamak için yukarıdaki listeden ilgili öğrencinin kaydını seçin.
             </p>
             <div className="flex flex-wrap gap-2">
-              {d.unusedRecords.map((r) => {
-                const assigned = !freeRecords.some((f) => f.id === r.id);
+              {orphanList.map((r) => {
+                const assigned = usedIds.has(r.id);
                 return (
                   <span key={r.id} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${
                     assigned ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-900"

@@ -68,6 +68,7 @@ public class ExamService
         _db.AnswerKeys.RemoveRange(_db.AnswerKeys.Where(x => x.ExamId == exam.Id));
         _db.OpticalRecords.RemoveRange(_db.OpticalRecords.Where(x => x.ExamId == exam.Id));
         _db.ExamResults.RemoveRange(_db.ExamResults.Where(x => x.ExamId == exam.Id));
+        exam.BookletLinksJson = null; // kitapçık soru karşılıkları da sıfırlanır
         _db.QuestionOutcomes.RemoveRange(_db.QuestionOutcomes.Where(x => x.ExamId == exam.Id));
         await _db.SaveChangesAsync();
 
@@ -233,6 +234,7 @@ public class ExamService
         }
 
         exam.QuestionCount = req.QuestionCount;
+        exam.SetBookletLinks(ValidLinks(exam, exam.GetBookletLinks()));
         Recalculate(exam);
         Touch(exam, 2);
         await _db.SaveChangesAsync();
@@ -269,7 +271,7 @@ public class ExamService
             rows.Count(r => r.MatchType == MatchStatus.Fuzzy),
             rows.Count(r => r.MatchType == MatchStatus.Manual),
             rows.Count(r => r.RecordId == null),
-            rows, unusedDto);
+            rows, unusedDto, recs.Values.OrderBy(r => r.StudentNoRaw).Select(ToRecordDto).ToList());
     }
 
     private static OpticalRecordDto ToRecordDto(OpticalRecord r) => new(r.Id, r.StudentNoRaw, r.NameRaw, r.Booklet);
@@ -449,6 +451,23 @@ public class ExamService
         await _db.SaveChangesAsync();
     }
 
+    /// <summary>Geçerli kitapçık ve soru aralığındaki karşılıkları bırakır (ilk kitapçık anahtar olarak yer almaz, her soru bir kez).</summary>
+    public static Dictionary<string, Dictionary<int, int>> ValidLinks(Exam exam, Dictionary<string, Dictionary<int, int>> links)
+    {
+        var booklets = BookletsOf(exam);
+        var result = new Dictionary<string, Dictionary<int, int>>();
+        foreach (var (b, map) in links)
+        {
+            if (b == booklets[0] || !booklets.Contains(b)) continue;
+            var used = new HashSet<int>();
+            var clean = new Dictionary<int, int>();
+            foreach (var (a, o) in map.OrderBy(x => x.Key))
+                if (a >= 1 && a <= exam.QuestionCount && o >= 1 && o <= exam.QuestionCount && used.Add(o)) clean[a] = o;
+            if (clean.Count > 0) result[b] = clean;
+        }
+        return result;
+    }
+
     public async Task<OutcomesDto> GetOutcomesAsync(Exam exam)
     {
         RequireStep(exam, 5);
@@ -461,7 +480,7 @@ public class ExamService
                     exam.QuestionOutcomes.Where(x => x.Booklet == b && x.QuestionNo == q).Select(x => x.LearningOutcomeId).ToArray(), b)))
             .ToList();
         return new OutcomesDto(code, exam.QuestionCount,
-            outcomes.Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToList(), bologna, map, booklets);
+            outcomes.Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToList(), bologna, map, booklets, ValidLinks(exam, exam.GetBookletLinks()));
     }
 
     public async Task SaveOutcomesAsync(Exam exam, SaveOutcomesRequest req)
@@ -486,6 +505,8 @@ public class ExamService
                 wanted.Add((b, m.QuestionNo, id));
             }
         }
+
+        if (req.Links != null) exam.SetBookletLinks(ValidLinks(exam, req.Links));
 
         // Fark üzerinden güncelle (aynı anahtarlı kaydı silip yeniden eklemek EF'te çakışma yaratır)
         var existing = exam.QuestionOutcomes.ToList();

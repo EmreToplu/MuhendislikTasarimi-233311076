@@ -22,7 +22,10 @@ export default function ReportPage() {
   const [downloading, setDownloading] = useState(false);
 
   const r = report.data;
-  const bk = useMemo(() => r?.booklets.find((b) => b.booklet === booklet) ?? r?.booklets[0], [r, booklet]);
+  // Çok kitapçıkta "Tümü" (A sırasıyla tüm öğrenciler) en solda ve varsayılan seçim
+  const sets = useMemo(() => (r ? (r.allBooklets ? [r.allBooklets, ...r.booklets] : r.booklets) : []), [r]);
+  const bk = useMemo(() => sets.find((b) => b.booklet === booklet) ?? sets[0], [sets, booklet]);
+  const isAll = !!r?.allBooklets && bk === r.allBooklets;
 
   if (report.isLoading) return <Spinner />;
   if (report.error) return <ErrorText error={report.error} />;
@@ -116,9 +119,11 @@ export default function ReportPage() {
                 <p className="text-xs text-stone-500">
                   {isMc ? "Her sorunun doğru cevaplanma oranı" : "Sorudan alınan ortalama puanın soru puanına oranı"}
                   {" · "}<span style={{ color: LOW }}>■</span> %40'ın altı
+                  {isAll && <> · tüm öğrenciler, soru numaraları {r!.booklets[0].booklet} kitapçığına göre</>}
                 </p>
+                {isAll && r!.allNote && <p className="mt-1 text-xs text-amber-700">{r!.allNote}</p>}
               </div>
-              {r!.booklets.length > 1 && <BookletSwitch booklets={r!.booklets.map((b) => b.booklet)} value={bk.booklet} onChange={setBooklet} />}
+              {sets.length > 1 && <BookletSwitch booklets={sets.map((b) => b.booklet)} value={bk.booklet} onChange={setBooklet} />}
             </div>
             <div className="mt-3 h-52">
               <ResponsiveContainer width="100%" height="100%">
@@ -138,7 +143,7 @@ export default function ReportPage() {
       </div>
 
       {/* Şık dağılımı: kayan kartlar */}
-      {isMc && bk && <ChoiceCarousel questions={bk.questions} booklet={r!.booklets.length > 1 ? bk.booklet : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
+      {isMc && bk && <ChoiceCarousel questions={bk.questions} booklet={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
 
       {/* Öğrenme çıktıları */}
       {r!.outcomes.length > 0 && (
@@ -175,11 +180,11 @@ export default function ReportPage() {
 
 function BookletSwitch({ booklets, value, onChange }: { booklets: string[]; value: string; onChange: (b: string) => void }) {
   return (
-    <div className="no-print inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-xs">
+    <div className="no-print inline-flex shrink-0 rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-xs">
       {booklets.map((b) => (
         <button key={b} onClick={() => onChange(b)}
-          className={`rounded-md px-2.5 py-1 font-medium transition ${value === b ? "bg-white text-orange-700 shadow-sm" : "text-stone-500 hover:text-stone-800"}`}>
-          {b} kitapçığı
+          className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition ${value === b ? "bg-white text-orange-700 shadow-sm" : "text-stone-500 hover:text-stone-800"}`}>
+          {b === "Tümü" ? b : `${b} kitapçığı`}
         </button>
       ))}
     </div>
@@ -196,7 +201,7 @@ function ChoiceCarousel({ questions, booklet, choices }: { questions: QuestionSt
     <section className="card p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2>Şıklara göre dağılım{booklet && <span className="ml-2 text-sm font-normal text-stone-400">{booklet} kitapçığı</span>}</h2>
+          <h2>Şıklara göre dağılım{booklet && <span className="ml-2 text-sm font-normal text-stone-400">{booklet}</span>}</h2>
           <p className="text-xs text-stone-500">Öğrencilerin her soruda hangi şıkka yöneldiği. Yeşil doğru şık; yanlış bir şık doğrudan çok seçildiyse kart kırmızı olur.</p>
         </div>
         <div className="no-print flex gap-1">

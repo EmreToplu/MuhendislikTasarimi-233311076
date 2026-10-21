@@ -17,10 +17,33 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   // kitapçık → soru no → seçili çıktı id'leri (kitapçıklarda soru sırası farklı olduğu için ayrı ayrı)
   const [maps, setMaps] = useState<Record<string, Record<number, Set<number>>>>({});
   const [booklet, setBooklet] = useState("A");
+  // Kitapçıklar arası soru karşılıkları (Sınav ile Otomatik Eşleştir'den): kitapçık → (ilk kitapçık soru → o kitapçık soru)
+  const [links, setLinks] = useState<Record<string, Record<number, number>> | null>(null);
   const [autoOpen, setAutoOpen] = useState(false);
   const map = maps[booklet] ?? {};
-  const setMap = (fn: (m: Record<number, Set<number>>) => Record<number, Set<number>>) =>
-    setMaps((all) => ({ ...all, [booklet]: fn(all[booklet] ?? {}) }));
+  const firstBooklet = data.data?.booklets?.[0] ?? "A";
+  /**
+   * Seçili kitapçıkta soruların çıktılarını değiştirir. İlk kitapçıkta (A) yapılan değişiklik, karşılığı bilinen
+   * diğer kitapçık sorularına da uygulanır; diğer kitapçıklardaki değişiklik yalnızca o kitapçığı etkiler.
+   */
+  const change = (qs: number[], id: number, on: boolean) =>
+    setMaps((all) => {
+      const next = { ...all };
+      const apply = (b: string, q: number) => {
+        const m = { ...(next[b] ?? {}) };
+        const s = new Set(m[q] ?? []);
+        if (on) s.add(id);
+        else s.delete(id);
+        m[q] = s;
+        next[b] = m;
+      };
+      for (const q of qs) {
+        apply(booklet, q);
+        if (booklet === firstBooklet && links)
+          for (const [b, l] of Object.entries(links)) if (l[q]) apply(b, l[q]);
+      }
+      return next;
+    });
   const [code, setCode] = useState("");
   const [desc, setDesc] = useState("");
   const confirm = useConfirm();
@@ -46,6 +69,8 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
       });
       return all;
     });
+    setLinks((prev) => prev ?? Object.fromEntries(Object.entries(data.data.links ?? {}).map(([b, l]) =>
+      [b, Object.fromEntries(Object.entries(l).map(([a, o]) => [Number(a), o]))])));
   }, [data.data]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: key });
@@ -74,6 +99,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
     mutationFn: () => api.put(`/exams/${exam.id}/outcomes`, {
       map: Object.entries(maps).flatMap(([b, m]) =>
         Object.entries(m).map(([q, s]) => ({ booklet: b, questionNo: Number(q), outcomeIds: [...s] }))),
+      links: links ?? undefined,
     }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["exam", String(exam.id)] });
@@ -91,7 +117,16 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const mappedIn = (b: string) => questions.filter((q) => maps[b]?.[q]?.size).length;
 
   /** Gemini sonucunu seçimlere işler: her kitapçıktaki soruya tek çıktı (öncekinin yerine). */
-  const applyAuto = (items: AutoOutcomeItem[]) =>
+  const applyAuto = (items: AutoOutcomeItem[]) => {
+    // Kitapçıklar arası soru karşılıklarını sakla (A'daki değişikliği diğer kitapçıklara yansıtmak ve rapordaki "Tümü" için)
+    const first = booklets[0];
+    const l: Record<string, Record<number, number>> = {};
+    for (const it of items) {
+      const a = it.booklet_mappings[first];
+      if (!a) continue;
+      for (const [b, q] of Object.entries(it.booklet_mappings)) if (b !== first) (l[b] ??= {})[a] = q;
+    }
+    setLinks(l);
     setMaps((all) => {
       const next = { ...all };
       for (const it of items)
@@ -101,26 +136,11 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
         }
       return next;
     });
+  };
+  const hasLinks = !!links && Object.values(links).some((l) => Object.keys(l).length > 0);
 
-  const setOne = (q: number, id: number, on: boolean) =>
-    setMap((m) => {
-      const s = new Set(m[q] ?? []);
-      if (on) s.add(id);
-      else s.delete(id);
-      return { ...m, [q]: s };
-    });
-
-  const setAll = (id: number, on: boolean) =>
-    setMap((m) => {
-      const n = { ...m };
-      questions.forEach((q) => {
-        const s = new Set(n[q] ?? []);
-        if (on) s.add(id);
-        else s.delete(id);
-        n[q] = s;
-      });
-      return n;
-    });
+  const setOne = (q: number, id: number, on: boolean) => change([q], id, on);
+  const setAll = (id: number, on: boolean) => change(questions, id, on);
 
   const askRemove = async (o: Outcome) => {
     const ok = await confirm({ title: "Çıktı silinsin mi?", message: `"${o.code}" bu dersten kaldırılacak.`, confirmText: "Sil", tone: "danger" });
@@ -185,7 +205,13 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
               );
             })}
           </div>
-          <span className="text-xs text-stone-400">Kitapçıklarda soru sırası farklı olduğundan her kitapçık ayrı eşleştirilir.</span>
+          <span className="text-xs text-stone-400">
+            {hasLinks
+              ? booklet === booklets[0]
+                ? `${booklets[0]} kitapçığındaki değişiklikler diğer kitapçıklardaki karşılık sorulara da uygulanır.`
+                : `Bu kitapçıktaki değişiklikler yalnızca ${booklet} kitapçığını etkiler.`
+              : "Kitapçıklarda soru sırası farklı olduğundan her kitapçık ayrı eşleştirilir."}
+          </span>
         </div>
       )}
 

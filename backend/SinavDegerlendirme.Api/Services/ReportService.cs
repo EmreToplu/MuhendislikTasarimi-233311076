@@ -32,6 +32,7 @@ public class ReportService
             : new List<BookletStatsDto> { OpenEndedStats(exam, present) };
 
         var outcomeStats = OutcomeStats(exam, booklets, outcomes);
+        var (all, allNote) = booklets.Count > 1 ? CombinedStats(booklets, exam.GetBookletLinks()) : (null, null);
 
         var students = exam.Results.OrderBy(r => r.StudentNo).Select(r => StudentDetail(exam, r, recs)).ToList();
 
@@ -43,7 +44,44 @@ public class ReportService
             booklets,
             outcomeStats,
             students,
-            exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "");
+            exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "",
+            all, allNote);
+    }
+
+    /// <summary>
+    /// "Tümü": ilk kitapçığın (A) soru sırasıyla tüm öğrenciler. Diğer kitapçıktaki karşılık soru, Sınav ile Otomatik
+    /// Eşleştir'den kaydedilen karşılıklardan bulunur; oranlar kitapçıkların öğrenci sayısıyla ağırlıklandırılır,
+    /// şık sayıları toplanır (kitapçıklarda şıkların dizilimi aynıdır). Karşılığı hiç bilinmeyen kitapçık katılmaz.
+    /// </summary>
+    public static (BookletStatsDto? All, string? Note) CombinedStats(List<BookletStatsDto> booklets, Dictionary<string, Dictionary<int, int>> links)
+    {
+        if (booklets.Count < 2) return (null, null);
+        var first = booklets[0];
+        var others = booklets.Skip(1).ToList();
+        var included = others.Where(b => links.TryGetValue(b.Booklet, out var l) && l.Count > 0).ToList();
+        var excluded = others.Except(included).Select(b => b.Booklet).ToList();
+
+        var questions = new List<QuestionStatDto>();
+        foreach (var q in first.Questions)
+        {
+            var parts = new List<(QuestionStatDto St, int N)> { (q, first.StudentCount) };
+            foreach (var b in included)
+                if (links[b.Booklet].TryGetValue(q.QuestionNo, out var oNo) && b.Questions.FirstOrDefault(x => x.QuestionNo == oNo) is { } st)
+                    parts.Add((st, b.StudentCount));
+
+            int n = parts.Sum(p => p.N);
+            double W(Func<QuestionStatDto, double> f) => n > 0 ? parts.Sum(p => f(p.St) * p.N) / n : parts.Average(p => f(p.St));
+            var choices = new Dictionary<string, int>();
+            foreach (var (st, _) in parts)
+                foreach (var (k, v) in st.Choices) choices[k] = choices.GetValueOrDefault(k) + v;
+            questions.Add(new QuestionStatDto(q.QuestionNo, q.CorrectAnswer, Math.Round(W(x => x.CorrectRate), 1),
+                choices, q.MaxPoints, Math.Round(W(x => x.AverageScore), 2)));
+        }
+
+        var note = excluded.Count == 0 ? null
+            : $"{string.Join(", ", excluded)} kitapçığının soru karşılıkları bilinmediği için \"Tümü\"ne katılmadı. " +
+              "5. adımda \"Sınav ile Otomatik Eşleştir\" ile kitapçıkları eşleştirip kaydedin.";
+        return (new BookletStatsDto("Tümü", first.StudentCount + included.Sum(b => b.StudentCount), questions), note);
     }
 
     /// <summary>

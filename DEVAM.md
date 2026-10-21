@@ -124,6 +124,13 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 
 20. **Gemini modeli 3.8 Flash'a geçti (22.10.2026):** Google `gemini-2.5-flash`'ı yeni kullanıcılara kapattı (HTTP 404 "no longer available to new users"). Varsayılan model `gemini-3.8-flash` (appsettings, docker-compose `GEMINI_MODEL`, `GeminiOptions`); `.env` → `GEMINI_MODEL=...` ile değiştirilebilir. Gemini 3+ için istek: `temperature` yok, `thinkingConfig.thinkingLevel = "low"` (2.x'te eski `temperature` + `thinkingBudget`). Google bir alanı 400 ile reddederse en fazla 2 kez sade biçimle yeniden denenir: (1) yalnızca `responseMimeType` + `responseSchema`, (2) `responseJsonSchema` (küçük harfli JSON Şeması). Anahtar hatasında yeniden denenmez. 404 mesajı `.env` → `GEMINI_MODEL` yolunu gösterir. Toplam 70 test. Not: gerçek Gemini 3.8 ile `responseSchema` desteği resmi belgede doğrulanamadı; yedek biçimler bu yüzden var.
 
+21. **Kitapçık karşılıkları kalıcı + A'dan yansıtma + rapor "Tümü" + sahipsiz optik düzeltmesi (22.10.2026):**
+   - `Exam.BookletLinksJson` (SchemaUpgrade ile yeni sütun): kitapçık → (ilk kitapçık soru no → o kitapçık soru no), "Sınav ile Otomatik Eşleştir" sonucundan gelir, 5. adımda "Kaydet" ile kaydedilir (`SaveOutcomesRequest.Links`, `OutcomesDto.Links`, `ExamService.ValidLinks`). Dosya yeniden yüklenince silinir; cevap anahtarı değişince aralık dışı kalanlar ayıklanır.
+   - **5. adım:** A sekmesinde çip/Tümü/Temizle/sürükleme değişiklikleri karşılığı bilinen diğer kitapçık sorularına da uygulanır; B/C/D sekmesindeki değişiklik yalnızca o kitapçığı etkiler (sekme yanında açıklama). Karşılık yoksa eskisi gibi bağımsız.
+   - **Rapor:** "Soru bazlı başarı analizi" sekmelerinde en solda **Tümü** (varsayılan): A sırasıyla tüm öğrenciler; oranlar kitapçık öğrenci sayısıyla ağırlıklı, şık sayıları toplanır (`ReportService.CombinedStats`, `ReportDto.AllBooklets/AllNote`). Şıklara göre dağılım kartları da seçili sekmeyi izler. Karşılığı bilinmeyen kitapçık Tümü'ne katılmaz, sarı not gösterilir. Excel değişmedi.
+   - **3. adım hata düzeltmesi:** Otomatik eşleşmiş öğrenci "Sınava girmedi" yapılınca serbest kalan optik kaydı kayboluyordu (listeler yalnızca sunucunun ilk "boşta" listesinden besleniyordu). `MatchingDto.AllRecords` eklendi; seçim listeleri ve "Sınıf listesinde olmayan optik kayıtları" o anki seçimlere göre hesaplanır.
+   - Toplam 72 test.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - Excel'deki "Sınavın değerlendirmesi" kutusu için yapay zekâ analizi.
 - İOK Kağıt sayfasının içeriği.

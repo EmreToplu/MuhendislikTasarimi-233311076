@@ -108,6 +108,8 @@ export interface MatchingData {
   unmatchedCount: number;
   students: MatchingRow[];
   unusedRecords: OpticalRecord[];
+  /** Optikteki tüm öğrenci kayıtları (serbest kalanları göstermek için) */
+  allRecords: OpticalRecord[];
 }
 
 export interface GradeRow {
@@ -155,6 +157,8 @@ export interface OutcomesData {
   map: QuestionOutcomeMap[];
   /** Sınavın kitapçıkları (cevap anahtarından; açık uçluda ["A"]) */
   booklets: string[];
+  /** Kitapçıklar arası soru karşılıkları: kitapçık → (ilk kitapçık soru no → o kitapçıktaki soru no) */
+  links?: Record<string, Record<string, number>>;
 }
 
 // ---------------------------------------------------------------- Sınav ile otomatik eşleştirme
@@ -223,6 +227,10 @@ export interface Report {
   students: ReportStudent[];
   /** Sınavda kullanılan şıklar, ör. "ABCD" (açık uçluda boş) */
   choiceLetters: string;
+  /** Çok kitapçıkta tüm öğrenciler, A kitapçığının soru sırasıyla ("Tümü") */
+  allBooklets?: BookletStats | null;
+  /** "Tümü"ne katılmayan kitapçık açıklaması */
+  allNote?: string | null;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

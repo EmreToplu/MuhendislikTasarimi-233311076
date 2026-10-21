@@ -311,3 +311,33 @@ public class GeminiServiceTests
     [Fact] public async Task Engellenen_istek() => Assert.Equal("GEMINI_BLOCKED", (await Fails(200, """{"promptFeedback":{"blockReason":"SAFETY"}}""")).Code);
     [Fact] public async Task Bos_yanit() => Assert.Equal("GEMINI_EMPTY", (await Fails(200, """{"candidates":[]}""")).Code);
 }
+
+public class CombinedStatsTests
+{
+    private static SinavDegerlendirme.Api.Dtos.QuestionStatDto Q(int no, double rate, int a, int b) =>
+        new(no, "A", rate, new Dictionary<string, int> { ["A"] = a, ["B"] = b }, 5, rate / 20);
+
+    [Fact]
+    public void Tumu_A_sirasiyla_kitapciklari_birlestirir()
+    {
+        var A = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 10, new() { Q(1, 80, 8, 2), Q(2, 50, 5, 5) });
+        var B = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("B", 30, new() { Q(1, 20, 6, 24), Q(2, 100, 30, 0) });
+        var links = new Dictionary<string, Dictionary<int, int>> { ["B"] = new() { [1] = 2, [2] = 1 } };
+        var (all, note) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, links);
+        Assert.Null(note);
+        Assert.Equal(40, all!.StudentCount);
+        Assert.Equal(95, all.Questions[0].CorrectRate);   // (80*10 + 100*30) / 40
+        Assert.Equal(27.5, all.Questions[1].CorrectRate); // (50*10 + 20*30) / 40
+        Assert.Equal(38, all.Questions[0].Choices["A"]);  // 8 + 30
+    }
+
+    [Fact]
+    public void Karsiligi_bilinmeyen_kitapcik_katilmaz_ve_not_dusulur()
+    {
+        var A = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 10, new() { Q(1, 80, 8, 2) });
+        var B = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("B", 30, new() { Q(1, 20, 6, 24) });
+        var (all, note) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, new());
+        Assert.Equal(80, all!.Questions[0].CorrectRate);
+        Assert.Contains("B kitapçığının", note);
+    }
+}

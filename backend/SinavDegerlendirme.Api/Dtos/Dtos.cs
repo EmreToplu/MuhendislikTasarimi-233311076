@@ -46,8 +46,9 @@ public record OpticalRecordDto(int Id, string StudentNo, string Name, string Boo
 public record MatchingRowDto(int ResultId, string StudentNo, string FullName, int? RecordId, MatchStatus MatchType,
     string? RecordStudentNo, string? RecordName, string? MatchNote, List<OpticalRecordDto> Suggestions);
 
+/// <summary>AllRecords: optikteki tüm öğrenci kayıtları (anahtar satırları hariç); bir öğrenci "girmedi" yapılınca serbest kalan kayıt buradan gösterilir.</summary>
 public record MatchingDto(int TotalStudents, int ExactCount, int FuzzyCount, int ManualCount, int UnmatchedCount,
-    List<MatchingRowDto> Students, List<OpticalRecordDto> UnusedRecords);
+    List<MatchingRowDto> Students, List<OpticalRecordDto> UnusedRecords, List<OpticalRecordDto> AllRecords);
 
 public record MatchEditDto(int ResultId, int? RecordId);
 public record SaveMatchingRequest(List<MatchEditDto> Matches);
@@ -76,9 +77,11 @@ public record CourseOutcomesDto(string CourseCode, List<OutcomeDto> Outcomes, in
 /// <summary>Bir kitapçıktaki bir sorunun bağlı olduğu çıktılar. Booklet boşsa "A" kabul edilir.</summary>
 public record QuestionOutcomeMapDto(int QuestionNo, int[] OutcomeIds, string? Booklet = null);
 /// <summary>Booklets: sınavın kitapçıkları (cevap anahtarından; açık uçluda ["A"]).</summary>
+/// <summary>Links: kitapçıklar arası soru karşılıkları (ilk kitapçık soru no → diğer kitapçık soru no); bilinmiyorsa boş.</summary>
 public record OutcomesDto(string CourseCode, int QuestionCount, List<OutcomeDto> Outcomes, int BolognaAvailable,
-    List<QuestionOutcomeMapDto> Map, List<string> Booklets);
-public record SaveOutcomesRequest(List<QuestionOutcomeMapDto> Map);
+    List<QuestionOutcomeMapDto> Map, List<string> Booklets, Dictionary<string, Dictionary<int, int>> Links);
+/// <summary>Links null ise kayıtlı karşılıklar değişmez.</summary>
+public record SaveOutcomesRequest(List<QuestionOutcomeMapDto> Map, Dictionary<string, Dictionary<int, int>>? Links = null);
 
 // ---------------------------------------------------------------- Rapor
 public record QuestionStatDto(int QuestionNo, string CorrectAnswer, double CorrectRate,
@@ -95,9 +98,13 @@ public record StudentAnswerDto(int QuestionNo, string Given, string Correct, str
 public record ReportStudentDto(string StudentNo, string FullName, bool Absent, string? Booklet,
     int Correct, int Wrong, int Blank, double FinalScore, List<StudentAnswerDto> Answers);
 
+/// <summary>
+/// AllBooklets: çok kitapçıkta tüm öğrencilerin soru istatistikleri, ilk kitapçığın (A) soru sırasına göre ("Tümü").
+/// AllNote: karşılığı bilinmediği için "Tümü"ne katılmayan kitapçıklar varsa açıklama.
+/// </summary>
 public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, List<HistogramBin> Histogram,
     List<BookletStatsDto> Booklets, List<OutcomeStatDto> Outcomes, List<ReportStudentDto> Students,
-    string ChoiceLetters);
+    string ChoiceLetters, BookletStatsDto? AllBooklets = null, string? AllNote = null);
 
 // ---------------------------------------------------------------- Dönem
 public record GradeRangeDto(string Letter, int Min, int Max, string Description, double Coefficient);
