@@ -183,6 +183,7 @@ proje/
 - **Site:** http://localhost:8080 · Varsayılan hesaplar: `admin@selcuk.edu.tr` / `admin00001*`, `ogretim@selcuk.edu.tr` / `ogretim12345*` (ilk girişte şifre değiştirilir).
 - **GitHub:** https://github.com/EmreToplu/MuhendislikTasarimi-233311076 (eski ad `m-hendisliktasarimi-233311076` yönlendirir).
 - **Commit kuralı:** yazar ve gönderen **yalnızca Emre Toplu <topluemre@outlook.com>**. Claude ortak yazar / oturum satırı **eklenmeyecek**.
+- **Her istekten sonra commit + push zorunlu** (kullanıcı talebi, 21.10.2026). Bilgisayardaki `proje` klasörü git deposu değil (`.git` yok): depo bulutta klonlanır (`main`), klasördeki değişen dosyalar md5 ile karşılaştırılıp üzerine kopyalanır, `dotnet test` + `tsc` çalıştırılır, Emre Toplu adına commit atılıp `main`'e push edilir. `Kaynak/proje_promt.txt` ve `.exe` dosyaları depoya girmez.
 - **Tasarım tercihi:** sade, modern, profesyonel; beyaz ana renk, turuncu vurgu, abartısız.
 - **Kullanıcı beklentisi:** işleri kullanıcıyı uğraştırmadan yapmak; anlaşılmayan yer varsa önce sormak.
 - **DEVAM.md:** her işten sonra gerekiyorsa güncellenecek (hem klasördeki dosya hem Claude projesindeki `claude/DEVAM.md`).
