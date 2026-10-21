@@ -19,8 +19,9 @@ interface Props {
   onApply: (items: AutoOutcomeItem[]) => void;
 }
 
-const LETTERS = ["A", "B", "C", "D"];
-const MAX_FILES = 4;
+/** Dosya adı kitapçık harfiyle bitmeli: …_A.docx, …_B.docx (tek kitapçıkta da …_A.docx). */
+const NAME_RULE = /_([A-D])\.docx$/i;
+const letterOfFile = (f: File) => NAME_RULE.exec(f.name.trim())?.[1].toUpperCase() ?? null;
 type Choice = "" | "ind" | `${number}`;
 
 const fullText = (q: { stem: string; options: string[] }) =>
@@ -46,15 +47,20 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
 
   // ---------------------------------------------------------------- 1) dosyalar
   const addFiles = (list: FileList | File[]) => {
-    const arr = Array.from(list);
-    const bad = arr.filter((f) => !f.name.toLowerCase().endsWith(".docx"));
-    const good = arr.filter((f) => f.name.toLowerCase().endsWith(".docx"));
-    const merged = [...files, ...good.filter((g) => !files.some((f) => f.name === g.name && f.size === g.size))];
     const msgs: string[] = [];
-    if (bad.length) msgs.push(`${bad.map((f) => f.name).join(", ")} eklenmedi: yalnızca Word (.docx) dosyaları kabul edilir.`);
-    if (merged.length > MAX_FILES) msgs.push(`En fazla ${MAX_FILES} dosya yüklenebilir.`);
+    const next = [...files];
+    for (const f of Array.from(list)) {
+      if (!f.name.toLowerCase().endsWith(".docx")) { msgs.push(`"${f.name}" eklenmedi: yalnızca Word (.docx) dosyaları kabul edilir.`); continue; }
+      const l = letterOfFile(f);
+      if (!l) { msgs.push(`"${f.name}" eklenmedi: dosya adı kitapçık harfiyle bitmelidir (ör. Vize_A.docx).`); continue; }
+      if (!examBooklets.includes(l)) { msgs.push(`"${f.name}" eklenmedi: ${l} kitapçığı bu sınavın cevap anahtarında yok (kitapçıklar: ${examBooklets.join(", ")}).`); continue; }
+      const same = next.findIndex((x) => letterOfFile(x) === l);
+      if (same >= 0) { msgs.push(`${l} kitapçığı için "${next[same].name}" yerine "${f.name}" kullanılacak.`); next.splice(same, 1); }
+      next.push(f);
+    }
+    next.sort((x, y) => (letterOfFile(x) ?? "").localeCompare(letterOfFile(y) ?? ""));
     setFileError(msgs.join(" ") || null);
-    setFiles(merged.slice(0, MAX_FILES));
+    setFiles(next);
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -86,11 +92,6 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   const ref = booklets[0];
   const others = booklets.slice(1);
   const letterOf = (key: number) => letters[key] ?? "?";
-  const dupLetters = useMemo(() => {
-    const vals = Object.values(letters);
-    return [...new Set(vals.filter((v, i) => vals.indexOf(v) !== i))];
-  }, [letters]);
-  const notInExam = booklets.filter((b) => !examBooklets.includes(letterOf(b.key)));
 
   const pairOf = (key: number, otherNo: number) => pairs.find((p) => p.otherKey === key && p.otherNo === otherNo);
   const refTaken = (key: number, refNo: number) => pairs.some((p) => p.otherKey === key && p.refNo === refNo);
@@ -101,6 +102,14 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
 
   const unresolved = others.flatMap((b) => unmatchedOf(b).filter((q) => !choices[`${b.key}:${q.no}`]).map((q) => ({ key: b.key, no: q.no })));
   const totalUnmatched = others.reduce((n, b) => n + unmatchedOf(b).length, 0);
+  // Aynı soru farklı kitapçıkta farklı şık sırasıyla yazılmışsa uyar (şıkların dizilimi aynı olmalı)
+  const normOpt = (o: string) => o.toLocaleLowerCase("tr").replace(/\s+/g, " ").trim();
+  const orderDiffs = pairs.filter((p) => {
+    const a = ref?.questions.find((q) => q.no === p.refNo);
+    const o = booklets.find((b) => b.key === p.otherKey)?.questions.find((q) => q.no === p.otherNo);
+    if (!a || !o || a.options.length < 2 || a.options.length !== o.options.length) return false;
+    return a.options.some((x, i) => normOpt(x) !== normOpt(o.options[i]));
+  });
 
   const choose = (key: number, otherNo: number, value: Choice) => {
     if (value === "" || value === "ind") {
@@ -190,7 +199,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
     return () => window.removeEventListener("keydown", onKey);
   }, [busy, onClose]);
 
-  const canGo2to3 = dupLetters.length === 0 && unresolved.length === 0 && notInExam.length < booklets.length;
+  const canGo2to3 = unresolved.length === 0;
   const outcomeCodeCount = (code: string) => result?.items.filter((i) => i.matched_lo_code === code).length ?? 0;
 
   return (
@@ -224,7 +233,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                   </svg>
                 </span>
                 <span className="mt-3 text-sm font-semibold text-stone-900">Word dosyalarını sürükleyip bırakın</span>
-                <span className="mt-0.5 text-sm text-stone-500">ya da <span className="font-medium text-orange-600">göz atın</span> · yalnızca .docx · en fazla 4 dosya</span>
+                <span className="mt-0.5 text-sm text-stone-500">ya da <span className="font-medium text-orange-600">göz atın</span> · yalnızca .docx · her kitapçık için bir dosya</span>
                 <input type="file" accept=".docx" multiple className="hidden"
                   onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
               </label>
@@ -235,6 +244,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                     <li key={f.name + f.size} className="flex items-center gap-3 px-4 py-2.5">
                       <DocIcon />
                       <span className="min-w-0 flex-1 truncate text-sm text-stone-800">{f.name}</span>
+                      <span className="shrink-0 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">{letterOfFile(f)} kitapçığı</span>
                       <span className="text-xs tabular-nums text-stone-400">{(f.size / 1024).toFixed(0)} KB</span>
                       <button className="rounded p-1 text-stone-400 hover:bg-red-50 hover:text-red-600" aria-label={`${f.name} dosyasını kaldır`}
                         onClick={() => setFiles((fs) => fs.filter((x) => x !== f))}>✕</button>
@@ -245,10 +255,15 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
               {fileError && <Alert kind="warning">{fileError}</Alert>}
 
               <div className="rounded-xl bg-stone-50 px-4 py-3 text-xs leading-relaxed text-stone-500">
-                <b className="text-stone-700">Kitapçık başına bir dosya</b> (A, B, C, D) yükleyebilir ya da tüm kitapçıkları <b className="text-stone-700">tek dosyada</b> verebilirsiniz.
-                Sorular <b className="text-stone-700">1, 2, 3 …</b> diye numaralı olmalıdır. Kitapçık harfinin doğru tanınması için dosya adına harf ekleyin
-                (ör. <code className="rounded bg-white px-1">Vize_A.docx</code>) ya da her kitapçığın başına <code className="rounded bg-white px-1">A KİTAPÇIĞI</code> yazın.
-                {examBooklets.length > 1 && <> Bu sınavın kitapçıkları: <b className="text-stone-700">{examBooklets.join(", ")}</b>.</>}
+                <b className="text-stone-700">Her kitapçığı ayrı Word dosyası olarak yükleyin;</b> tüm kitapçıklar tek dosyada olamaz.
+                Dosya adı kitapçık harfiyle bitmelidir:{" "}
+                {examBooklets.map((l, i) => <span key={l}>{i > 0 && ", "}<code className="rounded bg-white px-1">…_{l}.docx</code></span>)}
+                {examBooklets.length > 1 ? <> (bu sınavın kitapçıkları: <b className="text-stone-700">{examBooklets.join(", ")}</b>).</> : "."}
+                {examBooklets.length === 1 && <> Bu sınavda tek kitapçık var; dosya adı yine <b className="text-stone-700">_A.docx</b> ile bitmelidir (ör. <code className="rounded bg-white px-1">Vize_A.docx</code>).</>}
+                {" "}Sorular <b className="text-stone-700">1, 2, 3 …</b> diye numaralı olmalıdır.
+                {examBooklets.length > 1 && (
+                  <> <b className="text-stone-700">Kitapçıklarda yalnızca soruların sırası değişebilir;</b> aynı sorunun şıkları (A, B, C, D, E) her kitapçıkta aynı sırada olmalıdır.</>
+                )}
               </div>
               <ErrorBox error={parse.error} />
             </div>
@@ -259,38 +274,38 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
             <div className="space-y-5">
               <section>
                 <h3 className="text-sm font-semibold text-stone-900">Okunan kitapçıklar</h3>
-                <p className="mt-0.5 text-xs text-stone-500">Kitapçık harflerini kontrol edin; yanlışsa listeden değiştirin.</p>
+                <p className="mt-0.5 text-xs text-stone-500">Kitapçık harfi dosya adından alındı.</p>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {booklets.map((b) => (
                     <div key={b.key} className="rounded-xl border border-stone-200 p-3">
                       <div className="flex items-center gap-3">
-                        <select className="input w-16 py-1.5 text-center font-semibold" value={letterOf(b.key)} aria-label="Kitapçık harfi"
-                          onChange={(e) => setLetters((l) => ({ ...l, [b.key]: e.target.value }))}>
-                          {LETTERS.map((l) => <option key={l} value={l}>{l}</option>)}
-                        </select>
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-base font-semibold text-orange-700 ring-1 ring-inset ring-orange-200/70"
+                          aria-label={`${letterOf(b.key)} kitapçığı`}>{letterOf(b.key)}</span>
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-sm font-medium text-stone-800" title={b.fileName}>{b.fileName}</div>
                           <div className="text-xs text-stone-500">
                             <span className={b.questions.length === questionCount ? "" : "font-medium text-amber-700"}>{b.questions.length} soru</span>
-                            {" · "}{b.letterSource === "content" ? "harf dosya içinden bulundu" : b.letterSource === "filename" ? "harf dosya adından bulundu" : "harf varsayıldı"}
+                            {b.questions.length !== questionCount && <> · cevap anahtarında {questionCount}</>}
                           </div>
                         </div>
                       </div>
                       {b.warnings.length > 0 && (
                         <ul className="mt-2 space-y-1">{b.warnings.map((w, i) => <li key={i} className="rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">{w}</li>)}</ul>
                       )}
-                      {!examBooklets.includes(letterOf(b.key)) && (
-                        <div className="mt-2 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">{letterOf(b.key)} kitapçığı cevap anahtarında yok; bu kitapçık doldurulmaz.</div>
-                      )}
                     </div>
                   ))}
                 </div>
                 <div className="mt-3 space-y-2">
                   {parsed.warnings.map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
-                  {dupLetters.length > 0 && <Alert kind="error">Aynı harf birden fazla kitapçıkta seçili ({dupLetters.join(", ")}). Her kitapçığa farklı harf verin.</Alert>}
                 </div>
               </section>
 
+              {orderDiffs.length > 0 && (
+                <Alert kind="warning">
+                  <b>Şık sırası farklı:</b> {orderDiffs.map((p) => `${letterOf(0)}-${p.refNo} ↔ ${letterOf(p.otherKey)}-${p.otherNo}`).join(", ")}.
+                  {" "}Kitapçıklarda yalnızca soruların sırası değişmeli, şıkların dizilimi aynı olmalıdır. Word dosyalarını kontrol edin; eşleştirmeye yine de devam edebilirsiniz.
+                </Alert>
+              )}
               {others.length === 0 ? (
                 <Alert kind="info">Tek kitapçık yüklendi; kitapçıklar arası eşleştirme gerekmiyor. Devam edebilirsiniz.</Alert>
               ) : (

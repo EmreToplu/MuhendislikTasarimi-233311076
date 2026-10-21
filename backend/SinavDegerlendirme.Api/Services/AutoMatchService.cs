@@ -18,7 +18,6 @@ namespace SinavDegerlendirme.Api.Services;
 /// </summary>
 public class AutoMatchService
 {
-    public const int MaxFiles = 4;
     public const long MaxFileBytes = 15_000_000;
     private const int MaxQuestionChars = 1500;
 
@@ -40,13 +39,27 @@ public class AutoMatchService
     {
         ExamService.RequireStep(exam, 5);
         if (files.Count == 0) throw ApiException.BadRequest("En az bir Word (.docx) dosyası seçin.");
-        if (files.Count > MaxFiles) throw ApiException.BadRequest($"En fazla {MaxFiles} dosya yüklenebilir (her kitapçık için bir dosya).");
 
-        var parsed = new List<ParsedBooklet>();
+        // Kural: her kitapçık ayrı dosya, adı kitapçık harfiyle biter (…_A.docx). Harf yalnızca dosya adından alınır.
+        var examBooklets = ExamService.BookletsOf(exam);
+        var letters = new List<string>();
         foreach (var f in files)
         {
             if (!f.FileName.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
                 throw new ApiException(400, $"\"{f.FileName}\" bir Word (.docx) dosyası değil. Yalnızca .docx kabul edilir.") { Code = "DOCX_WRONG_TYPE" };
+            var l = DocxQuestionParser.LetterFromFileName(f.FileName)
+                ?? throw new ApiException(400, $"\"{f.FileName}\" adı kurala uymuyor. {DocxQuestionParser.FileNameRule}") { Code = "DOCX_BAD_NAME" };
+            if (!examBooklets.Contains(l))
+                throw new ApiException(400, $"\"{f.FileName}\": {l} kitapçığı bu sınavın cevap anahtarında yok (kitapçıklar: {string.Join(", ", examBooklets)}).") { Code = "DOCX_UNKNOWN_BOOKLET" };
+            letters.Add(l);
+        }
+        var dupes = letters.GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        if (dupes.Count > 0)
+            throw new ApiException(400, $"Aynı kitapçık için birden fazla dosya seçildi ({string.Join(", ", dupes)}). Her kitapçıktan bir dosya yükleyin.") { Code = "DOCX_DUPLICATE_BOOKLET" };
+
+        var parsed = new List<ParsedBooklet>();
+        foreach (var f in files)
+        {
             if (f.Length == 0) throw new ApiException(400, $"\"{f.FileName}\" boş.") { Code = "DOCX_EMPTY" };
             if (f.Length > MaxFileBytes) throw new ApiException(400, $"\"{f.FileName}\" çok büyük (en fazla 15 MB).") { Code = "DOCX_TOO_LARGE" };
 
@@ -54,7 +67,7 @@ public class AutoMatchService
             await f.CopyToAsync(ms);
             try
             {
-                parsed.AddRange(DocxQuestionParser.Parse(ms.ToArray(), f.FileName));
+                parsed.Add(DocxQuestionParser.Parse(ms.ToArray(), f.FileName));
             }
             catch (DocxParseException ex)
             {
@@ -66,31 +79,9 @@ public class AutoMatchService
                 throw new ApiException(400, $"\"{f.FileName}\" okunurken beklenmeyen bir hata oluştu.") { Code = "DOCX_PARSE", Detail = ex.Message };
             }
         }
-        if (parsed.Count > 4)
-            throw new ApiException(400, $"Dosyalarda {parsed.Count} kitapçık bulundu; en fazla 4 kitapçık (A–D) desteklenir.") { Code = "TOO_MANY_BOOKLETS" };
 
-        var examBooklets = ExamService.BookletsOf(exam);
         var warnings = new List<string>();
-
-        // Harfi bulunamayan kitapçıklara sıradaki boş harfi ver (kullanıcı değiştirebilir)
-        var used = parsed.Where(p => p.Letter != null).Select(p => p.Letter!).ToHashSet();
-        var pool = examBooklets.Concat(ExamService.BookletLetters).Distinct().ToList();
-        var booklets = new List<(ParsedBooklet P, string Letter, string? Source)>();
-        foreach (var p in parsed)
-        {
-            if (p.Letter != null) { booklets.Add((p, p.Letter, p.LetterSource)); continue; }
-            var letter = pool.First(l => !used.Contains(l));
-            used.Add(letter);
-            p.Warnings.Insert(0,
-                $"Kitapçık harfi bulunamadı, \"{letter}\" olarak varsayıldı. Doğru değilse listeden değiştirin. " +
-                "Harfin otomatik tanınması için dosya adına harf ekleyin (ör. Vize_A.docx) ya da dosyanın başına \"A KİTAPÇIĞI\" yazın.");
-            booklets.Add((p, letter, null));
-        }
-        booklets = booklets.OrderBy(b => b.Letter).ToList();
-
-        var dupes = booklets.GroupBy(b => b.Letter).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
-        if (dupes.Count > 0)
-            warnings.Add($"Birden fazla dosya aynı kitapçık harfini taşıyor ({string.Join(", ", dupes)}). Devam etmeden önce harfleri düzeltin.");
+        var booklets = parsed.Select(p => (P: p, Letter: p.Letter!, Source: p.LetterSource)).OrderBy(b => b.Letter).ToList();
 
         foreach (var b in booklets)
         {
@@ -106,10 +97,6 @@ public class AutoMatchService
         if (missing.Count > 0 && examBooklets.Count > 1)
             warnings.Add($"Cevap anahtarında {string.Join(", ", examBooklets)} kitapçıkları var; {string.Join(", ", missing)} kitapçığı yüklenmedi. " +
                          "Yüklenmeyen kitapçığın çıktıları otomatik doldurulmaz.");
-        var extra = booklets.Select(b => b.Letter).Where(l => !examBooklets.Contains(l)).Distinct().ToList();
-        if (extra.Count > 0)
-            warnings.Add($"{string.Join(", ", extra)} kitapçığı bu sınavın cevap anahtarında yok; eşleştirmede kullanılmaz.");
-
         // Kitapçıklar arası eşleştirme: başvuru = ilk kitapçık (genellikle A)
         var matched = new List<AutoPairDto>();
         var suggestions = new List<AutoPairDto>();

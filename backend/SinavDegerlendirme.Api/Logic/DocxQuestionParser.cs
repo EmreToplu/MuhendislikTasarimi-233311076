@@ -38,8 +38,8 @@ public class DocxParseException : Exception
 /// dinamik programlamayla bulunur; eşit uzunluktaki zincirlerde, iki soru başlangıcı arasında şık satırları
 /// bulunan (gerçek soruya benzeyen) zincir seçilir. En uzun zinciri veren biçim kullanılır.
 ///
-/// Tek dosyada birden fazla kitapçık: "A KİTAPÇIĞI", "KİTAPÇIK TÜRÜ: B", "C GRUBU" gibi kısa başlık satırları
-/// bölücü sayılır. Başlık yoksa numaranın yeniden 1'den başladığı yerler kitapçık sınırı kabul edilir.
+/// Her dosya tek kitapçıktır; harf dosya adının sonundan alınır (…_A.docx). Dosyada farklı kitapçık başlıkları
+/// ("A KİTAPÇIĞI", "KİTAPÇIK TÜRÜ: B" …) ya da 1'den yeniden başlayan numaralar varsa dosya reddedilir.
 /// </summary>
 public static class DocxQuestionParser
 {
@@ -71,64 +71,47 @@ public static class DocxQuestionParser
         new(@"\bGRUP\s*[:\-–]?\s*\(?([A-D])\)?(?![A-Z])"),
     };
 
-    public static List<ParsedBooklet> Parse(byte[] docx, string fileName)
+    /// <summary>Dosya adı kuralı: kitapçık harfiyle bitmeli — "Vize_A.docx", "Final_B.docx" (tek kitapçıkta da "_A").</summary>
+    public const string FileNameRule = "Dosya adı kitapçık harfiyle bitmelidir: …_A.docx, …_B.docx (tek kitapçık varsa da …_A.docx).";
+
+    /// <summary>
+    /// Bir .docx dosyası = bir kitapçık. Kitapçık harfi yalnızca dosya adının sonundan alınır (…_A.docx).
+    /// Dosyada birden fazla kitapçık varsa (farklı kitapçık başlıkları ya da numaranın yeniden 1'den başlaması) reddedilir.
+    /// </summary>
+    public static ParsedBooklet Parse(byte[] docx, string fileName)
     {
+        var letter = LetterFromFileName(fileName)
+            ?? throw new DocxParseException($"\"{fileName}\" adı kurala uymuyor. {FileNameRule}");
+
         var paras = ReadParagraphs(docx, out var headerText);
         if (paras.Count == 0 || paras.All(p => string.IsNullOrWhiteSpace(p.Text)))
             throw new DocxParseException($"\"{fileName}\" dosyasında metin bulunamadı. Dosya boş olabilir ya da sorular resim olarak eklenmiş olabilir.");
 
-        // 1) Kitapçık başlıklarına göre böl
-        var markers = new List<(int Para, string Letter)>();
-        foreach (var p in paras)
-        {
-            var letter = MarkerLetter(p.Text);
-            if (letter != null && (markers.Count == 0 || markers[^1].Letter != letter))
-                markers.Add((p.Index, letter));
-        }
+        // Tek dosyada birden fazla kitapçık olamaz
+        var contentLetters = paras.Select(p => MarkerLetter(p.Text)).Where(l => l != null).Distinct().ToList();
+        if (contentLetters.Count > 1)
+            throw new DocxParseException(
+                $"\"{fileName}\" içinde birden fazla kitapçık var ({string.Join(", ", contentLetters)}). " +
+                "Her kitapçığı ayrı Word dosyası olarak yükleyin (ör. Vize_A.docx, Vize_B.docx).");
+        if (SplitByRestart(paras).Count > 1)
+            throw new DocxParseException(
+                $"\"{fileName}\" içinde soru numaraları birden fazla kez 1'den başlıyor; dosyada birden fazla kitapçık olabilir. " +
+                "Her kitapçığı ayrı Word dosyası olarak yükleyin (ör. Vize_A.docx, Vize_B.docx).");
 
-        var segments = new List<(int From, int To, string? Letter, string? Source)>();
-        if (markers.Count > 0)
-        {
-            for (int i = 0; i < markers.Count; i++)
-            {
-                int from = markers[i].Para + 1;
-                int to = i + 1 < markers.Count ? markers[i + 1].Para : paras.Count;
-                segments.Add((from, to, markers[i].Letter, "content"));
-            }
-            // İlk başlıktan önce soru varsa (ör. başlık sayfanın altında kalmış) onu da ilk bölüme kat
-            if (markers[0].Para > 0 && FindChain(paras, 0, markers[0].Para).Count >= 3)
-                segments[0] = (0, segments[0].To, segments[0].Letter, segments[0].Source);
-        }
-        else
-        {
-            var letter = MarkerLetter(headerText) ?? LetterFromFileName(fileName);
-            var source = MarkerLetter(headerText) != null ? "content" : letter != null ? "filename" : null;
-            foreach (var (from, to) in SplitByRestart(paras))
-                segments.Add((from, to, letter, source));
-            if (segments.Count > 1)
-            {
-                // Başlıksız ama numarası yeniden başlayan bölümler: harf bilinmiyor
-                segments = segments.Select((s, i) => (s.From, s.To, (string?)null, (string?)null)).ToList();
-            }
-        }
+        var warnings = new List<string>();
+        var inside = contentLetters.FirstOrDefault() ?? MarkerLetter(headerText);
+        if (inside != null && inside != letter)
+            warnings.Add($"Dosya adında {letter} kitapçığı yazıyor ama dosyanın içinde \"{inside} kitapçığı\" başlığı var. Dosya adındaki {letter} kullanıldı; yanlışsa dosya adını düzeltip yeniden yükleyin.");
 
-        var result = new List<ParsedBooklet>();
-        foreach (var seg in segments)
-        {
-            var warnings = new List<string>();
-            var chain = FindChain(paras, seg.From, seg.To);
-            if (chain.Count == 0) continue;
-            var questions = BuildQuestions(paras, chain, seg.To);
-            if (questions.Any(q => string.IsNullOrWhiteSpace(q.Stem) && q.Options.Count == 0))
-                warnings.Add("Bazı soruların metni boş okundu (soru resim olarak eklenmiş olabilir). Bu sorular otomatik eşleşmeyebilir.");
-            result.Add(new ParsedBooklet(fileName, seg.Letter, seg.Source, questions, warnings));
-        }
-
-        if (result.Count == 0)
+        var chain = FindChain(paras, 0, paras.Count);
+        if (chain.Count == 0)
             throw new DocxParseException(
                 $"\"{fileName}\" dosyasında soru bulunamadı. Soruların başında 1, 2, 3 … biçiminde sıra numarası olmalıdır " +
                 "(ör. \"1.\", \"1)\", \"Soru 1\" ya da Word'ün numaralı listesi).");
-        return result;
+        var questions = BuildQuestions(paras, chain, paras.Count);
+        if (questions.Any(q => string.IsNullOrWhiteSpace(q.Stem) && q.Options.Count == 0))
+            warnings.Add("Bazı soruların metni boş okundu (soru resim olarak eklenmiş olabilir). Bu sorular otomatik eşleşmeyebilir.");
+        return new ParsedBooklet(fileName, letter, "filename", questions, warnings);
     }
 
     // ------------------------------------------------------------------ docx okuma
@@ -301,17 +284,11 @@ public static class DocxQuestionParser
         return null;
     }
 
-    /// <summary>Dosya adındaki tek başına duran A–D harfi: "Vize_A.docx", "kitapcik-b.docx", "Final (C).docx".</summary>
+    /// <summary>Dosya adının sonundaki kitapçık harfi: "Vize_A.docx" → A, "final_b.docx" → B; kurala uymuyorsa null.</summary>
     public static string? LetterFromFileName(string fileName)
     {
-        var name = Path.GetFileNameWithoutExtension(fileName);
-        var f = Fold(name);
-        var m = Regex.Match(f, @"([A-D])\s*[_\-\s]*KITAPCI");
-        if (m.Success) return m.Groups[1].Value;
-        m = Regex.Match(f, @"KITAPCI[GK]I?[_\-\s]*([A-D])(?![A-Z])");
-        if (m.Success) return m.Groups[1].Value;
-        var all = Regex.Matches(f, @"(?<![A-Z0-9])([A-D])(?![A-Z0-9])");
-        return all.Count > 0 ? all[^1].Groups[1].Value : null;
+        var m = Regex.Match(Path.GetFileName(fileName).Trim(), @"_([A-Da-d])\.docx$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return m.Success ? m.Groups[1].Value.ToUpperInvariant() : null;
     }
 
     // ------------------------------------------------------------------ soru zinciri

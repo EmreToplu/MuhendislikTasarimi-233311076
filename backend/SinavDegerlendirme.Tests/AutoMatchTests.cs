@@ -53,7 +53,7 @@ public class DocxQuestionParserTests
     {
         var doc = Docx.Make(Q(1, "Türkiye'nin başkenti neresidir?", "İstanbul", "Ankara", "İzmir")
             .Concat(Q(2, "2 + 2 kaçtır?", "3", "4", "5")).Concat(Q(3, "Hangisi bir renktir?", "Mavi", "Masa")).ToArray());
-        var b = Assert.Single(DocxQuestionParser.Parse(doc, "sinav.docx"));
+        var b = DocxQuestionParser.Parse(doc, "Vize_A.docx");
         Assert.Equal(new[] { 1, 2, 3 }, b.Questions.Select(q => q.No));
         Assert.Equal("Türkiye'nin başkenti neresidir?", b.Questions[0].Stem);
         Assert.Equal(new[] { "İstanbul", "Ankara", "İzmir" }, b.Questions[0].Options);
@@ -68,7 +68,7 @@ public class DocxQuestionParserTests
             .Concat(new[] { "2. Aşağıdaki ifadeleri okuyunuz:", "1. Su 100 derecede kaynar.", "3. Buz 0 derecede erir.", "Hangileri doğrudur?", "A) Yalnız 1", "B) 1 ve 3" })
             .Concat(Q(3, "Üçüncü soru?", "x", "y"))
             .Concat(Q(4, "Dördüncü soru?", "x", "y")).ToArray());
-        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        var b = DocxQuestionParser.Parse(doc, "Vize_A.docx");
         Assert.Equal(new[] { 1, 2, 3, 4 }, b.Questions.Select(q => q.No));
         Assert.Contains("Su 100 derecede", b.Questions[1].Stem);
         Assert.Equal("Üçüncü soru?", b.Questions[2].Stem);
@@ -79,40 +79,47 @@ public class DocxQuestionParserTests
     {
         var doc = Docx.Make(new[] { "Sınav kuralları:", "1. Süre 60 dakikadır.", "2. Hesap makinesi kullanılamaz." }
             .Concat(Q(1, "Birinci?", "a", "b")).Concat(Q(2, "İkinci?", "a", "b")).Concat(Q(3, "Üçüncü?", "a", "b")).Concat(Q(4, "Dördüncü?", "a", "b")).ToArray());
-        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        var b = DocxQuestionParser.Parse(doc, "Vize_A.docx");
         Assert.Equal(4, b.Questions.Count);
         Assert.Equal("Birinci?", b.Questions[0].Stem);
     }
 
     [Fact]
-    public void Tek_dosyada_kitapcik_basliklari_ile_bolunur()
+    public void Tek_dosyada_birden_fazla_kitapcik_reddedilir()
     {
         var doc = Docx.Make(new[] { "A KİTAPÇIĞI" }.Concat(Q(1, "Elma?", "a", "b")).Concat(Q(2, "Armut?", "a", "b"))
             .Concat(new[] { "Kitapçık Türü: B" }).Concat(Q(1, "Armut?", "a", "b")).Concat(Q(2, "Elma?", "a", "b")).ToArray());
-        var list = DocxQuestionParser.Parse(doc, "hepsi.docx");
-        Assert.Equal(2, list.Count);
-        Assert.Equal("A", list[0].Letter);
-        Assert.Equal("B", list[1].Letter);
-        Assert.Equal("content", list[1].LetterSource);
-        Assert.Equal("Armut?", list[1].Questions[0].Stem);
+        var ex = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(doc, "Vize_A.docx"));
+        Assert.Contains("ayrı Word dosyası", ex.Message);
     }
 
     [Fact]
-    public void Baslik_yoksa_numara_yeniden_basladiginda_bolunur()
+    public void Baslik_yoksa_numara_yeniden_baslarsa_reddedilir()
     {
         var a = Enumerable.Range(1, 5).SelectMany(i => Q(i, $"Soru metni {i}?", "a", "b"));
         var b = Enumerable.Range(1, 5).SelectMany(i => Q(i, $"Soru metni {6 - i}?", "a", "b"));
-        var list = DocxQuestionParser.Parse(Docx.Make(a.Concat(b).ToArray()), "iki.docx");
-        Assert.Equal(2, list.Count);
-        Assert.All(list, x => Assert.Equal(5, x.Questions.Count));
-        Assert.All(list, x => Assert.Null(x.Letter));
+        var ex = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(Docx.Make(a.Concat(b).ToArray()), "Vize_A.docx"));
+        Assert.Contains("1'den başlıyor", ex.Message);
+    }
+
+    [Fact]
+    public void Tek_kitapcik_basligi_olan_dosya_okunur_harf_dosya_adindan()
+    {
+        var doc = Docx.Make(new[] { "B KİTAPÇIĞI" }.Concat(Q(1, "Elma?", "a", "b")).Concat(Q(2, "Armut?", "a", "b")).ToArray());
+        var b = DocxQuestionParser.Parse(doc, "Vize_B.docx");
+        Assert.Equal("B", b.Letter);
+        Assert.Equal(2, b.Questions.Count);
+        Assert.Empty(b.Warnings);
+        var other = DocxQuestionParser.Parse(doc, "Vize_A.docx");
+        Assert.Equal("A", other.Letter);
+        Assert.Contains(other.Warnings, w => w.Contains("Dosya adında A"));
     }
 
     [Fact]
     public void Soru_N_bicimi_ve_ayni_satirdaki_siklar()
     {
         var doc = Docx.Make("Soru 1: 3 x 3 kaçtır? A) 6 B) 9 C) 12", "Soru 2: 10 / 2 kaçtır?", "A) 2   B) 5   C) 8");
-        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        var b = DocxQuestionParser.Parse(doc, "Vize_A.docx");
         Assert.Equal(2, b.Questions.Count);
         Assert.Equal("3 x 3 kaçtır?", b.Questions[0].Stem);
         Assert.Equal(new[] { "6", "9", "12" }, b.Questions[0].Options);
@@ -123,7 +130,7 @@ public class DocxQuestionParserTests
     public void Word_otomatik_numarali_liste_okunur()
     {
         var doc = Docx.Make("#n Birinci soru?", "#l cevap a", "#l cevap b", "#n İkinci soru?", "#l x", "#l y", "#n Üçüncü soru?", "#l x", "#l y");
-        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        var b = DocxQuestionParser.Parse(doc, "Vize_A.docx");
         Assert.Equal(new[] { 1, 2, 3 }, b.Questions.Select(q => q.No));
         Assert.Equal("İkinci soru?", b.Questions[1].Stem);
         Assert.Equal(new[] { "x", "y" }, b.Questions[1].Options);
@@ -133,34 +140,37 @@ public class DocxQuestionParserTests
     public void Ondalik_sayi_ile_baslayan_satir_soru_sayilmaz()
     {
         var doc = Docx.Make(Q(1, "Hangisi?", "a", "b").Concat(new[] { "2.5 kg un alınır." }).Concat(Q(2, "İkinci?", "a", "b")).ToArray());
-        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        var b = DocxQuestionParser.Parse(doc, "Vize_A.docx");
         Assert.Equal(2, b.Questions.Count);
     }
 
     [Theory]
     [InlineData("Vize_A.docx", "A")]
-    [InlineData("final-b.docx", "B")]
-    [InlineData("BIL101 Final (C).docx", "C")]
-    [InlineData("D kitapçığı.docx", "D")]
-    [InlineData("kitapcik_B_2026.docx", "B")]
+    [InlineData("BIL101 Final_b.docx", "B")]
+    [InlineData("Butunleme_C.DOCX", "C")]
+    [InlineData("x_D.docx", "D")]
+    [InlineData("Vize_E.docx", null)]
+    [InlineData("Vize-A.docx", null)]
+    [InlineData("Vize A.docx", null)]
+    [InlineData("A_Vize.docx", null)]
+    [InlineData("Vize_AB.docx", null)]
     [InlineData("Vize sinavi.docx", null)]
-    public void Dosya_adindan_kitapcik_harfi(string name, string? letter) =>
+    public void Dosya_adi_kitapcik_harfiyle_bitmeli(string name, string? letter) =>
         Assert.Equal(letter, DocxQuestionParser.LetterFromFileName(name));
 
     [Fact]
-    public void Ust_bilgideki_kitapcik_harfi_kullanilir()
+    public void Kurala_uymayan_dosya_adi_reddedilir()
     {
-        var doc = Docx.Make(Q(1, "x?", "a", "b").Concat(Q(2, "y?", "a", "b")).ToArray(), "Kitapçık: C");
-        var b = Assert.Single(DocxQuestionParser.Parse(doc, "sinav.docx"));
-        Assert.Equal("C", b.Letter);
+        var ex = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(Docx.Make(Q(1, "x?", "a", "b")), "sinav.docx"));
+        Assert.Contains("_A.docx", ex.Message);
     }
 
     [Fact]
     public void Gecersiz_dosya_anlasilir_hata_verir()
     {
-        var ex = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(Encoding.UTF8.GetBytes("düz metin"), "x.docx"));
+        var ex = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(Encoding.UTF8.GetBytes("düz metin"), "x_A.docx"));
         Assert.Contains(".docx", ex.Message);
-        var ex2 = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(Docx.Make("Merhaba", "Soru yok"), "y.docx"));
+        var ex2 = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(Docx.Make("Merhaba", "Soru yok"), "y_A.docx"));
         Assert.Contains("soru bulunamadı", ex2.Message);
     }
 }
