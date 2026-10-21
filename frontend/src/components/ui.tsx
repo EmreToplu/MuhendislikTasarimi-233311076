@@ -1,4 +1,28 @@
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+
+/**
+ * Sayfa yazdırılırken true döner. Grafikler (Recharts) ekran genişliğine göre çizildiği için
+ * yazdırmada kağıt genişliğine göre yeniden çizilmeleri gerekir; "beforeprint" anında eşzamanlı güncellenir.
+ */
+export function usePrinting() {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("print");
+    const on = () => flushSync(() => setPrinting(true));
+    const off = () => setPrinting(false);
+    const change = (e: MediaQueryListEvent) => (e.matches ? on() : off());
+    window.addEventListener("beforeprint", on);
+    window.addEventListener("afterprint", off);
+    mq.addEventListener("change", change);
+    return () => {
+      window.removeEventListener("beforeprint", on);
+      window.removeEventListener("afterprint", off);
+      mq.removeEventListener("change", change);
+    };
+  }, []);
+  return printing;
+}
 
 export function Logo({ size = 40 }: { size?: number }) {
   return <img src="/selcuk-logo.svg" alt="Selçuk Üniversitesi" width={size} height={size} className="shrink-0" />;
@@ -103,9 +127,9 @@ export function Tooltip({ text, children }: { text: string; children: ReactNode 
 
 export function StatTile({ label, value, sub, hint }: { label: string; value: ReactNode; sub?: ReactNode; hint?: string }) {
   return (
-    <div className="card px-4 py-3">
-      <div className="text-xs font-medium text-stone-500">{label}</div>
-      <div className="mt-1 flex items-baseline gap-1 text-xl font-semibold tabular-nums text-stone-900">
+    <div className="card px-4 py-3 print:rounded-lg print:px-2.5 print:py-1.5">
+      <div className="text-xs font-medium text-stone-500 print:text-[9px]">{label}</div>
+      <div className="mt-1 flex items-baseline gap-1 text-xl font-semibold tabular-nums text-stone-900 print:mt-0 print:text-sm">
         {value}
         {sub && <span className="text-sm font-medium text-stone-400">{sub}</span>}
       </div>

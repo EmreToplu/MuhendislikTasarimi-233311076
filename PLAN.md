@@ -102,7 +102,7 @@ Her sayfanın üst çubuğunda **Selçuk Üniversitesi logosu** (`Kaynak/selcuk-
     - Ad Soyad: 11–40 → `EMRE TOPLU`
     - Kitapçık: 41 → `A`
     - Cevaplar: 42 → satır sonu → `ABCDAABBBACBEDABCEDDAEBCDDAACB` (30 soru)
-  - **Soru sayısı sabit değildir:** cevap bölümü satır sonuna kadar okunur. Sınavın soru sayısı = cevap anahtarı uzunluğu. Kısa satır → eksik sorular "boş" sayılır; boşluk karakteri → "boş"; A–E dışı karakter → "geçersiz/çift işaret".
+  - **Soru sayısı sabit değildir:** cevap bölümü satır sonuna kadar okunur. Sınavın soru sayısı = cevap anahtarı uzunluğu. Kısa satır → eksik sorular "boş" sayılır; boşluk karakteri → "boş"; A–H dışı karakter → "geçersiz/çift işaret" (en fazla 8 şık; şık sayısı optikteki en büyük şıkka göre algılanır).
   - **Cevap anahtarı satırları** öğrenci sayılmaz. Tanıma kuralı: öğrenci no alanı `XXXXXXXXX` **veya** isim alanı `CEVAPANAHTARI` ile başlıyor. Kitapçık harfi 41. sütundan okunur. Örnek:
     `XXXXXXXXXFCEVAPANAHTARIA                A...` → A kitapçığı anahtarı
     `XXXXXXXXXFCEVAPANAHTARIB                B...` → B kitapçığı anahtarı

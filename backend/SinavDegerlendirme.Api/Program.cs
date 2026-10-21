@@ -11,8 +11,11 @@ using SinavDegerlendirme.Api.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 // ---------------------------------------------------------------- Veritabanı
+// SplitQuery: sınav yüklenirken 5 alt tablo (anahtar, optik, sonuç, soru-çıktı, proje) tek JOIN yerine
+// ayrı sorgularla gelir. Tek JOIN'de satır sayısı bu tabloların çarpımı kadar büyüyordu (kartezyen patlama).
 builder.Services.AddDbContext<AppDbContext>(o =>
-    o.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+    o.UseNpgsql(builder.Configuration.GetConnectionString("Default"),
+        npg => npg.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
 
 // ---------------------------------------------------------------- Kimlik doğrulama (JWT)
 var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();

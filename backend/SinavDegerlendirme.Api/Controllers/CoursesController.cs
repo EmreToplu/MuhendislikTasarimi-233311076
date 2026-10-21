@@ -132,19 +132,17 @@ public class CoursesController : ControllerBase
         if (me != null) me.Title = title.Trim();
     }
 
-    /// <summary>Yeni sınav girişi başlatır. Aynı türde sınav varsa (onaylandıktan sonra) silinip yeniden başlar.</summary>
+    /// <summary>
+    /// Yeni sınav girişi başlatır. Her derste her sınav türünden (Vize/Final/Bütünleme) yalnızca bir giriş olabilir;
+    /// giriş yapıldıktan sonra yeni giriş açılamaz, mevcut giriş yalnızca düzenlenir (eski "replace" ile silme kaldırıldı).
+    /// </summary>
     [HttpPost("{id:int}/exams")]
-    public async Task<ExamDto> CreateExam(int id, CreateExamRequest req, [FromQuery] bool replace = false)
+    public async Task<ExamDto> CreateExam(int id, CreateExamRequest req)
     {
         EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
-        var existing = await _db.Exams.FirstOrDefaultAsync(e => e.CourseId == id && e.Type == req.Type);
-        if (existing != null)
-        {
-            if (!replace) throw new ApiException(409, "Bu sınav türü için zaten bir giriş var.");
-            _db.Exams.Remove(existing);
-            await _db.SaveChangesAsync();
-        }
+        if (await _db.Exams.AnyAsync(e => e.CourseId == id && e.Type == req.Type))
+            throw new ApiException(409, "Bu ders için bu sınavın girişi zaten yapılmış. Yeni giriş açılamaz; mevcut girişi düzenleyebilirsiniz.");
 
         var exam = new Exam { CourseId = id, Course = course, Type = req.Type, Method = req.Method };
         _db.Exams.Add(exam);

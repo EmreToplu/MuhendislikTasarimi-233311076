@@ -29,7 +29,7 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 **Sihirbaz adımları:** 1) Dosya Yükleme (optik .txt + sınıf listesi .xlsx, sürükle-bırak) · 2) Cevap Anahtarı (kitapçık sekmeleri, "Optikten Seç") · 3) Veri Eşleştirme (bulanık eşleşme açıklamalı) · 4) Not Düzenleme (bonus, çoklu proje, sıralama, özet istatistik) · 5) Öğrenme Çıktıları (Bologna'dan getir).
 
 ### Hesaplama kuralları
-- **Optik satır:** 1–9 öğrenci no, 10 sınav türü (V/F/B), 11–40 ad soyad, 41 kitapçık, 42→ satır sonu cevaplar (soru sayısı serbest; yönetim panelinden ayarlanır). UTF-8, olmazsa Windows-1254.
+- **Optik satır:** 1–9 öğrenci no, 10 sınav türü (V/F/B), 11–40 ad soyad, 41 kitapçık, 42→ satır sonu cevaplar (soru sayısı serbest; yönetim panelinden ayarlanır). Şıklar A–H (en fazla 8), şık sayısı veriden algılanır. UTF-8, olmazsa Windows-1254.
 - **Cevap anahtarı satırı:** `XXXXXXXXXFCEVAPANAHTARIA …`
 - **Ham puan:** doğru × (toplam/soru sayısı); yanlış doğruyu götürmez.
 - **Nihai puan:** `Sınav×(100−Σdahil etkiler)/100 + Σ Proje×etki/100 + ortak bonus + kişisel bonus` → 0–100 arası, 2 hane.
@@ -60,7 +60,56 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Altta özet: "20 sorunun 13'ünde seçili iki öğrenci aynı cevabı vermiş (bunların 1 tanesi aynı yanlış cevap)".
    - Her öğrenci için "13 Doğru · 6 Yanlış · 1 Boş" sayıları.
 6. **Git geçmişi** tamamen Emre Toplu (topluemre@outlook.com) adına yeniden yazıldı; Claude ortak yazar satırları kaldırıldı.
+7. **Rapor sayfası rötuşları (21.10.2026):**
+   - Öğrenci bazında incelemenin altındaki renk açıklaması sadeleştirildi: yalnızca "Doğru · Yanlış · Boş" (sayı ya da "/ doğru cevap" eki yok).
+   - Grafik çubuk rengi turuncudan **gök mavisine (`#60a5fa`)** çevrildi; kullanıcı 10 renk arasından seçti. Sitede: Puan dağılımı, Soru bazlı başarı, öğrenme çıktısı çubukları (`ReportPage.tsx` → `BAR`). Excel'de: "Sınıf ortalaması" ve histogram serileri (`ExcelReportService.cs` → `ChartBar`). %40 altı sorular kırmızı kalıyor. (Üst kısmı tek karta toplama denemesi kullanıcı isteğiyle geri alındı; eski StatTile görünümü duruyor.)
+8. **Sihirbaz 5. adım (Öğrenme Çıktıları) yeniden tasarlandı (21.10.2026)** — kullanıcı 3 taslak arasından "çıktı kartları + soru çipleri"ni seçti:
+   - Soru × çıktı onay kutusu tablosu kaldırıldı. Her çıktı bir kart: turuncu kod etiketi, açıklama, "N soru", Tümü / Temizle, çöp kutusu ikonu (silmeden önce onay penceresi).
+   - Kartın altında 1…N soru çipleri; tıklayınca turuncu olur. Basılı tutup sürükleyince aynı karttaki sorular toplu seçilir/kaldırılır (ilk çipin durumuna göre).
+   - Üstte "X / N soru eşleşti" sayacı ve Bologna'dan getir düğmesi; altta kesikli çerçeveli "Yeni çıktı" satırı (Enter ile eklenir). Eşleşmeyen sorular uyarısı duruyor.
+   - API/veri yapısı değişmedi; yalnızca `frontend/src/pages/exam/Step5Outcomes.tsx`.
 
+9. **Şık sayısı esnek: en fazla 8 şık (A–H) (21.10.2026):**
+   - `Scoring.ValidChoices = "ABCDEFGH"`. `Scoring.DetectChoiceCount` optikteki öğrenci + anahtar satırlarında ve kayıtlı anahtarda geçen **en büyük şıkka** göre şık sayısını bulur (hiç E yoksa A–D). Veri yoksa A–E.
+   - 2. adım: yeni **Şık sayısı** seçimi (2–8; varsayılan optikten algılanan, `AnswerKeyDto.DetectedChoiceCount`). Azaltılınca fazla şıklar anahtardan temizlenir; "Optikten Seç" gerekirse şık sayısını büyütür. Taslakta `choiceCount` tutulur (veritabanına yazılmaz).
+   - Rapor: `ReportDto.ChoiceLetters` (ör. "ABCD"); şık dağılımı kartları ve Excel'deki "Soru Analizi" tablosu yalnızca bu şıkları gösterir.
+   - Rapor sayfasında Puan dağılımı / Soru bazlı başarı analizi grafikleri yan yana 1,2 : 1,8 genişlik oranında (geniş ekranda).
+   - Şık dağılımı kartındaki "Yanlış şık daha çok seçildi" yazısı kaldırıldı (kırmızı kart yeterli; satırlar artık hizalı).
+   - 2 yeni xUnit testi → toplam 35 test.
+
+10. **Performans düzeltmesi — kayıtlı sınavı açarken yavaşlık (21.10.2026):**
+   - Sebep: sınav her istekte (`ExamService.IncludeAll`) 5 alt tabloyla tek JOIN sorgusunda yükleniyordu → satır sayısı anahtar × optik × sonuç × soru-çıktı × proje çarpımı kadar (kartezyen patlama); `Exam.OpticalFile` baytları da her satırda tekrarlanıyordu. Tamamlanmış (5. adımı dolu) sınavlarda en kötü hal.
+   - Ölçüm (PostgreSQL 16, 20 soru, 2 çıktı): 40 öğrencide 1,6 sn → 11 ms; 100 öğrencide ~10 sn → 11 ms.
+   - Çözüm: `Program.cs` → `UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)` (tüm sorgularda alt tablolar ayrı sorgularla gelir). Veri/şema değişmedi.
+
+11. **Rapor sayfası yazdırma düzeni (21.10.2026):**
+   - Özet kutuları (Sınava katılan, Ortalama, Medyan, Std. sapma, Min/Max) kağıtta tek satırda 5'li ve küçültülmüş (`StatTile` print sınıfları, `ui.tsx`).
+   - Şıklara göre dağılım: ekranda yatay kaydırma aynen; yazdırmada **tüm sorular** 10'lu ızgarada küçük kartlar ("1." başlığı, 7–8 px yazı).
+   - `index.css` → `print-color-adjust: exact`: tarayıcı arka plan rengini basmadığı için yüzde çubukları kağıtta görünmüyordu; artık görünüyor (grafikler ve renkli kartlar da).
+
+12. **Dönem Değerlendirme sayfası yeniden tasarlandı (21.10.2026)** — kullanıcı 3 taslaktan A'yı (alt alta pano) seçti; yalnızca `frontend/src/pages/TermPage.tsx`:
+   - Başlık altında bilgi etiketleri: ağırlıklar, yöneticinin bütünleme kuralı, harf aralıklarının panelden geldiği.
+   - Özet: Toplam öğrenci · Sınıf ortalaması (dönem puanı, en düşük/en yüksek) · Dersi geçen (oran) · Dersten kalan (oran).
+   - 3 grafik (gök mavisi): **Sınav ortalamaları** (Vize/Final/Bütünleme/Dönem), **Harf notu dağılımı** (kalan harfler kırmızı; çubuğa tıklayınca tablo o harfe süzülür), **Puan dağılımı** (dönem puanı, 10'luk aralıklar).
+   - Tablo: harf çipleri (Tümü/AA…FF/Geçen/Kalan) ile süzme, arama, tüm sütunlarda sıralama, **Bütünleme sütunu her zaman var** (bütünlemesi esas alınan öğrencide final üstü çizili + "esas" etiketi), dönem puanı çubuğu, renkli harf rozeti, Geçti/Kaldı.
+   - Geçti/kaldı artık sabit "FF/FD" değil: yöneticinin harf aralıklarında **katsayısı 0 olan harf = kaldı**.
+   - Dönem puanı hücresinde yalnızca sayı (çubuk kaldırıldı).
+   - **Yazdırma düzeni:** logolu baskı başlığı; 4 özet kutusu ve 3 grafik tek satırda; tablo sıkı (10 px, satırlar bölünmez, başlık her sayfada tekrar eder); filtre/arama/sıralama okları ve "tıklayın" ipuçları basılmaz. 30 öğrenci ≈ 2 A4 sayfa.
+   - Recharts grafikleri ekran genişliğinde çizildiği için kağıtta kırpılıyordu: `ui.tsx` → `usePrinting()` (beforeprint + matchMedia("print"), flushSync) ile yazdırırken grafikler sabit boyutta (212×140) yeniden çizilir.
+   - `index.css` print: tüm tablolar için sıkı stil (sticky başlık kapalı, nowrap, `thead` tekrar).
+   - Hesaplama sunucuda değişmedi (`TermCalculator`): bütünleme kuralı (esas / yüksek olan) ve aktif harf aralıkları zaten uygulanıyor, testli.
+
+13. **Excel raporu düzeltmeleri (21.10.2026)** — `ExcelReportService.cs`:
+   - Sağ üst kutu 5 satır: **Doküman No** ve **Revizyon No** ("Sonra eklenecek"), Revizyon Tarihi, **Sayfa No**, Sınav.
+   - **Sayfa No her Excel sayfasının kendi içinde**: Analiz 1/2–2/2, Liste 1/n…, İOK 1/1. Tekrar eden başlık satırı (RepeatRows) ve altbilgideki &P/&N kaldırıldı; bunun yerine her yazdırılan sayfanın başına başlık bloğu ayrı yazılır (`Header(..., r0)`), sayfa sonları elle konur.
+   - Liste: ölçek sütun genişliğinden hesaplanır (sabit `Scale`), sayfa başına öğrenci sayısı buna göre; her sayfada başlık + sütun başlıkları. 60 öğrenci = 2, 150 öğrenci = 5 sayfa (LibreOffice ile PDF'e çevrilerek doğrulandı).
+   - Analiz sayfasındaki iki grafik artık hücre çapasıyla yan yana (`Anchor`); piksel kaydırması yüzünden üst üste biniyordu.
+   - Bölüm satırı: ders bilgisinde bölüm boşsa "(Bölüm bilgisi girilmemiş — ders bilgilerini düzenleyerek ekleyin)" yazar; bölüm adı zaten "Bölümü" ile bitiyorsa tekrar eklenmez. Not: bölüm alanından önce açılmış derslerde bölüm boş — ders düzenlenerek girilmeli.
+
+   - Analiz 1. sayfa: Ders bilgileri / Sınav bilgileri / Aralık blokları sayfa genişliğine yayılır — ilki sola, sonuncusu sağa yaslı, aradaki iki boşluk eşit (artan sütun sınav bilgilerine).
+   - Öğrenim çıktıları tablosu çıktı sayısı kadar satır (boş satır yok); açıklama tek satır, sığmazsa "..." ile kesilir. "Sınavın değerlendirmesi" kutusu aynı yükseklikte (kısa tabloda "Sonra eklenecek (yapay zekâ değerlendirmesi)").
+   - Boş veri: çekilmesi gereken ama boş gelen alan → soluk italik **"Veri çekilemedi"** (örn. Öğretim türü, Sınıfı); sistemde henüz olmayan alan → **"Sonra eklenecek"** (sınav tarihi, doküman/revizyon no). Sınıf "2" → "2. Sınıf".
+14. **Sınav başına tek giriş (21.10.2026):** Bir derste Vize/Final/Bütünleme girişi yapıldıktan sonra yeni giriş açılamaz, yalnızca düzenlenir. Ders sayfasındaki kartta "+ Yeni sınav girişi" düğmesi yalnızca giriş yoksa görünür; sunucu (`CoursesController.CreateExam`) aynı türde sınav varsa 409 döner — eski `?replace=true` ile silip yeniden başlatma kaldırıldı.
 ### Ertelenenler (kullanıcı sonra bakacak)
 - Excel'deki "Sınavın değerlendirmesi" kutusu için yapay zekâ analizi.
 - İOK Kağıt sayfasının içeriği.
@@ -102,7 +151,7 @@ proje/
 │  │  └─ Controllers/
 │  │     ├─ AuthController.cs  CoursesController.cs  ExamsController.cs
 │  │     ├─ ReportsController.cs  AdminController.cs
-│  └─ SinavDegerlendirme.Tests/LogicTests.cs   33 xUnit testi
+│  └─ SinavDegerlendirme.Tests/LogicTests.cs   35 xUnit testi
 ├─ frontend/
 │  ├─ Dockerfile  nginx.conf  vite.config.ts  tailwind.config.js
 │  ├─ public/selcuk-logo.svg
@@ -136,3 +185,4 @@ proje/
 - **Commit kuralı:** yazar ve gönderen **yalnızca Emre Toplu <topluemre@outlook.com>**. Claude ortak yazar / oturum satırı **eklenmeyecek**.
 - **Tasarım tercihi:** sade, modern, profesyonel; beyaz ana renk, turuncu vurgu, abartısız.
 - **Kullanıcı beklentisi:** işleri kullanıcıyı uğraştırmadan yapmak; anlaşılmayan yer varsa önce sormak.
+- **DEVAM.md:** her işten sonra gerekiyorsa güncellenecek (hem klasördeki dosya hem Claude projesindeki `claude/DEVAM.md`).

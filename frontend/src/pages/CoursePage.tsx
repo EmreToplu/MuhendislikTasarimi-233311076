@@ -49,7 +49,6 @@ export default function CoursePage() {
       <StartExamModal
         courseId={c.id}
         type={startType}
-        existing={c.exams.find((e) => e.type === startType)}
         onClose={() => setStartType(null)}
       />
     </div>
@@ -81,7 +80,8 @@ function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary;
         )}
       </div>
       <div className="mt-4 flex flex-col gap-2">
-        <button className={exam ? "btn-outline" : "btn-gold"} onClick={onStart}>+ Yeni sınav girişi</button>
+        {/* Giriş yapıldıktan sonra yeni giriş açılamaz; yalnızca düzenlenir */}
+        {!exam && <button className="btn-gold" onClick={onStart}>+ Yeni sınav girişi</button>}
         {exam && (
           <button className="btn-outline" onClick={() => navigate(`/sinav/${exam.id}`)}>
             {exam.isCompleted ? "Sınavı düzenle" : "Girişe devam et"}
@@ -118,10 +118,9 @@ function TermCard({ course }: { course: Course }) {
 }
 
 /** Yeni sınav girişi: önce çoktan seçmeli / açık uçlu seçimi. */
-function StartExamModal({ courseId, type, existing, onClose }: {
+function StartExamModal({ courseId, type, onClose }: {
   courseId: number;
   type: ExamType | null;
-  existing?: ExamSummary;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -129,7 +128,7 @@ function StartExamModal({ courseId, type, existing, onClose }: {
   const [method, setMethod] = useState<ExamMethod>("MultipleChoice");
 
   const start = useMutation({
-    mutationFn: () => api.post<Exam>(`/courses/${courseId}/exams?replace=${existing ? "true" : "false"}`, { type, method }),
+    mutationFn: () => api.post<Exam>(`/courses/${courseId}/exams`, { type, method }),
     onSuccess: (exam) => {
       qc.invalidateQueries({ queryKey: ["course", String(courseId)] });
       onClose();
@@ -163,12 +162,6 @@ function StartExamModal({ courseId, type, existing, onClose }: {
             </button>
           ))}
         </div>
-        {existing && (
-          <Alert kind="warning">
-            Bu ders için zaten bir {type && examTypeLabel[type]} girişi var. Yeni giriş başlatırsanız mevcut sonuçlar silinir.
-            Mevcut girişi değiştirmek için kart üzerindeki <b>Sınavı düzenle</b> seçeneğini kullanın.
-          </Alert>
-        )}
         <ErrorText error={start.error} />
       </div>
     </Modal>

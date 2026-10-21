@@ -8,10 +8,9 @@ import { errorText, useToast } from "../components/feedback";
 import { ErrorText, Logo, Spinner, StatTile } from "../components/ui";
 import { examTypeLabel, fmt, methodLabel } from "../lib/labels";
 
-const BAR = "#f97316";   // normal
+const BAR = "#60a5fa";   // normal (gök mavisi)
 const LOW = "#dc2626";   // zor soru (doğru oranı %40 altı)
 const GRID = "#f1f0ef";
-const CHOICES = ["A", "B", "C", "D", "E"];
 
 /** Sınav sonuç raporu */
 export default function ReportPage() {
@@ -82,7 +81,7 @@ export default function ReportPage() {
       </div>
 
       {/* Özet */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 print:grid-cols-5 print:gap-2">
         <StatTile label="Sınava katılan" value={s.count} sub={`/${total}`} />
         <StatTile label="Ortalama" value={fmt(s.mean)} />
         <StatTile label="Medyan" value={fmt(s.median)} />
@@ -91,7 +90,7 @@ export default function ReportPage() {
       </div>
 
       {/* Grafikler yan yana */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
         <section className="card p-5">
           <h2>Puan dağılımı</h2>
           <p className="text-xs text-stone-500">Öğrencilerin hangi puan aralığında yığıldığı</p>
@@ -101,7 +100,7 @@ export default function ReportPage() {
                 <CartesianGrid vertical={false} stroke={GRID} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#78716c" }} axisLine={{ stroke: "#e7e5e4" }} tickLine={false} interval={0} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#a8a29e" }} axisLine={false} tickLine={false} />
-                <ReTooltip cursor={{ fill: "rgba(249,115,22,0.08)" }} contentStyle={{ borderRadius: 8, border: "1px solid #e7e5e4", fontSize: 12 }} itemStyle={{ color: "#57534e" }} formatter={(v: number) => [`${v} öğrenci`, "Sayı"]} labelFormatter={(l) => `Puan ${l}`} />
+                <ReTooltip cursor={{ fill: "rgba(96,165,250,0.12)" }} contentStyle={{ borderRadius: 8, border: "1px solid #e7e5e4", fontSize: 12 }} itemStyle={{ color: "#57534e" }} formatter={(v: number) => [`${v} öğrenci`, "Sayı"]} labelFormatter={(l) => `Puan ${l}`} />
                 <Bar dataKey="count" fill={BAR} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false}
                   label={{ position: "top", fontSize: 10, fill: "#78716c", formatter: (v: number) => (v ? v : "") }} />
               </BarChart>
@@ -127,7 +126,7 @@ export default function ReportPage() {
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="questionNo" tick={{ fontSize: 10, fill: "#78716c" }} axisLine={{ stroke: "#e7e5e4" }} tickLine={false} interval={0} />
                   <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `%${v}`} tick={{ fontSize: 11, fill: "#a8a29e" }} axisLine={false} tickLine={false} />
-                  <ReTooltip cursor={{ fill: "rgba(249,115,22,0.08)" }} content={<QuestionTip mc={isMc} />} />
+                  <ReTooltip cursor={{ fill: "rgba(96,165,250,0.12)" }} content={<QuestionTip mc={isMc} />} />
                   <Bar dataKey="correctRate" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false}>
                     {bk.questions.map((q) => <Cell key={q.questionNo} fill={q.correctRate < 40 ? LOW : BAR} />)}
                   </Bar>
@@ -139,7 +138,7 @@ export default function ReportPage() {
       </div>
 
       {/* Şık dağılımı: kayan kartlar */}
-      {isMc && bk && <ChoiceCarousel questions={bk.questions} booklet={r!.booklets.length > 1 ? bk.booklet : null} />}
+      {isMc && bk && <ChoiceCarousel questions={bk.questions} booklet={r!.booklets.length > 1 ? bk.booklet : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
 
       {/* Öğrenme çıktıları */}
       {r!.outcomes.length > 0 && (
@@ -184,7 +183,7 @@ function BookletSwitch({ booklets, value, onChange }: { booklets: string[]; valu
 
 // ------------------------------------------------------------------ şık kartları
 
-function ChoiceCarousel({ questions, booklet }: { questions: QuestionStat[]; booklet: string | null }) {
+function ChoiceCarousel({ questions, booklet, choices }: { questions: QuestionStat[]; booklet: string | null; choices: string[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * (ref.current.clientWidth * 0.8), behavior: "smooth" });
 
@@ -193,7 +192,7 @@ function ChoiceCarousel({ questions, booklet }: { questions: QuestionStat[]; boo
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2>Şıklara göre dağılım{booklet && <span className="ml-2 text-sm font-normal text-stone-400">{booklet} kitapçığı</span>}</h2>
-          <p className="text-xs text-stone-500">Öğrencilerin her soruda hangi şıkka yöneldiği. Yeşil doğru şık; yanlış bir şık doğrudan çok seçildiyse kart işaretlenir.</p>
+          <p className="text-xs text-stone-500">Öğrencilerin her soruda hangi şıkka yöneldiği. Yeşil doğru şık; yanlış bir şık doğrudan çok seçildiyse kart kırmızı olur.</p>
         </div>
         <div className="no-print flex gap-1">
           {[-1, 1].map((d) => (
@@ -205,33 +204,33 @@ function ChoiceCarousel({ questions, booklet }: { questions: QuestionStat[]; boo
         </div>
       </div>
 
-      <div ref={ref} className="-mx-1 mt-4 flex snap-x gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]">
+      {/* Ekranda yatay kaydırma; yazdırmada tüm sorular 10'lu ızgara */}
+      <div ref={ref} className="-mx-1 mt-4 flex snap-x gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:thin] print:mx-0 print:mt-2 print:grid print:grid-cols-10 print:gap-1 print:overflow-visible print:p-0">
         {questions.map((q) => {
           const total = Object.values(q.choices).reduce((a, b) => a + b, 0) || 1;
-          const correct = q.correctAnswer === "Tümü" ? CHOICES : q.correctAnswer.split("");
-          const topWrong = CHOICES.filter((c) => !correct.includes(c)).sort((a, b) => (q.choices[b] ?? 0) - (q.choices[a] ?? 0))[0];
+          const correct = q.correctAnswer === "Tümü" ? choices : q.correctAnswer.split("");
+          const topWrong = choices.filter((c) => !correct.includes(c)).sort((a, b) => (q.choices[b] ?? 0) - (q.choices[a] ?? 0))[0];
           const suspicious = topWrong && (q.choices[topWrong] ?? 0) > Math.max(...correct.map((c) => q.choices[c] ?? 0));
-          const rows = [...CHOICES, "Boş"];
+          const rows = [...choices, "Boş"];
           return (
-            <div key={q.questionNo} className={`w-48 shrink-0 snap-start rounded-xl border p-3 ${suspicious ? "border-red-200 bg-red-50/40" : "border-stone-200 bg-white"}`}>
+            <div key={q.questionNo} className={`w-48 shrink-0 snap-start rounded-xl border p-3 print:w-auto print:break-inside-avoid print:rounded-md print:p-1 ${suspicious ? "border-red-200 bg-red-50/40" : "border-stone-200 bg-white"}`}>
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-stone-900">{q.questionNo}. soru</span>
-                <span className={`text-xs font-semibold tabular-nums ${q.correctRate < 40 ? "text-red-600" : "text-stone-500"}`}>%{fmt(q.correctRate, 0)}</span>
+                <span className="text-sm font-semibold text-stone-900 print:text-[8px]">{q.questionNo}<span className="print:hidden">. soru</span><span className="hidden print:inline">.</span></span>
+                <span className={`text-xs font-semibold tabular-nums print:text-[8px] ${q.correctRate < 40 ? "text-red-600" : "text-stone-500"}`}>%{fmt(q.correctRate, 0)}</span>
               </div>
-              {suspicious && <div className="mt-0.5 text-[11px] text-red-600">Yanlış şık daha çok seçildi</div>}
-              <div className="mt-2 space-y-1">
+              <div className="mt-2 space-y-1 print:mt-0.5 print:space-y-0">
                 {rows.map((c) => {
                   const n = q.choices[c] ?? 0;
                   const pct = (n / total) * 100;
                   const isCorrect = correct.includes(c);
                   const color = isCorrect ? "bg-emerald-500" : c === topWrong && n > 0 ? "bg-orange-400" : "bg-stone-300";
                   return (
-                    <div key={c} className="flex items-center gap-2 text-xs">
-                      <span className={`w-7 shrink-0 font-semibold ${isCorrect ? "text-emerald-700" : "text-stone-500"}`}>{c}</span>
-                      <span className="h-1.5 flex-1 rounded-full bg-stone-100">
-                        <span className={`block h-1.5 rounded-full ${color}`} style={{ width: `${pct}%` }} />
+                    <div key={c} className="flex items-center gap-2 text-xs print:gap-0.5 print:text-[7px] print:leading-[10px]">
+                      <span className={`w-7 shrink-0 font-semibold print:w-[13px] ${isCorrect ? "text-emerald-700" : "text-stone-500"}`}>{c}</span>
+                      <span className="h-1.5 flex-1 rounded-full bg-stone-100 print:h-1">
+                        <span className={`block h-1.5 rounded-full print:h-1 ${color}`} style={{ width: `${pct}%` }} />
                       </span>
-                      <span className="w-8 shrink-0 text-right tabular-nums text-stone-500">%{fmt(pct, 0)}</span>
+                      <span className="w-8 shrink-0 text-right tabular-nums text-stone-500 print:w-[17px]">%{fmt(pct, 0)}</span>
                     </div>
                   );
                 })}
@@ -309,16 +308,6 @@ function StudentCompare({ students, selected, onChange, mc }: {
 const isOk = (st: string) => st === "Doğru" || st === "Tam";
 const isBlank = (st: string) => st === "Boş" || st === "Sıfır";
 
-function counts(s: ReportStudent) {
-  let ok = 0, wrong = 0, blank = 0;
-  for (const a of s.answers) {
-    if (isOk(a.status)) ok++;
-    else if (isBlank(a.status)) blank++;
-    else wrong++;
-  }
-  return { ok, wrong, blank };
-}
-
 function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; questionCount: number; mc: boolean }) {
   const answered = chosen.filter((s) => !s.absent && s.answers.length > 0);
   const canCompare = mc && answered.length >= 2;
@@ -376,28 +365,12 @@ function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; qu
         })}
       </div>
 
-      <div className="mt-3 space-y-1 text-xs text-stone-600">
-        {chosen.map((s, i) => {
-          const c = counts(s);
-          return (
-            <div key={s.studentNo} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              {chosen.length > 1 && (
-                <span className="inline-flex min-w-[9rem] items-center gap-1.5 font-medium text-stone-800">
-                  <span className="h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{s.fullName}
-                </span>
-              )}
-              {s.absent ? <span className="text-stone-400">Sınava girmedi</span> : (
-                <>
-                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /><b>{c.ok}</b> Doğru</span>
-                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-500" /><b>{c.wrong}</b> Yanlış</span>
-                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-stone-300" /><b>{c.blank}</b> Boş</span>
-                </>
-              )}
-            </div>
-          );
-        })}
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />Doğru</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-500" />Yanlış</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-stone-300" />Boş</span>
         {canCompare && (
-          <div className="inline-flex items-center gap-1 pt-1 text-stone-500"><span className="rounded bg-violet-500 px-1 text-[10px] font-semibold leading-4 text-white">=</span>Seçili öğrencilerin hepsi aynı şıkkı işaretlemiş</div>
+          <span className="inline-flex items-center gap-1"><span className="rounded bg-violet-500 px-1 text-[10px] font-semibold leading-4 text-white">=</span>Seçili öğrencilerin hepsi aynı şıkkı işaretlemiş</span>
         )}
       </div>
 

@@ -45,6 +45,15 @@
 /* Yazdırma: sadece rapor içeriği */
 @media print {
   .no-print { display: none !important; }
+  /* Grafik çubukları ve renkli kutular kağıtta da görünsün (tarayıcı arka plan rengini varsayılan olarak basmaz) */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { background: white; }
   .card { box-shadow: none; border-color: #ddd; break-inside: avoid; }
+  /* Tablolar kağıtta: sıkı satırlar, kırılmayan hücreler, her sayfada tekrar eden başlık */
+  .table-wrap { overflow: visible; }
+  .table { font-size: 10px; }
+  .table thead { display: table-header-group; }
+  .table th { position: static; backdrop-filter: none; background: #f5f5f4; padding: 4px 6px; font-size: 9px; }
+  .table td { padding: 3px 6px; white-space: nowrap; }
+  .table tr { break-inside: avoid; }
 }

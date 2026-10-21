@@ -103,6 +103,24 @@ public class ScoringTests
     }
 
     [Fact]
+    public void Sekiz_sika_kadar_desteklenir()
+    {
+        var ev = Scoring.Evaluate("FGHI", new[] { "F", "G", "A", "A" }); // F, G doğru; H yanlış; I geçersiz → yanlış
+        Assert.Equal(2, ev.Correct);
+        Assert.Equal(2, ev.Wrong);
+    }
+
+    [Fact]
+    public void Sik_sayisi_verideki_en_buyuk_siktan_bulunur()
+    {
+        Assert.Equal(4, Scoring.DetectChoiceCount(new[] { "ABCD  DCBA", "AB" }));   // hiç E yok → A–D
+        Assert.Equal(8, Scoring.DetectChoiceCount(new[] { "ABH" }));
+        Assert.Equal(0, Scoring.DetectChoiceCount(new[] { "   " }));
+        Assert.Equal("ABCD", Scoring.ChoiceLetters(4));
+        Assert.Equal("ABCDE", Scoring.ChoiceLetters(0));                        // bilinmiyorsa A–E
+    }
+
+    [Fact]
     public void Kisa_cevap_dizisi_bos_sayilir()
     {
         var ev = Scoring.Evaluate("AB", new[] { "A", "B", "C", "D" });

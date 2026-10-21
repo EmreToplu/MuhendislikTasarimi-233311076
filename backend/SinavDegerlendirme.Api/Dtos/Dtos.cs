@@ -36,7 +36,7 @@ public record UploadResultDto(int StudentCount, int OpticalRecordCount, int Answ
 public record BookletKeyDto(string Booklet, string[] Answers);
 
 public record AnswerKeyDto(double TotalPoints, int QuestionCount, int BookletCount, List<BookletKeyDto> Keys,
-    List<BookletKeyDto> OpticalKeys, double[] QuestionPoints, int DetectedQuestionCount);
+    List<BookletKeyDto> OpticalKeys, double[] QuestionPoints, int DetectedQuestionCount, int DetectedChoiceCount);
 
 public record SaveAnswerKeyRequest(double TotalPoints, int QuestionCount, int BookletCount, List<BookletKeyDto> Keys,
     double[]? QuestionPoints);
@@ -91,7 +91,8 @@ public record ReportStudentDto(string StudentNo, string FullName, bool Absent, s
     int Correct, int Wrong, int Blank, double FinalScore, List<StudentAnswerDto> Answers);
 
 public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, List<HistogramBin> Histogram,
-    List<BookletStatsDto> Booklets, List<OutcomeStatDto> Outcomes, List<ReportStudentDto> Students);
+    List<BookletStatsDto> Booklets, List<OutcomeStatDto> Outcomes, List<ReportStudentDto> Students,
+    string ChoiceLetters);
 
 // ---------------------------------------------------------------- Dönem
 public record GradeRangeDto(string Letter, int Min, int Max, string Description, double Coefficient);

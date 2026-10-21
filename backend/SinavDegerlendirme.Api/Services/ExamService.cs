@@ -157,8 +157,11 @@ public class ExamService
                 .ToList();
 
         var detected = opticalKeys.Count > 0 ? opticalKeys.Max(k => k.Answers.Length) : exam.QuestionCount;
+        // Şık sayısı: optikteki tüm satırlarda (öğrenci + anahtar) ve kayıtlı anahtarda geçen en büyük şık
+        var choiceCount = Scoring.DetectChoiceCount(
+            exam.OpticalRecords.Select(r => r.Answers).Concat(exam.AnswerKeys.SelectMany(k => k.Answers.Where(a => a != "*"))));
         return new AnswerKeyDto(exam.TotalPoints, exam.QuestionCount, exam.BookletCount, keys, opticalKeys,
-            exam.QuestionPoints, detected);
+            exam.QuestionPoints, detected, choiceCount);
     }
 
     public async Task SaveAnswerKeyAsync(Exam exam, SaveAnswerKeyRequest req)

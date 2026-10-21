@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Outcome, OutcomesData } from "../../api/types";
+import { useConfirm } from "../../components/feedback";
 import { Alert, ErrorText, Spinner } from "../../components/ui";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 
@@ -16,6 +17,14 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const [map, setMap] = useState<Record<number, Set<number>>>({});
   const [code, setCode] = useState("");
   const [desc, setDesc] = useState("");
+  const confirm = useConfirm();
+  // Sürükleyerek seçim: basılan çipin durumuna göre ekle/kaldır modu
+  const drag = useRef<{ id: number; on: boolean } | null>(null);
+  useEffect(() => {
+    const up = () => (drag.current = null);
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  }, []);
 
   useEffect(() => {
     if (!data.data) return;
@@ -64,29 +73,34 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const d = data.data!;
   const questions = Array.from({ length: d.questionCount }, (_, i) => i + 1);
 
-  const toggle = (q: number, id: number) =>
+  const setOne = (q: number, id: number, on: boolean) =>
     setMap((m) => {
       const s = new Set(m[q] ?? []);
-      if (s.has(id)) s.delete(id);
-      else s.add(id);
+      if (on) s.add(id);
+      else s.delete(id);
       return { ...m, [q]: s };
     });
 
-  const toggleColumn = (id: number) => {
-    const allOn = questions.every((q) => map[q]?.has(id));
+  const setAll = (id: number, on: boolean) =>
     setMap((m) => {
       const n = { ...m };
       questions.forEach((q) => {
         const s = new Set(n[q] ?? []);
-        if (allOn) s.delete(id);
-        else s.add(id);
+        if (on) s.add(id);
+        else s.delete(id);
         n[q] = s;
       });
       return n;
     });
+
+  const askRemove = async (o: Outcome) => {
+    const ok = await confirm({ title: "Çıktı silinsin mi?", message: `"${o.code}" bu dersten kaldırılacak.`, confirmText: "Sil", tone: "danger" });
+    if (ok) remove.mutate(o.id);
   };
 
+  const canAdd = code.trim() !== "" && desc.trim() !== "" && !add.isPending;
   const unmapped = questions.filter((q) => !(map[q]?.size));
+  const mappedCount = questions.length - unmapped.length;
 
   return (
     <div className="card p-6 sm:p-8">
@@ -95,77 +109,83 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
         Çıktılar ders koduna kaydedilir; sonraki sınav ve dönemlerde hazır gelir.
       </StepHeader>
 
-      <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        {/* Çıktı listesi */}
-        <section>
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-brand-dark">Dersin öğrenme çıktıları</h3>
-            {d.bolognaAvailable > 0 && (
-              <button className="btn-gold btn-sm" disabled={bologna.isPending} onClick={() => bologna.mutate()}>
-                Bologna'dan getir ({d.bolognaAvailable})
-              </button>
-            )}
-          </div>
-          {d.bolognaAvailable === 0 && (
-            <p className="mt-1 text-xs text-stone-500">Bu ders kodu Bologna listesinde bulunamadı; çıktıları elle ekleyin.</p>
+      <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="font-semibold text-stone-900">Dersin öğrenme çıktıları</h3>
+          <p className="mt-0.5 text-xs text-stone-500">
+            Soru numaralarına tıklayarak seçin; basılı tutup sürükleyerek birden fazla soruyu tek seferde işaretleyebilirsiniz.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          {d.outcomes.length > 0 && (
+            <span className="text-xs text-stone-500">
+              <b className="tabular-nums text-stone-800">{mappedCount}</b> / {questions.length} soru eşleşti
+            </span>
           )}
-          <ul className="mt-3 space-y-2">
-            {d.outcomes.map((o) => (
-              <li key={o.id} className="flex items-start gap-3 rounded-lg border border-stone-200 px-3 py-2">
-                <span className="badge mt-0.5 bg-brand-dark text-white">{o.code}</span>
-                <span className="flex-1 text-sm">{o.description}</span>
-                <button className="text-xs text-red-600 hover:underline" onClick={() => remove.mutate(o.id)}>Sil</button>
-              </li>
-            ))}
-            {d.outcomes.length === 0 && <li className="text-sm text-stone-500">Henüz çıktı yok.</li>}
-          </ul>
-          <div className="mt-3 flex gap-2">
-            <input className="input w-24" placeholder={`ÖÇ${d.outcomes.length + 1}`} value={code} onChange={(e) => setCode(e.target.value)} />
-            <input className="input flex-1" placeholder="Açıklama" value={desc} onChange={(e) => setDesc(e.target.value)} />
-            <button className="btn-outline" disabled={!code.trim() || !desc.trim() || add.isPending} onClick={() => add.mutate()}>Ekle</button>
-          </div>
-          <div className="mt-2 space-y-2">
-            <ErrorText error={add.error || bologna.error || remove.error} />
-          </div>
-        </section>
+          {d.bolognaAvailable > 0 && (
+            <button className="btn-gold btn-sm" disabled={bologna.isPending} onClick={() => bologna.mutate()}>
+              Bologna'dan getir ({d.bolognaAvailable})
+            </button>
+          )}
+        </div>
+      </div>
 
-        {/* Soru × çıktı tablosu */}
-        <section>
-          <h3 className="font-semibold text-brand-dark">Hangi soru hangi çıktıyı ölçüyor?</h3>
-          {d.outcomes.length === 0 ? (
-            <p className="mt-3 text-sm text-stone-500">Önce en az bir öğrenme çıktısı ekleyin.</p>
-          ) : (
-            <div className="table-wrap mt-3 max-h-[55vh]">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Soru</th>
-                    {d.outcomes.map((o) => (
-                      <th key={o.id} className="text-center">
-                        <button title={`${o.description} — tüm soruları seç/kaldır`} onClick={() => toggleColumn(o.id)} className="hover:underline">
-                          {o.code}
-                        </button>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {questions.map((q) => (
-                    <tr key={q}>
-                      <td className="font-medium">{q}. soru</td>
-                      {d.outcomes.map((o) => (
-                        <td key={o.id} className="text-center">
-                          <input type="checkbox" className="h-4 w-4 accent-orange-500" checked={map[q]?.has(o.id) ?? false}
-                            onChange={() => toggle(q, o.id)} aria-label={`${q}. soru ${o.code}`} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      <div className="mt-4 space-y-3 select-none">
+        {d.outcomes.map((o) => {
+          const count = questions.filter((q) => map[q]?.has(o.id)).length;
+          return (
+            <div key={o.id} className="rounded-xl border border-stone-200 bg-white p-4 transition hover:border-stone-300">
+              <div className="flex flex-wrap items-start gap-3">
+                <span className="mt-0.5 shrink-0 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700 ring-1 ring-inset ring-orange-200/70">{o.code}</span>
+                <p className="min-w-0 flex-1 text-sm text-stone-800">{o.description}</p>
+                <div className="flex shrink-0 items-center gap-1 text-xs">
+                  <span className={`mr-2 tabular-nums ${count ? "text-stone-600" : "text-stone-400"}`}>{count} soru</span>
+                  <button className="rounded-md px-2 py-1 text-stone-500 hover:bg-stone-100 hover:text-stone-800" onClick={() => setAll(o.id, true)}>Tümü</button>
+                  <button className="rounded-md px-2 py-1 text-stone-500 hover:bg-stone-100 hover:text-stone-800 disabled:opacity-40" disabled={!count} onClick={() => setAll(o.id, false)}>Temizle</button>
+                  <button title="Çıktıyı sil" aria-label={`${o.code} çıktısını sil`} className="ml-1 rounded-md p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600" onClick={() => askRemove(o)}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                      <path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {questions.map((q) => {
+                  const on = map[q]?.has(o.id) ?? false;
+                  return (
+                    <button key={q} type="button" aria-pressed={on} aria-label={`${q}. soru ${o.code}`}
+                      onMouseDown={(e) => { e.preventDefault(); drag.current = { id: o.id, on: !on }; setOne(q, o.id, !on); }}
+                      onMouseEnter={() => { const g = drag.current; if (g && g.id === o.id) setOne(q, o.id, g.on); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOne(q, o.id, !on); } }}
+                      className={`h-8 w-9 rounded-md text-xs font-medium tabular-nums transition ${on
+                        ? "bg-orange-500 text-white shadow-sm hover:bg-orange-600"
+                        : "border border-stone-200 bg-white text-stone-500 hover:border-orange-300 hover:text-orange-700"}`}>
+                      {q}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          )}
-        </section>
+          );
+        })}
+
+        {d.outcomes.length === 0 && (
+          <div className="rounded-xl border border-stone-200 bg-stone-50/60 px-4 py-6 text-center text-sm text-stone-500">
+            {d.bolognaAvailable > 0
+              ? "Henüz çıktı yok. Bologna'dan getirebilir ya da aşağıdan elle ekleyebilirsiniz."
+              : "Bu ders kodu Bologna listesinde bulunamadı. İlk çıktıyı aşağıdan ekleyin."}
+          </div>
+        )}
+
+        {/* Yeni çıktı */}
+        <form className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-stone-300 p-3"
+          onSubmit={(e) => { e.preventDefault(); if (canAdd) add.mutate(); }}>
+          <span className="px-1 text-sm font-medium text-stone-600">Yeni çıktı</span>
+          <input className="input w-24" placeholder={`ÖÇ${d.outcomes.length + 1}`} value={code} onChange={(e) => setCode(e.target.value)} />
+          <input className="input min-w-[12rem] flex-1" placeholder="Çıktının açıklaması" value={desc} onChange={(e) => setDesc(e.target.value)} />
+          <button type="submit" className="btn-outline" disabled={!canAdd}>+ Ekle</button>
+        </form>
+        <ErrorText error={add.error || bologna.error || remove.error} />
       </div>
 
       <div className="mt-4 space-y-2">

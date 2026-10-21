@@ -9,12 +9,32 @@ public record McEvaluation(int Correct, int Wrong, int Blank, AnswerStatus[] Per
 /// <summary>Çoktan seçmeli puanlama ve nihai not hesabı.</summary>
 public static class Scoring
 {
-    public const string ValidChoices = "ABCDE";
+    /// <summary>Desteklenen şıklar: en fazla 8 (A–H).</summary>
+    public const string ValidChoices = "ABCDEFGH";
+
+    /// <summary>
+    /// Verilerde (öğrenci cevapları, cevap anahtarı) geçen en büyük şıkka göre şık sayısını bulur.
+    /// Örn. hiç E işaretlenmemişse 4 (A–D). Hiç veri yoksa 0 döner.
+    /// </summary>
+    public static int DetectChoiceCount(IEnumerable<string?> texts)
+    {
+        int max = -1;
+        foreach (var s in texts)
+            foreach (var ch in s ?? "")
+            {
+                int i = ValidChoices.IndexOf(char.ToUpperInvariant(ch));
+                if (i > max) max = i;
+            }
+        return max < 0 ? 0 : Math.Max(2, max + 1);
+    }
+
+    /// <summary>Şık sayısına göre harfler; bilinmiyorsa A–E.</summary>
+    public static string ChoiceLetters(int count) => ValidChoices[..(count < 2 ? 5 : Math.Min(count, ValidChoices.Length))];
 
     /// <summary>
     /// Öğrenci cevaplarını cevap anahtarıyla karşılaştırır.
     /// Anahtar hücresi: "A" (tek doğru), "AC" (iptal soru — birden fazla doğru), "*" (herkese doğru).
-    /// Yanlış doğruyu götürmez. A–E dışı karakter (çift işaretleme vb.) yanlış sayılır.
+    /// Yanlış doğruyu götürmez. A–H dışı karakter (çift işaretleme vb.) yanlış sayılır.
     /// </summary>
     public static McEvaluation Evaluate(string answers, IReadOnlyList<string> key)
     {

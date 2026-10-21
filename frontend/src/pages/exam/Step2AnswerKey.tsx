@@ -8,7 +8,12 @@ import { fmt, parseNum } from "../../lib/labels";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 import { useDraft } from "./draft";
 
-const CHOICES = ["A", "B", "C", "D", "E"];
+/** Desteklenen şıklar: en fazla 8 (A–H) */
+const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
+const detectCount = (texts: string[]) => {
+  const max = Math.max(-1, ...texts.flatMap((s) => s.split("").map((c) => LETTERS.indexOf(c.toUpperCase()))));
+  return max < 0 ? 0 : Math.max(2, max + 1);
+};
 const BOOKLETS = ["A", "B", "C", "D"];
 
 export default function Step2AnswerKey(props: StepProps) {
@@ -36,6 +41,8 @@ interface McDraft {
   active: string;
   /** İptal olarak işaretlenen sorular: "A-3" */
   cancelled: string[];
+  /** Şık sayısı (2–8) */
+  choiceCount?: number;
 }
 
 function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerKeyData }) {
@@ -49,8 +56,19 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
     keys: data.keys,
     active: "A",
     cancelled: data.keys.flatMap((k) => k.answers.map((a, i) => (a.length > 1 || a === "*" ? `${k.booklet}-${i}` : null)).filter(Boolean) as string[]),
+    choiceCount: data.detectedChoiceCount || 5,
   }));
   const set = (patch: Partial<McDraft>) => setD((p) => ({ ...p, ...patch }));
+  const choiceCount = d.choiceCount ?? (data.detectedChoiceCount || 5);
+  const choices = LETTERS.slice(0, choiceCount);
+
+  /** Şık sayısı azalınca artık olmayan şıkları anahtardan temizle */
+  const changeChoiceCount = (n: number) =>
+    setD((p) => {
+      const allowed = LETTERS.slice(0, n);
+      const keys = p.keys.map((k) => ({ ...k, answers: k.answers.map((a) => (a === "*" ? a : a.split("").filter((c) => allowed.includes(c)).join(""))) }));
+      return { ...p, choiceCount: n, keys };
+    });
 
   // Kitapçık / soru sayısı değişince anahtar dizilerini uyarla
   useEffect(() => {
@@ -91,6 +109,7 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
     set({
       questionCount: optQ,
       bookletCount: bc,
+      choiceCount: Math.max(choiceCount, detectCount(ok.flatMap((k) => k.answers))),
       keys: BOOKLETS.slice(0, bc).map((b, i) => ({
         booklet: b,
         answers: resize((ok.find((k) => k.booklet === b) ?? ok[i])?.answers ?? [], optQ),
@@ -143,7 +162,7 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
         Her kitapçık için doğru şıkları işaretleyin. İptal edilen soruda birden fazla şık doğru kabul edilebilir.
       </StepHeader>
 
-      <div className="mt-6 grid max-w-2xl grid-cols-3 gap-4">
+      <div className="mt-6 grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-4">
         <div>
           <label className="label">Toplam puan</label>
           <input className="input" value={d.totalPoints} onChange={(e) => set({ totalPoints: e.target.value })} inputMode="decimal" />
@@ -157,6 +176,12 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
           <label className="label">Kitapçık sayısı</label>
           <select className="input" value={d.bookletCount} onChange={(e) => set({ bookletCount: Number(e.target.value) })}>
             {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} ({BOOKLETS.slice(0, n).join(", ")})</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" title="Optik dosyadaki işaretlemelere göre otomatik belirlenir">Şık sayısı</label>
+          <select className="input" value={choiceCount} onChange={(e) => changeChoiceCount(Number(e.target.value))}>
+            {[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n} (A–{LETTERS[n - 1]})</option>)}
           </select>
         </div>
       </div>
@@ -185,11 +210,11 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
 
       {current && (
         <div className="mt-4 rounded-2xl border border-stone-200 p-4">
-          <QuickEntry key={`${d.active}-${current.answers.join(",")}`} answers={current.answers}
+          <QuickEntry key={`${d.active}-${current.answers.join(",")}`} answers={current.answers} choices={choices}
             onApply={(arr) => setD((p) => ({ ...p, keys: p.keys.map((k) => (k.booklet === p.active ? { ...k, answers: resize(arr, p.questionCount) } : k)) }))} />
           <div className="mt-3 grid gap-x-8 gap-y-1 md:grid-cols-2">
             {current.answers.map((a, i) => (
-              <QuestionRow key={`${d.active}-${i}`} no={i + 1} value={a}
+              <QuestionRow key={`${d.active}-${i}`} no={i + 1} value={a} choices={choices}
                 cancelled={d.cancelled.includes(`${d.active}-${i}`) || a.length > 1 || a === "*"}
                 onCancel={(on) => toggleCancelled(i, on)}
                 onChange={(v) => setAnswer(i, v)} />
@@ -214,9 +239,9 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
   );
 }
 
-/** Tek soru: A–E düğmeleri + iptal (çoklu doğru / herkese doğru). */
-function QuestionRow({ no, value, cancelled, onCancel, onChange }: {
-  no: number; value: string; cancelled: boolean; onCancel: (on: boolean) => void; onChange: (v: string) => void;
+/** Tek soru: şık düğmeleri (A–H'ye kadar) + iptal (çoklu doğru / herkese doğru). */
+function QuestionRow({ no, value, choices, cancelled, onCancel, onChange }: {
+  no: number; value: string; choices: string[]; cancelled: boolean; onCancel: (on: boolean) => void; onChange: (v: string) => void;
 }) {
   const all = value === "*";
 
@@ -225,14 +250,14 @@ function QuestionRow({ no, value, cancelled, onCancel, onChange }: {
     const set = new Set(all ? [] : value.split(""));
     if (set.has(c)) set.delete(c);
     else set.add(c);
-    onChange(CHOICES.filter((x) => set.has(x)).join(""));
+    onChange(choices.filter((x) => set.has(x)).join(""));
   };
 
   return (
     <div className={`flex items-center gap-2 rounded-lg px-2 py-1 ${value === "" ? "bg-amber-50/70" : ""}`}>
       <span className="w-8 text-right text-sm font-semibold tabular-nums text-stone-400">{no}.</span>
       <div className="flex gap-1">
-        {CHOICES.map((c) => {
+        {choices.map((c) => {
           const on = all || value.includes(c);
           return (
             <button key={c} type="button" onClick={() => click(c)} disabled={all}
@@ -257,7 +282,7 @@ function QuestionRow({ no, value, cancelled, onCancel, onChange }: {
 }
 
 /** Anahtarı tek satırda yazıp yapıştırmak için: "ABCDA EBC…" */
-function QuickEntry({ answers, onApply }: { answers: string[]; onApply: (a: string[]) => void }) {
+function QuickEntry({ answers, choices, onApply }: { answers: string[]; choices: string[]; onApply: (a: string[]) => void }) {
   const [text, setText] = useState(answers.map((a) => (a.length === 1 ? a : a === "" ? " " : "?")).join("").trimEnd());
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -265,7 +290,7 @@ function QuickEntry({ answers, onApply }: { answers: string[]; onApply: (a: stri
       <input className="input max-w-md font-mono uppercase tracking-widest" value={text} placeholder="ABCDAEBC…"
         onChange={(e) => setText(e.target.value.toUpperCase())} />
       <button className="btn-outline btn-sm" type="button"
-        onClick={() => onApply(text.split("").map((c) => (CHOICES.includes(c) ? c : "")))}>
+        onClick={() => onApply(text.split("").map((c) => (choices.includes(c) ? c : "")))}>
         Uygula
       </button>
     </div>

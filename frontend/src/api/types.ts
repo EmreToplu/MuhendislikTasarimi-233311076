@@ -84,6 +84,8 @@ export interface AnswerKeyData {
   opticalKeys: BookletKey[];
   questionPoints: number[];
   detectedQuestionCount: number;
+  /** Optikte ve anahtarda geçen en büyük şıkka göre şık sayısı (0 = bilinmiyor) */
+  detectedChoiceCount: number;
 }
 
 export interface OpticalRecord { id: number; studentNo: string; name: string; booklet: string }
@@ -185,6 +187,8 @@ export interface Report {
   booklets: BookletStats[];
   outcomes: OutcomeStat[];
   students: ReportStudent[];
+  /** Sınavda kullanılan şıklar, ör. "ABCD" (açık uçluda boş) */
+  choiceLetters: string;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

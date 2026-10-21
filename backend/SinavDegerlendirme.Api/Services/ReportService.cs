@@ -13,7 +13,9 @@ public class ReportService
     private readonly AppDbContext _db;
     public ReportService(AppDbContext db) => _db = db;
 
-    public static readonly string[] ChoiceKeys = { "A", "B", "C", "D", "E", "Boş", "Geçersiz" };
+    /// <summary>Sınavda gerçekten kullanılan şıklar (öğrenci cevapları + cevap anahtarı; en fazla A–H).</summary>
+    public static string ChoiceLettersFor(Exam exam) => Scoring.ChoiceLetters(Scoring.DetectChoiceCount(
+        exam.OpticalRecords.Select(r => r.Answers).Concat(exam.AnswerKeys.SelectMany(k => k.Answers.Where(a => a != "*")))));
 
     public async Task<ReportDto> BuildAsync(Exam exam)
     {
@@ -53,7 +55,8 @@ public class ReportService
             Statistics.Histogram(scores),
             booklets,
             outcomeStats,
-            students);
+            students,
+            exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "");
     }
 
     private static List<BookletStatsDto> McBookletStats(Exam exam, List<ExamResult> present, Dictionary<int, OpticalRecord> recs)
@@ -61,6 +64,7 @@ public class ReportService
         var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
         if (keys.Count == 0) return new List<BookletStatsDto>();
         double ppq = Scoring.PointPerQuestion(exam.TotalPoints, exam.QuestionCount);
+        var choiceKeys = ChoiceLettersFor(exam).Select(c => c.ToString()).Append("Boş").Append("Geçersiz").ToArray();
 
         // Her öğrenciyi kullanılan anahtarın kitapçığına göre grupla
         var groups = present
@@ -76,13 +80,13 @@ public class ReportService
             var questions = new List<QuestionStatDto>();
             for (int q = 0; q < exam.QuestionCount; q++)
             {
-                var choices = ChoiceKeys.ToDictionary(c => c, _ => 0);
+                var choices = choiceKeys.ToDictionary(c => c, _ => 0);
                 int correct = 0;
                 foreach (var rec in group)
                 {
                     char given = q < rec.Answers.Length ? rec.Answers[q] : ' ';
                     var label = given == ' ' ? "Boş" : Scoring.ValidChoices.Contains(given) ? given.ToString() : "Geçersiz";
-                    choices[label]++;
+                    choices[choices.ContainsKey(label) ? label : "Geçersiz"]++;
                     var k = key.Answers[q];
                     if (k == "*" || (given != ' ' && Scoring.ValidChoices.Contains(given) && k.Contains(given))) correct++;
                 }
@@ -189,12 +193,11 @@ public class ReportService
             var name = b.Booklet.Length > 0 ? $"Soru Analizi ({b.Booklet})" : "Soru Analizi";
             if (e.Method == ExamMethod.MultipleChoice)
                 ExcelService.AddTable(wb, name,
-                    new[] { "Soru", "Doğru Cevap", "Doğru %", "A", "B", "C", "D", "E", "Boş", "Geçersiz" },
-                    b.Questions.Select(q => new object?[]
-                    {
-                        q.QuestionNo, q.CorrectAnswer, q.CorrectRate,
-                        q.Choices["A"], q.Choices["B"], q.Choices["C"], q.Choices["D"], q.Choices["E"], q.Choices["Boş"], q.Choices["Geçersiz"]
-                    }));
+                    new[] { "Soru", "Doğru Cevap", "Doğru %" }.Concat(report.ChoiceLetters.Select(c => c.ToString())).Concat(new[] { "Boş", "Geçersiz" }).ToArray(),
+                    b.Questions.Select(q => new object?[] { q.QuestionNo, q.CorrectAnswer, q.CorrectRate }
+                        .Concat(report.ChoiceLetters.Select(c => (object?)q.Choices.GetValueOrDefault(c.ToString())))
+                        .Concat(new object?[] { q.Choices.GetValueOrDefault("Boş"), q.Choices.GetValueOrDefault("Geçersiz") })
+                        .ToArray()));
             else
                 ExcelService.AddTable(wb, name,
                     new[] { "Soru", "Soru Puanı", "Ortalama Puan", "Başarı %" },
