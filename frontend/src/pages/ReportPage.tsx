@@ -316,14 +316,13 @@ function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; qu
   const n = answered.length;
 
   // Seçili öğrencilerin HEPSİNİN aynı şıkkı işaretlediği sorular (boşlar sayılmaz).
-  // Farklı kitapçıklarda soru sıraları farklı olduğundan yalnızca tek kitapçıkta karşılaştırılır.
   const common = Array.from({ length: questionCount }, (_, q) => {
-    if (!canCompare || !sameBooklet) return false;
+    if (!canCompare) return false;
     const g = answered[0].answers[q]?.given;
     return !!g && !!g.trim() && answered.every((s) => s.answers[q]?.given === g);
   });
   const commonCount = common.filter(Boolean).length;
-  const commonWrong = common.filter((v, q) => v && !isOk(answered[0].answers[q].status)).length;
+  const commonWrong = common.filter((v, q) => v && answered.some((s) => !isOk(s.answers[q].status))).length;
   const who = n === 2 ? "iki öğrenci" : `${n} öğrencinin hepsi`;
 
   return (
@@ -371,21 +370,18 @@ function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; qu
         <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />Doğru</span>
         <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-500" />Yanlış (/ doğru cevap)</span>
         <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-stone-300" />Boş</span>
-        {canCompare && sameBooklet && (
+        {canCompare && (
           <span className="inline-flex items-center gap-1"><span className="rounded bg-violet-500 px-1 text-[10px] font-semibold leading-4 text-white">=</span>Seçili öğrencilerin hepsi aynı şıkkı işaretlemiş</span>
         )}
       </div>
 
       {canCompare && (
         <div className="mt-4 rounded-xl border border-violet-200 bg-violet-50/60 px-4 py-3 text-sm text-stone-700">
-          {sameBooklet ? (
-            <p>
-              <b>{questionCount} sorunun {commonCount}'{suffix(commonCount)}</b> seçili {who} aynı cevabı vermiş
-              {commonCount > 0 && (commonWrong > 0 ? <> (bunların <b>{commonWrong}</b> tanesi aynı yanlış cevap)</> : <> (hepsi doğru cevap)</>)}.
-            </p>
-          ) : (
-            <p>Seçili öğrenciler farklı kitapçıklarda. Soru sıraları farklı olduğu için ortak cevaplar yalnızca hepsi aynı kitapçıktayken gösterilir.</p>
-          )}
+          <p>
+            <b>{questionCount} sorunun {commonCount}'{suffix(commonCount)}</b> seçili {who} aynı cevabı vermiş
+            {commonCount > 0 && (commonWrong > 0 ? <> (bunların <b>{commonWrong}</b> tanesi aynı yanlış cevap)</> : <> (hepsi doğru cevap)</>)}.
+          </p>
+          {!sameBooklet && <p className="mt-1 text-xs text-stone-500">Not: Seçili öğrenciler farklı kitapçıklarda.</p>}
         </div>
       )}
     </>
