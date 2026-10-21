@@ -309,6 +309,16 @@ function StudentCompare({ students, selected, onChange, mc }: {
 const isOk = (st: string) => st === "Doğru" || st === "Tam";
 const isBlank = (st: string) => st === "Boş" || st === "Sıfır";
 
+function counts(s: ReportStudent) {
+  let ok = 0, wrong = 0, blank = 0;
+  for (const a of s.answers) {
+    if (isOk(a.status)) ok++;
+    else if (isBlank(a.status)) blank++;
+    else wrong++;
+  }
+  return { ok, wrong, blank };
+}
+
 function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; questionCount: number; mc: boolean }) {
   const answered = chosen.filter((s) => !s.absent && s.answers.length > 0);
   const canCompare = mc && answered.length >= 2;
@@ -366,12 +376,28 @@ function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; qu
         })}
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />Doğru</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-500" />Yanlış (/ doğru cevap)</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-stone-300" />Boş</span>
+      <div className="mt-3 space-y-1 text-xs text-stone-600">
+        {chosen.map((s, i) => {
+          const c = counts(s);
+          return (
+            <div key={s.studentNo} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {chosen.length > 1 && (
+                <span className="inline-flex min-w-[9rem] items-center gap-1.5 font-medium text-stone-800">
+                  <span className="h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{s.fullName}
+                </span>
+              )}
+              {s.absent ? <span className="text-stone-400">Sınava girmedi</span> : (
+                <>
+                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /><b>{c.ok}</b> Doğru</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-500" /><b>{c.wrong}</b> Yanlış</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-stone-300" /><b>{c.blank}</b> Boş</span>
+                </>
+              )}
+            </div>
+          );
+        })}
         {canCompare && (
-          <span className="inline-flex items-center gap-1"><span className="rounded bg-violet-500 px-1 text-[10px] font-semibold leading-4 text-white">=</span>Seçili öğrencilerin hepsi aynı şıkkı işaretlemiş</span>
+          <div className="inline-flex items-center gap-1 pt-1 text-stone-500"><span className="rounded bg-violet-500 px-1 text-[10px] font-semibold leading-4 text-white">=</span>Seçili öğrencilerin hepsi aynı şıkkı işaretlemiş</div>
         )}
       </div>
 
