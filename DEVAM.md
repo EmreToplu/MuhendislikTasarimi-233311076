@@ -110,6 +110,7 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Öğrenim çıktıları tablosu çıktı sayısı kadar satır (boş satır yok); açıklama tek satır, sığmazsa "..." ile kesilir. "Sınavın değerlendirmesi" kutusu aynı yükseklikte (kısa tabloda "Sonra eklenecek (yapay zekâ değerlendirmesi)").
    - Boş veri: çekilmesi gereken ama boş gelen alan → soluk italik **"Veri çekilemedi"** (örn. Öğretim türü, Sınıfı); sistemde henüz olmayan alan → **"Sonra eklenecek"** (sınav tarihi, doküman/revizyon no). Sınıf "2" → "2. Sınıf".
 14. **Sınav başına tek giriş (21.10.2026):** Bir derste Vize/Final/Bütünleme girişi yapıldıktan sonra yeni giriş açılamaz, yalnızca düzenlenir. Ders sayfasındaki kartta "+ Yeni sınav girişi" düğmesi yalnızca giriş yoksa görünür; sunucu (`CoursesController.CreateExam`) aynı türde sınav varsa 409 döner — eski `?replace=true` ile silip yeniden başlatma kaldırıldı.
+15. **Ders sayfasında "Öğrenim çıktıları" penceresi (21.10.2026):** "Ders bilgileri" düğmesinin yanında. Pencere (`components/OutcomesModal.tsx`) ders koduna kayıtlı çıktıları getirir; satır içi düzenleme (kod + açıklama, Enter kaydeder, Esc vazgeçer), onaylı silme, alttan ekleme (kodda Tab → sıradaki ÖÇn), Bologna'dan getirme. Yeni uçlar: `GET /api/courses/{id}/outcomes`, `PUT /api/courses/{id}/outcomes/{outcomeId}` (`CourseOutcomesDto`). Değişiklik 5. adımdaki listeyi de tazeler.
 ### Ertelenenler (kullanıcı sonra bakacak)
 - Excel'deki "Sınavın değerlendirmesi" kutusu için yapay zekâ analizi.
 - İOK Kağıt sayfasının içeriği.

@@ -72,6 +72,7 @@ public record ProjectImportResultDto(int Matched, List<string> Unmatched, ExamPr
 
 public record OutcomeDto(int Id, string Code, string Description);
 public record CreateOutcomeRequest(string Code, string Description);
+public record CourseOutcomesDto(string CourseCode, List<OutcomeDto> Outcomes, int BolognaAvailable);
 public record QuestionOutcomeMapDto(int QuestionNo, int[] OutcomeIds);
 public record OutcomesDto(string CourseCode, int QuestionCount, List<OutcomeDto> Outcomes, int BolognaAvailable,
     List<QuestionOutcomeMapDto> Map);

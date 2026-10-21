@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { Course, Exam, ExamMethod, ExamSummary, ExamType } from "../api/types";
 import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
 import { CourseFormModal } from "../components/CourseFormModal";
+import { OutcomesModal } from "../components/OutcomesModal";
 import { examTypeLabel, fmt, methodLabel, semesterLabel } from "../lib/labels";
 
 const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
@@ -14,6 +15,7 @@ export default function CoursePage() {
   const { courseId } = useParams();
   const [startType, setStartType] = useState<ExamType | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [outcomesOpen, setOutcomesOpen] = useState(false);
 
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => api.get<Course>(`/courses/${courseId}`) });
 
@@ -27,7 +29,17 @@ export default function CoursePage() {
       <PageHeader
         title={<>{c.code} · {c.name}</>}
         subtitle={[`${c.academicYear} ${semesterLabel[c.semester]} dönemi`, c.department, c.educationType, c.classLevel && (/^\d$/.test(c.classLevel) ? `${c.classLevel}. sınıf` : c.classLevel), `Eğitmen: ${c.instructors.join(", ")}`].filter(Boolean).join(" · ")}
-        actions={<button className="btn-outline" onClick={() => setInfoOpen(true)}>Ders bilgileri</button>}
+        actions={
+          <>
+            <button className="btn-outline" onClick={() => setInfoOpen(true)}>Ders bilgileri</button>
+            <button className="btn-outline" onClick={() => setOutcomesOpen(true)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-orange-600" aria-hidden>
+                <path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" />
+              </svg>
+              Öğrenim çıktıları
+            </button>
+          </>
+        }
       />
       {!c.department && (
         <div className="mb-6">
@@ -38,6 +50,7 @@ export default function CoursePage() {
         </div>
       )}
       <CourseFormModal open={infoOpen} onClose={() => setInfoOpen(false)} year={c.academicYear} course={c} />
+      <OutcomesModal courseId={c.id} open={outcomesOpen} onClose={() => setOutcomesOpen(false)} />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {EXAM_TYPES.map((t) => (

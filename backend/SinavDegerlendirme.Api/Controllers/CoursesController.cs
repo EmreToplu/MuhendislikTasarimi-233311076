@@ -152,6 +152,35 @@ public class CoursesController : ControllerBase
 
     // ------------------------------------------------------------- Öğrenme çıktıları (ders koduna bağlı)
 
+    /// <summary>Dersin (ders koduna kayıtlı) öğrenme çıktıları ve Bologna listesinde kaç çıktı olduğu.</summary>
+    [HttpGet("{id:int}/outcomes")]
+    public async Task<CourseOutcomesDto> GetOutcomes(int id)
+    {
+        var course = await _access.GetCourseAsync(User, id);
+        var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code)
+            .Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToListAsync();
+        var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == course.Code);
+        return new CourseOutcomesDto(course.Code, list, bologna);
+    }
+
+    [HttpPut("{id:int}/outcomes/{outcomeId:int}")]
+    public async Task<OutcomeDto> UpdateOutcome(int id, int outcomeId, CreateOutcomeRequest req)
+    {
+        EnsureNotPureAdmin();
+        var course = await _access.GetCourseAsync(User, id);
+        var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code)
+                ?? throw ApiException.NotFound("Öğrenme çıktısı bulunamadı.");
+        var code = (req.Code ?? "").Trim();
+        var desc = (req.Description ?? "").Trim();
+        if (code.Length == 0 || desc.Length == 0) throw ApiException.BadRequest("Çıktı kodu ve açıklaması zorunludur.");
+        if (await _db.LearningOutcomes.AnyAsync(x => x.CourseCode == course.Code && x.Code == code && x.Id != outcomeId))
+            throw ApiException.BadRequest($"{code} kodlu çıktı zaten tanımlı.");
+        o.Code = code;
+        o.Description = desc;
+        await _db.SaveChangesAsync();
+        return new OutcomeDto(o.Id, o.Code, o.Description);
+    }
+
     [HttpPost("{id:int}/outcomes")]
     public async Task<OutcomeDto> AddOutcome(int id, CreateOutcomeRequest req)
     {
