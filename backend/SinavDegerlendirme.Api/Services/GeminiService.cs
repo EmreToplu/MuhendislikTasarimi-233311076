@@ -13,7 +13,7 @@ namespace SinavDegerlendirme.Api.Services;
 public class GeminiOptions
 {
     public string ApiKey { get; set; } = "";
-    public string Model { get; set; } = "gemini-2.5-flash";
+    public string Model { get; set; } = "gemini-3.8-flash";
     public int TimeoutSeconds { get; set; } = 120;
     public string Endpoint { get; set; } = "https://generativelanguage.googleapis.com/v1beta";
 }
@@ -49,54 +49,21 @@ public class GeminiService
             throw Fail(503, "GEMINI_KEY_MISSING",
                 "Gemini API anahtarı tanımlı değil. Proje klasöründeki .env dosyasına GEMINI_API_KEY=... satırını ekleyip guncelle.bat ile sistemi yeniden başlatın.");
 
-        var body = new JsonObject
+        // Gemini 3+ modellerinde temperature kaldırıldı, thinkingBudget yerine thinkingLevel geldi.
+        // Google bir alanı reddederse (HTTP 400) daha sade biçimlerle en fazla 2 kez yeniden denenir.
+        HttpResponseMessage? res = null;
+        string raw = "";
+        for (int variant = 0; variant < 3; variant++)
         {
-            ["contents"] = new JsonArray(new JsonObject
-            {
-                ["role"] = "user",
-                ["parts"] = new JsonArray(new JsonObject { ["text"] = prompt }),
-            }),
-            ["generationConfig"] = new JsonObject
-            {
-                ["temperature"] = 0.2,
-                ["maxOutputTokens"] = 32768,
-                ["responseMimeType"] = "application/json",
-                ["responseSchema"] = responseSchema.DeepClone(),
-                ["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = 2048 },
-            },
-        };
-
-        var url = $"{_opt.Endpoint.TrimEnd('/')}/models/{Uri.EscapeDataString(_opt.Model)}:generateContent";
-        using var req = new HttpRequestMessage(HttpMethod.Post, url)
-        {
-            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
-        };
-        req.Headers.Add("x-goog-api-key", _opt.ApiKey.Trim());
-
-        HttpResponseMessage res;
-        var started = DateTime.UtcNow;
-        try
-        {
-            res = await _http.SendAsync(req, ct);
-        }
-        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            throw Fail(504, "GEMINI_TIMEOUT",
-                $"Gemini {_opt.TimeoutSeconds} saniye içinde yanıt vermedi. Biraz sonra tekrar deneyin.", ex.Message);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw Fail(502, "GEMINI_NETWORK",
-                "Gemini sunucusuna bağlanılamadı. İnternet bağlantısını ve güvenlik duvarını kontrol edin.", ex.Message);
+            res?.Dispose();
+            (res, raw) = await SendAsync(prompt, responseSchema, variant, ct);
+            if ((int)res.StatusCode != 400 || IsKeyError(raw) || variant == 2) break;
+            _log.LogWarning("Gemini isteği biçim {Variant} ile reddedildi, sade biçimle yeniden deneniyor: {Raw}", variant, Trim(raw));
         }
 
-        using (res)
+        using (res!)
         {
-            var raw = await res.Content.ReadAsStringAsync(ct);
-            _log.LogInformation("Gemini yanıtı {Status} ({Ms} ms, {Len} karakter)", (int)res.StatusCode,
-                (int)(DateTime.UtcNow - started).TotalMilliseconds, raw.Length);
-
-            if (!res.IsSuccessStatusCode)
+            if (!res!.IsSuccessStatusCode)
                 throw HttpFailure(res.StatusCode, raw);
 
             try
@@ -151,6 +118,89 @@ public class GeminiService
         }
     }
 
+    private bool IsGemini3OrNewer =>
+        System.Text.RegularExpressions.Regex.Match(_opt.Model, @"gemini-(\d+)") is { Success: true } m && int.Parse(m.Groups[1].Value) >= 3;
+
+    private static bool IsKeyError(string raw) =>
+        raw.Contains("API_KEY_INVALID", StringComparison.Ordinal) || raw.Contains("API key not valid", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// İstek gövdesi. variant 0: modele uygun tam ayarlar; 1: yalnızca JSON + responseSchema;
+    /// 2: JSON Şeması (responseJsonSchema, küçük harfli türler).
+    /// </summary>
+    private JsonObject BuildBody(string prompt, JsonObject schema, int variant)
+    {
+        var cfg = new JsonObject { ["responseMimeType"] = "application/json" };
+        if (variant == 2) cfg["responseJsonSchema"] = ToJsonSchema(schema.DeepClone());
+        else cfg["responseSchema"] = schema.DeepClone();
+        if (variant == 0)
+        {
+            cfg["maxOutputTokens"] = 32768;
+            if (IsGemini3OrNewer) cfg["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "low" };
+            else
+            {
+                cfg["temperature"] = 0.2;
+                cfg["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = 2048 };
+            }
+        }
+        return new JsonObject
+        {
+            ["contents"] = new JsonArray(new JsonObject
+            {
+                ["role"] = "user",
+                ["parts"] = new JsonArray(new JsonObject { ["text"] = prompt }),
+            }),
+            ["generationConfig"] = cfg,
+        };
+    }
+
+    /// <summary>OpenAPI biçimli şemayı (ARRAY/OBJECT…) standart JSON Şemasına (array/object…) çevirir.</summary>
+    private static JsonNode? ToJsonSchema(JsonNode? n)
+    {
+        if (n is JsonObject o)
+        {
+            foreach (var key in o.Select(kv => kv.Key).ToList())
+            {
+                if (key == "propertyOrdering") { o.Remove(key); continue; }
+                if (key == "type" && o[key] is JsonValue v && v.TryGetValue<string>(out var t)) o[key] = t.ToLowerInvariant();
+                else ToJsonSchema(o[key]);
+            }
+        }
+        else if (n is JsonArray a) foreach (var x in a) ToJsonSchema(x);
+        return n;
+    }
+
+    private async Task<(HttpResponseMessage Res, string Raw)> SendAsync(string prompt, JsonObject schema, int variant, CancellationToken ct)
+    {
+        var url = $"{_opt.Endpoint.TrimEnd('/')}/models/{Uri.EscapeDataString(_opt.Model)}:generateContent";
+        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(BuildBody(prompt, schema, variant).ToJsonString(), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add("x-goog-api-key", _opt.ApiKey.Trim());
+
+        HttpResponseMessage res;
+        var started = DateTime.UtcNow;
+        try
+        {
+            res = await _http.SendAsync(req, ct);
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw Fail(504, "GEMINI_TIMEOUT",
+                $"Gemini {_opt.TimeoutSeconds} saniye içinde yanıt vermedi. Biraz sonra tekrar deneyin.", ex.Message);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw Fail(502, "GEMINI_NETWORK",
+                "Gemini sunucusuna bağlanılamadı. İnternet bağlantısını ve güvenlik duvarını kontrol edin.", ex.Message);
+        }
+        var raw = await res.Content.ReadAsStringAsync(ct);
+        _log.LogInformation("Gemini yanıtı {Status} (model {Model}, biçim {Variant}, {Ms} ms, {Len} karakter)", (int)res.StatusCode,
+            _opt.Model, variant, (int)(DateTime.UtcNow - started).TotalMilliseconds, raw.Length);
+        return (res, raw);
+    }
+
     private ApiException HttpFailure(HttpStatusCode status, string raw)
     {
         string? apiMsg = null, apiStatus = null, reason = null;
@@ -174,7 +224,8 @@ public class GeminiService
             400 => Fail(400, "GEMINI_BAD_REQUEST", "Gemini isteği reddetti (geçersiz istek).", detail),
             401 or 403 => Fail(403, "GEMINI_FORBIDDEN",
                 "Gemini erişimi reddedildi. Anahtarın Generative Language API için yetkili olduğundan emin olun.", detail),
-            404 => Fail(502, "GEMINI_MODEL_NOT_FOUND", $"Gemini modeli bulunamadı ({_opt.Model}).", detail),
+            404 => Fail(502, "GEMINI_MODEL_NOT_FOUND",
+                $"Gemini modeli bulunamadı ya da artık kullanılamıyor ({_opt.Model}). .env dosyasına GEMINI_MODEL=... satırıyla güncel model adını yazıp guncelle.bat ile yeniden başlatın.", detail),
             429 => Fail(429, "GEMINI_QUOTA", "Gemini kotası doldu ya da çok sık istek gönderildi. Bir süre bekleyip tekrar deneyin.", detail),
             >= 500 => Fail(502, "GEMINI_SERVER", "Gemini sunucusunda geçici bir hata oluştu. Biraz sonra tekrar deneyin.", detail),
             _ => Fail(502, "GEMINI_ERROR", $"Gemini isteği başarısız oldu (HTTP {(int)status}).", detail),

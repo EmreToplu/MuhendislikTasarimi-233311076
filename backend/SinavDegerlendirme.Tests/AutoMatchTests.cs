@@ -251,10 +251,53 @@ public class GeminiServiceTests
         var (svc, h) = Make(200, """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"[{\"master_question_id\":1}]"}]}}]}""");
         var node = await svc.GenerateJsonAsync("istem", Schema);
         Assert.Equal(1, node[0]!["master_question_id"]!.GetValue<int>());
-        Assert.Contains("gemini-2.5-flash:generateContent", h.Last!.RequestUri!.ToString());
+        Assert.Contains("gemini-3.8-flash:generateContent", h.Last!.RequestUri!.ToString());
+        Assert.Contains("\"thinkingLevel\":\"low\"", h.LastBody);
+        Assert.DoesNotContain("temperature", h.LastBody);
         Assert.Equal("test-key", h.Last.Headers.GetValues("x-goog-api-key").Single());
         Assert.Contains("\"responseMimeType\":\"application/json\"", h.LastBody);
     }
+
+    [Fact]
+    public async Task Alan_reddedilirse_sade_bicimle_yeniden_denenir()
+    {
+        int n = 0;
+        var bodies = new List<string>();
+        var h = new FakeHandler(r =>
+        {
+            bodies.Add(r.Content!.ReadAsStringAsync().Result);
+            n++;
+            return n < 3
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { Content = new StringContent("""{"error":{"code":400,"message":"Invalid JSON payload received. Unknown name","status":"INVALID_ARGUMENT"}}""") }
+                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"[]"}]}}]}""") };
+        });
+        var svc = new SinavDegerlendirme.Api.Services.GeminiService(new HttpClient(h),
+            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = "k" },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SinavDegerlendirme.Api.Services.GeminiService>.Instance);
+        var schema = new System.Text.Json.Nodes.JsonObject { ["type"] = "ARRAY", ["items"] = new System.Text.Json.Nodes.JsonObject { ["type"] = "OBJECT", ["propertyOrdering"] = new System.Text.Json.Nodes.JsonArray("a") } };
+        var node = await svc.GenerateJsonAsync("x", schema);
+        Assert.Equal(3, n);
+        Assert.Contains("thinkingConfig", bodies[0]);
+        Assert.DoesNotContain("thinkingConfig", bodies[1]);
+        Assert.Contains("\"responseJsonSchema\":{\"type\":\"array\"", bodies[2]);
+        Assert.DoesNotContain("propertyOrdering", bodies[2]);
+    }
+
+    [Fact]
+    public async Task Gemini2_modelinde_eski_ayarlar_kullanilir()
+    {
+        var h = new FakeHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            { Content = new StringContent("""{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"[]"}]}}]}""") });
+        var svc = new SinavDegerlendirme.Api.Services.GeminiService(new HttpClient(h),
+            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = "k", Model = "gemini-2.5-flash" },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SinavDegerlendirme.Api.Services.GeminiService>.Instance);
+        await svc.GenerateJsonAsync("x", new System.Text.Json.Nodes.JsonObject { ["type"] = "ARRAY" });
+        Assert.Contains("thinkingBudget", h.LastBody);
+        Assert.Contains("temperature", h.LastBody);
+    }
+
+    [Fact] public async Task Model_kaldirildiysa_anlasilir_hata() =>
+        Assert.Equal("GEMINI_MODEL_NOT_FOUND", (await Fails(404, """{"error":{"code":404,"message":"This model models/gemini-2.5-flash is no longer available to new users.","status":"NOT_FOUND"}}""")).Code);
 
     [Fact] public async Task Anahtar_yoksa_istek_gonderilmez() => Assert.Equal("GEMINI_KEY_MISSING", (await Fails(200, "{}", key: " ")).Code);
     [Fact] public async Task Gecersiz_anahtar() =>

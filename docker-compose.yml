@@ -28,7 +28,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       # Gemini API anahtarı: proje klasöründeki .env dosyasına GEMINI_API_KEY=... yazın
       Gemini__ApiKey: ${GEMINI_API_KEY:-}
-      Gemini__Model: ${GEMINI_MODEL:-gemini-2.5-flash}
+      Gemini__Model: ${GEMINI_MODEL:-gemini-3.8-flash}
 
   web:
     build: ./frontend
