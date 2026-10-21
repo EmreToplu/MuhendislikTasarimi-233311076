@@ -1,7 +1,8 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (21.10.2026). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 21.10.2026 akşam). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Son commit: `3cc8889` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
 
@@ -53,7 +54,7 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - 4. adım: satıra tıklayarak seçim, birleşik sıralamalar, ortak + kişisel bonus, çoklu proje notu, özet istatistikler.
    - Rapor: küçük kartlar, yan yana grafikler ("Soru bazlı başarı analizi"), şık dağılımı kartları.
    - Ders bilgileri (bölüm, öğretim türü, sınıf, unvan) ders eklerken soruluyor.
-4. **Excel raporu (EPPlus)** — 3 sayfa: **Analiz** (başlık bloğu + logo, ders/sınav bilgileri, not aralıkları, öğrenim çıktıları, soru–çıktı matrisi, puan/ortalama/zorluk, 2 grafik, imza), **Liste** (puana göre sıralı, zebra), **İOK Kağıt** (yer tutucu). Yatay A4, başlık her sayfada tekrar eder.
+4. **Excel raporu (EPPlus)** — 3 sayfa: **Analiz** (başlık bloğu + logo, ders/sınav bilgileri, not aralıkları, öğrenim çıktıları, soru–çıktı matrisi, puan/ortalama/zorluk, 2 grafik, imza), **Liste** (puana göre sıralı, zebra), **İOK Kağıt** (yer tutucu). Yatay A4. (Sayfalama/başlık düzeni 13. maddede değişti.)
 5. **Öğrenci bazında inceleme (rapor sayfası):**
    - Yatay kutu görünümü (satır başına 10 soru), en fazla 5 öğrenci.
    - Seçili öğrencilerin **hepsinin** aynı şıkkı işaretlediği sorular mor çerçeve + "=" ile işaretlenir (kitapçıktan bağımsız).
@@ -68,7 +69,6 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Kartın altında 1…N soru çipleri; tıklayınca turuncu olur. Basılı tutup sürükleyince aynı karttaki sorular toplu seçilir/kaldırılır (ilk çipin durumuna göre).
    - Üstte "X / N soru eşleşti" sayacı ve Bologna'dan getir düğmesi; altta kesikli çerçeveli "Yeni çıktı" satırı (Enter ile eklenir). Eşleşmeyen sorular uyarısı duruyor.
    - API/veri yapısı değişmedi; yalnızca `frontend/src/pages/exam/Step5Outcomes.tsx`.
-
 9. **Şık sayısı esnek: en fazla 8 şık (A–H) (21.10.2026):**
    - `Scoring.ValidChoices = "ABCDEFGH"`. `Scoring.DetectChoiceCount` optikteki öğrenci + anahtar satırlarında ve kayıtlı anahtarda geçen **en büyük şıkka** göre şık sayısını bulur (hiç E yoksa A–D). Veri yoksa A–E.
    - 2. adım: yeni **Şık sayısı** seçimi (2–8; varsayılan optikten algılanan, `AnswerKeyDto.DetectedChoiceCount`). Azaltılınca fazla şıklar anahtardan temizlenir; "Optikten Seç" gerekirse şık sayısını büyütür. Taslakta `choiceCount` tutulur (veritabanına yazılmaz).
@@ -76,17 +76,14 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Rapor sayfasında Puan dağılımı / Soru bazlı başarı analizi grafikleri yan yana 1,2 : 1,8 genişlik oranında (geniş ekranda).
    - Şık dağılımı kartındaki "Yanlış şık daha çok seçildi" yazısı kaldırıldı (kırmızı kart yeterli; satırlar artık hizalı).
    - 2 yeni xUnit testi → toplam 35 test.
-
 10. **Performans düzeltmesi — kayıtlı sınavı açarken yavaşlık (21.10.2026):**
    - Sebep: sınav her istekte (`ExamService.IncludeAll`) 5 alt tabloyla tek JOIN sorgusunda yükleniyordu → satır sayısı anahtar × optik × sonuç × soru-çıktı × proje çarpımı kadar (kartezyen patlama); `Exam.OpticalFile` baytları da her satırda tekrarlanıyordu. Tamamlanmış (5. adımı dolu) sınavlarda en kötü hal.
    - Ölçüm (PostgreSQL 16, 20 soru, 2 çıktı): 40 öğrencide 1,6 sn → 11 ms; 100 öğrencide ~10 sn → 11 ms.
    - Çözüm: `Program.cs` → `UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)` (tüm sorgularda alt tablolar ayrı sorgularla gelir). Veri/şema değişmedi.
-
 11. **Rapor sayfası yazdırma düzeni (21.10.2026):**
    - Özet kutuları (Sınava katılan, Ortalama, Medyan, Std. sapma, Min/Max) kağıtta tek satırda 5'li ve küçültülmüş (`StatTile` print sınıfları, `ui.tsx`).
    - Şıklara göre dağılım: ekranda yatay kaydırma aynen; yazdırmada **tüm sorular** 10'lu ızgarada küçük kartlar ("1." başlığı, 7–8 px yazı).
    - `index.css` → `print-color-adjust: exact`: tarayıcı arka plan rengini basmadığı için yüzde çubukları kağıtta görünmüyordu; artık görünüyor (grafikler ve renkli kartlar da).
-
 12. **Dönem Değerlendirme sayfası yeniden tasarlandı (21.10.2026)** — kullanıcı 3 taslaktan A'yı (alt alta pano) seçti; yalnızca `frontend/src/pages/TermPage.tsx`:
    - Başlık altında bilgi etiketleri: ağırlıklar, yöneticinin bütünleme kuralı, harf aralıklarının panelden geldiği.
    - Özet: Toplam öğrenci · Sınıf ortalaması (dönem puanı, en düşük/en yüksek) · Dersi geçen (oran) · Dersten kalan (oran).
@@ -98,25 +95,32 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Recharts grafikleri ekran genişliğinde çizildiği için kağıtta kırpılıyordu: `ui.tsx` → `usePrinting()` (beforeprint + matchMedia("print"), flushSync) ile yazdırırken grafikler sabit boyutta (212×140) yeniden çizilir.
    - `index.css` print: tüm tablolar için sıkı stil (sticky başlık kapalı, nowrap, `thead` tekrar).
    - Hesaplama sunucuda değişmedi (`TermCalculator`): bütünleme kuralı (esas / yüksek olan) ve aktif harf aralıkları zaten uygulanıyor, testli.
-
 13. **Excel raporu düzeltmeleri (21.10.2026)** — `ExcelReportService.cs`:
    - Sağ üst kutu 5 satır: **Doküman No** ve **Revizyon No** ("Sonra eklenecek"), Revizyon Tarihi, **Sayfa No**, Sınav.
    - **Sayfa No her Excel sayfasının kendi içinde**: Analiz 1/2–2/2, Liste 1/n…, İOK 1/1. Tekrar eden başlık satırı (RepeatRows) ve altbilgideki &P/&N kaldırıldı; bunun yerine her yazdırılan sayfanın başına başlık bloğu ayrı yazılır (`Header(..., r0)`), sayfa sonları elle konur.
    - Liste: ölçek sütun genişliğinden hesaplanır (sabit `Scale`), sayfa başına öğrenci sayısı buna göre; her sayfada başlık + sütun başlıkları. 60 öğrenci = 2, 150 öğrenci = 5 sayfa (LibreOffice ile PDF'e çevrilerek doğrulandı).
    - Analiz sayfasındaki iki grafik artık hücre çapasıyla yan yana (`Anchor`); piksel kaydırması yüzünden üst üste biniyordu.
-   - Bölüm satırı: ders bilgisinde bölüm boşsa "(Bölüm bilgisi girilmemiş — ders bilgilerini düzenleyerek ekleyin)" yazar; bölüm adı zaten "Bölümü" ile bitiyorsa tekrar eklenmez. Not: bölüm alanından önce açılmış derslerde bölüm boş — ders düzenlenerek girilmeli.
-
+   - Bölüm satırı: ders bilgisinde bölüm boşsa "(Bölüm bilgisi çekilemedi — ders bilgilerinden eklenebilir)" yazar; bölüm adı zaten "Bölümü" ile bitiyorsa tekrar eklenmez. Not: bölüm alanından önce açılmış derslerde bölüm boş — ders düzenlenerek girilmeli.
    - Analiz 1. sayfa: Ders bilgileri / Sınav bilgileri / Aralık blokları sayfa genişliğine yayılır — ilki sola, sonuncusu sağa yaslı, aradaki iki boşluk eşit (artan sütun sınav bilgilerine).
    - Öğrenim çıktıları tablosu çıktı sayısı kadar satır (boş satır yok); açıklama tek satır, sığmazsa "..." ile kesilir. "Sınavın değerlendirmesi" kutusu aynı yükseklikte (kısa tabloda "Sonra eklenecek (yapay zekâ değerlendirmesi)").
    - Boş veri: çekilmesi gereken ama boş gelen alan → soluk italik **"Veri çekilemedi"** (örn. Öğretim türü, Sınıfı); sistemde henüz olmayan alan → **"Sonra eklenecek"** (sınav tarihi, doküman/revizyon no). Sınıf "2" → "2. Sınıf".
 14. **Sınav başına tek giriş (21.10.2026):** Bir derste Vize/Final/Bütünleme girişi yapıldıktan sonra yeni giriş açılamaz, yalnızca düzenlenir. Ders sayfasındaki kartta "+ Yeni sınav girişi" düğmesi yalnızca giriş yoksa görünür; sunucu (`CoursesController.CreateExam`) aynı türde sınav varsa 409 döner — eski `?replace=true` ile silip yeniden başlatma kaldırıldı.
 15. **Ders sayfasında "Öğrenim çıktıları" penceresi (21.10.2026):** "Ders bilgileri" düğmesinin yanında. Pencere (`components/OutcomesModal.tsx`) ders koduna kayıtlı çıktıları getirir; satır içi düzenleme (kod + açıklama, Enter kaydeder, Esc vazgeçer), onaylı silme, alttan ekleme (kodda Tab → sıradaki ÖÇn), Bologna'dan getirme. Yeni uçlar: `GET /api/courses/{id}/outcomes`, `PUT /api/courses/{id}/outcomes/{outcomeId}` (`CourseOutcomesDto`). Değişiklik 5. adımdaki listeyi de tazeler.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - Excel'deki "Sınavın değerlendirmesi" kutusu için yapay zekâ analizi.
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.
-- Gerçek sınav tarihi alanı (şimdilik `XX-XX-XXXX`).
+- Gerçek sınav tarihi alanı (Excel'de şimdilik "Sonra eklenecek").
+- Doküman No / Revizyon No değerleri (Excel'de "Sonra eklenecek").
 - Bilinen kısıt: çok kitapçıklı sınavlarda soru istatistikleri A kitapçığı numaralamasına göre.
+
+### Kullanıcıya önerilen, cevap bekleyenler
+- **Dönem Excel'i** (`TermService.ToExcel`) eski sütunlarla: Bütünleme sütunu yalnızca bütünleme varsa; dönem puanı ve Geçti/Kaldı sütunu yok. İstenirse eklenecek.
+- **DC harfi** katsayı 1,5 → "Geçti" sayılıyor; okulda "koşullu geçer" ayrı gösterilmeli mi sorulmadı/cevaplanmadı.
+- **Rapor sayfası yazdırması:** Puan dağılımı + Soru bazlı başarı grafikleri kağıtta alt alta; yan yana yapma önerildi (dönem sayfasındaki `usePrinting` yöntemiyle).
+- **Excel "Sınavın değerlendirmesi" kutusu:** kullanıcının "çıktı tablosu 2x ise değerlendirme 1x" isteği **aynı yükseklik** olarak yorumlandı; yarı yükseklik kastedildiyse düzeltilecek.
+- **Şık dağılımı kartı kırmızı kuralı** (yanlış şık doğrudan çok seçilirse) kullanıcı onayıyla aynen kaldı; %40 altı yalnızca yüzde yazısını kırmızı yapar.
 
 ---
 
@@ -161,13 +165,13 @@ proje/
 │     ├─ api/client.ts  api/types.ts
 │     ├─ auth/AuthContext.tsx
 │     ├─ lib/labels.ts
-│     ├─ components/  Layout · AuthShell · ui (Alert, StatTile, FileDrop…) · feedback (toast/onay) · CourseFormModal
+│     ├─ components/  Layout · AuthShell · ui (Alert, StatTile, FileDrop, usePrinting…) · feedback (toast/onay) · CourseFormModal · OutcomesModal
 │     └─ pages/
 │        ├─ LoginPage · ChangePasswordPage · DashboardPage · CoursePage · ReportPage · TermPage
 │        ├─ exam/  ExamWizardPage · Step1Upload … Step5Outcomes · draft.ts
 │        └─ admin/ AdminPage · UsersTab · GradingTab · OpticalTab · PasswordRequestsTab
 ├─ ornek-dosyalar/        vize/final/bütünleme optik .txt, sınıf listeleri, proje_notlari.xlsx
-├─ Kaynak/selcuk-logo.svg
+├─ Kaynak/selcuk-logo.svg  (proje_promt.txt yalnızca yerelde, depoda yok)
 ├─ docker-compose.yml  .env.example
 ├─ guncelle.bat          Docker Desktop'ı açar, derler, başlatır, localhost:8080'i açar
 ├─ durdur.bat
@@ -185,6 +189,9 @@ proje/
 - **GitHub:** https://github.com/EmreToplu/MuhendislikTasarimi-233311076 (eski ad `m-hendisliktasarimi-233311076` yönlendirir).
 - **Commit kuralı:** yazar ve gönderen **yalnızca Emre Toplu <topluemre@outlook.com>**. Claude ortak yazar / oturum satırı **eklenmeyecek**.
 - **Her istekten sonra commit + push zorunlu** (kullanıcı talebi, 21.10.2026). Bilgisayardaki `proje` klasörü git deposu değil (`.git` yok): depo bulutta klonlanır (`main`), klasördeki değişen dosyalar md5 ile karşılaştırılıp üzerine kopyalanır, `dotnet test` + `tsc` çalıştırılır, Emre Toplu adına commit atılıp `main`'e push edilir. `Kaynak/proje_promt.txt` ve `.exe` dosyaları depoya girmez.
-- **Tasarım tercihi:** sade, modern, profesyonel; beyaz ana renk, turuncu vurgu, abartısız.
+- **Tasarım tercihi:** sade, modern, profesyonel; beyaz ana renk, turuncu vurgu, abartısız. Grafik çubukları gök mavisi `#60a5fa`, düşük/kalan kırmızı `#dc2626`.
+- **Büyük yeniden tasarımlarda** kullanıcı önce basit kutulu **3 taslak** görüp seçmek istiyor; seçimden sonra uygulanır. Renk gibi tercihlerde seçenek sunulması beğenildi.
+- **Doğrulama yöntemi (bu sohbette kullanılan):** bulutta `npm ci` + `npx tsc --noEmit`; `dotnet test`; arayüz ekranları sahte veriyle (api.get'i taklit eden küçük önizleme sayfası + Vite + Playwright/Chromium) ekran görüntüsü/PDF alınarak; Excel çıktısı yerel PostgreSQL'e örnek veri yükleyip `ExcelReportService` ile üretilip LibreOffice'le PDF'e çevrilerek. Kullanıcının bilgisayarında `npm install` çalıştırılmamalı (kullanıcı durdurdu).
+- **Dosya düzenleme:** kullanıcının klasöründeki dosyalar doğrudan (cihaz kabuğu) düzenlenir; Windows dosyaları LF satır sonlu.
 - **Kullanıcı beklentisi:** işleri kullanıcıyı uğraştırmadan yapmak; anlaşılmayan yer varsa önce sormak.
 - **DEVAM.md:** her işten sonra gerekiyorsa güncellenecek (hem klasördeki dosya hem Claude projesindeki `claude/DEVAM.md`).
