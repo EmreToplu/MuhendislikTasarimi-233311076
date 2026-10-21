@@ -73,9 +73,11 @@ public record ProjectImportResultDto(int Matched, List<string> Unmatched, ExamPr
 public record OutcomeDto(int Id, string Code, string Description);
 public record CreateOutcomeRequest(string Code, string Description);
 public record CourseOutcomesDto(string CourseCode, List<OutcomeDto> Outcomes, int BolognaAvailable);
-public record QuestionOutcomeMapDto(int QuestionNo, int[] OutcomeIds);
+/// <summary>Bir kitapçıktaki bir sorunun bağlı olduğu çıktılar. Booklet boşsa "A" kabul edilir.</summary>
+public record QuestionOutcomeMapDto(int QuestionNo, int[] OutcomeIds, string? Booklet = null);
+/// <summary>Booklets: sınavın kitapçıkları (cevap anahtarından; açık uçluda ["A"]).</summary>
 public record OutcomesDto(string CourseCode, int QuestionCount, List<OutcomeDto> Outcomes, int BolognaAvailable,
-    List<QuestionOutcomeMapDto> Map);
+    List<QuestionOutcomeMapDto> Map, List<string> Booklets);
 public record SaveOutcomesRequest(List<QuestionOutcomeMapDto> Map);
 
 // ---------------------------------------------------------------- Rapor
@@ -84,7 +86,9 @@ public record QuestionStatDto(int QuestionNo, string CorrectAnswer, double Corre
 
 public record BookletStatsDto(string Booklet, int StudentCount, List<QuestionStatDto> Questions);
 
-public record OutcomeStatDto(string Code, string Description, int[] Questions, double SuccessRate);
+/// <summary>Questions: ilk kitapçığa (A) göre soru numaraları. BookletQuestions: her kitapçıktaki soru numaraları.</summary>
+public record OutcomeStatDto(string Code, string Description, int[] Questions, double SuccessRate,
+    Dictionary<string, int[]> BookletQuestions);
 
 public record StudentAnswerDto(int QuestionNo, string Given, string Correct, string Status, double Score, double MaxPoints);
 
@@ -123,3 +127,34 @@ public record GradingSchemeDto(int Id, string Name, bool IsActive, List<GradeRan
 public record GradingDto(double MidtermWeight, double FinalWeight, MakeupRule MakeupRule, List<GradingSchemeDto> Schemes);
 public record SaveWeightsRequest(double MidtermWeight, double FinalWeight, MakeupRule MakeupRule);
 public record SaveSchemeRequest(string Name, List<GradeRangeDto> Ranges);
+
+// ---------------------------------------------------------------- Sınav ile otomatik eşleştirme (Word + Gemini)
+public record AutoQuestionDto(int No, string Stem, List<string> Options);
+
+/// <summary>Yüklenen dosyadan okunan kitapçık. Key: ekrandaki sırası (0,1,…); harf kullanıcı tarafından değiştirilebilir.</summary>
+public record AutoBookletDto(int Key, string FileName, string? Letter, string? LetterSource, List<AutoQuestionDto> Questions, List<string> Warnings);
+
+/// <summary>Başvuru kitapçığındaki (Key 0) soru ile diğer kitapçıktaki sorunun eşleşmesi.</summary>
+public record AutoPairDto(int OtherKey, int RefNo, int OtherNo, double Score, string Method);
+
+public record AutoParseResultDto(List<AutoBookletDto> Booklets, List<AutoPairDto> Matched, List<AutoPairDto> Suggestions,
+    List<string> ExamBooklets, int ExamQuestionCount, bool GeminiConfigured, List<string> Warnings);
+
+/// <summary>Benzersiz (ana) soru: Mappings = kitapçık harfi → o kitapçıktaki soru no.</summary>
+public record MasterQuestionDto(int Id, string Text, Dictionary<string, int> Mappings);
+
+public record AutoOutcomeRequest(List<MasterQuestionDto> Questions);
+
+public record AutoOutcomeItemDto(
+    [property: System.Text.Json.Serialization.JsonPropertyName("master_question_id")] int MasterQuestionId,
+    [property: System.Text.Json.Serialization.JsonPropertyName("booklet_mappings")] Dictionary<string, int> BookletMappings,
+    [property: System.Text.Json.Serialization.JsonPropertyName("matched_lo_code")] string MatchedLoCode,
+    [property: System.Text.Json.Serialization.JsonPropertyName("confidence_reason")] string ConfidenceReason,
+    [property: System.Text.Json.Serialization.JsonPropertyName("outcome_id")] int OutcomeId);
+
+public record AutoOutcomeResultDto(List<AutoOutcomeItemDto> Items, List<string> Warnings, string Model);
+
+/// <summary>Açıkta kalan soruları Gemini'ye eşleştirme (isteğe bağlı, tek istek).</summary>
+public record AutoAiPairRequest(List<AutoAiBookletDto> Booklets);
+public record AutoAiBookletDto(int Key, List<AutoQuestionDto> Questions);
+public record AutoAiPairResultDto(List<AutoPairDto> Pairs);

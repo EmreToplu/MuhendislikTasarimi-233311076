@@ -14,11 +14,13 @@ public class ExamsController : ControllerBase
 {
     private readonly CourseAccessService _access;
     private readonly ExamService _exams;
+    private readonly AutoMatchService _auto;
 
-    public ExamsController(CourseAccessService access, ExamService exams)
+    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto)
     {
         _access = access;
         _exams = exams;
+        _auto = auto;
     }
 
     private Task<Exam> LoadAsync(int id) => _access.GetExamAsync(User, id, ExamService.IncludeAll);
@@ -98,4 +100,18 @@ public class ExamsController : ControllerBase
         await _exams.SaveOutcomesAsync(await LoadAsync(id), req);
         return NoContent();
     }
+
+    // 5b) Sınav ile otomatik eşleştir (Word kitapçıkları + Gemini)
+    [HttpPost("auto-match/parse")]
+    [RequestSizeLimit(64_000_000)]
+    public async Task<AutoParseResultDto> AutoParse(int id, [FromForm] List<IFormFile> files) =>
+        await _auto.ParseAsync(await LoadAsync(id), files);
+
+    [HttpPost("auto-match/ai-pairs")]
+    public async Task<AutoAiPairResultDto> AutoAiPairs(int id, AutoAiPairRequest req) =>
+        await _auto.AiPairAsync(await LoadAsync(id), req);
+
+    [HttpPost("auto-match/outcomes")]
+    public async Task<AutoOutcomeResultDto> AutoOutcomes(int id, AutoOutcomeRequest req) =>
+        await _auto.OutcomesAsync(await LoadAsync(id), req);
 }

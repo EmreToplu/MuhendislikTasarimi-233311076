@@ -2,7 +2,7 @@
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
 Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 21.10.2026 akşam). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
-Son commit: `3cc8889` (main). Önce **§4 Çalışma düzeni**'ni oku.
+Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
 
@@ -107,13 +107,23 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 14. **Sınav başına tek giriş (21.10.2026):** Bir derste Vize/Final/Bütünleme girişi yapıldıktan sonra yeni giriş açılamaz, yalnızca düzenlenir. Ders sayfasındaki kartta "+ Yeni sınav girişi" düğmesi yalnızca giriş yoksa görünür; sunucu (`CoursesController.CreateExam`) aynı türde sınav varsa 409 döner — eski `?replace=true` ile silip yeniden başlatma kaldırıldı.
 15. **Ders sayfasında "Öğrenim çıktıları" penceresi (21.10.2026):** "Ders bilgileri" düğmesinin yanında. Pencere (`components/OutcomesModal.tsx`) ders koduna kayıtlı çıktıları getirir; satır içi düzenleme (kod + açıklama, Enter kaydeder, Esc vazgeçer), onaylı silme, alttan ekleme (kodda Tab → sıradaki ÖÇn), Bologna'dan getirme. Yeni uçlar: `GET /api/courses/{id}/outcomes`, `PUT /api/courses/{id}/outcomes/{outcomeId}` (`CourseOutcomesDto`). Değişiklik 5. adımdaki listeyi de tazeler.
 
+16. **Kitapçık bazında öğrenme çıktısı + "Sınav ile Otomatik Eşleştir" (21.10.2026):**
+   - **Veri:** `QuestionOutcome.Booklet` (A–D; PK artık ExamId+Booklet+QuestionNo+LearningOutcomeId). `SchemaUpgrade` sütunu ekleyip PK'yi yeniler; eski kayıtlar A'ya düşer (eski veritabanıyla denendi, veri kaybı yok). Cevap anahtarında kitapçık kaldırılınca o kitapçığın eşleştirmeleri silinir.
+   - **5. adım:** çok kitapçıkta çıktı kartlarının üstünde "Kitapçık A 20/20 · B 0/20" sekmeleri; yalnızca çipler kitapçığa göre değişir (tasarım aynı). Diğer kitapçıkta eksik varsa bilgi uyarısı. `OutcomesDto.Booklets`, `QuestionOutcomeMapDto.Booklet`.
+   - **Rapor:** çıktı başarısı her kitapçığın kendi eşleştirmesi ve soru istatistiğiyle, öğrenci sayısıyla ağırlıklı (`ReportService.OutcomeStats`); `OutcomeStatDto.BookletQuestions` → "Sorular: A: 1, 5 · B: 3, 9". Excel soru–çıktı matrisi A kitapçığına göre.
+   - **Otomatik eşleştirme penceresi** (`pages/exam/AutoMatchModal.tsx`, 3 adım): (1) çoklu .docx sürükle-bırak (1–4 dosya ya da tek dosyada çok kitapçık); (2) okunan kitapçıklar (harf seçilebilir, harf varsayıldıysa uyarı), eşleşen sorular listesi (kaldırılabilir), açıkta kalanlar için açılır menü "A'daki karşılığı / Bağımsız soru", "Önerileri uygula", "Kalanları bağımsız say", "Yapay zekâ ile dene"; tek kitapçık ve uyarı yoksa bu adım atlanır; (3) tek Gemini isteği → sonuç tablosu (soru · ÖÇ · gerekçe), çipler hemen dolar, kaydetmek için "Kaydet ve Analizi Gör". Hatalar kod + "Teknik ayrıntı" ile gösterilir.
+   - **Sunucu:** `Logic/DocxQuestionParser.cs` (zip+XML, Word otomatik numaralandırma dahil; soru başlangıcı = biçim bazında 1,2,3… en uzun zincir, DP; şık satırları ve atlanan numaralar puanlanır; "A KİTAPÇIĞI"/"Kitapçık Türü: B"/üst bilgi/dosya adı ile harf; başlık yoksa numara 1'den yeniden başlayınca böler), `Logic/QuestionMatcher.cs` (3-gram Dice, kök %70 + sırasız şıklar %30; ≥0,86 otomatik, 0,45–0,86 öneri), `Services/GeminiService.cs` (`x-goog-api-key`, `responseMimeType: application/json` + `responseSchema`, ÖÇ kodları `enum`; hata kodları GEMINI_KEY_MISSING/KEY_INVALID/QUOTA/TIMEOUT/NETWORK/SERVER/TRUNCATED/BAD_JSON/BLOCKED/EMPTY…), `Services/AutoMatchService.cs`. Uçlar: `POST /api/exams/{id}/auto-match/parse` (multipart `files`), `/auto-match/ai-pairs`, `/auto-match/outcomes`. `ApiException` artık `code` + `detail` da döner; `ApiError` (client.ts) bunları taşır.
+   - **API anahtarı:** proje klasöründe `.env` → `GEMINI_API_KEY=...` (docker-compose `Gemini__ApiKey`'e geçirir). Docker'sız: `appsettings.json → Gemini:ApiKey`. Nginx: gövde sınırı 64 MB, okuma zaman aşımı 180 sn (Gemini 120 sn).
+   - Testler: 27 yeni (Word ayrıştırma, kitapçık eşleştirme, Gemini hata durumları — sahte HTTP) → **toplam 62**. Uçtan uca: yerel PostgreSQL + sahte Gemini sunucusu + Playwright ile tüm akış ve hata ekranları denendi.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - Excel'deki "Sınavın değerlendirmesi" kutusu için yapay zekâ analizi.
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.
 - Gerçek sınav tarihi alanı (Excel'de şimdilik "Sonra eklenecek").
 - Doküman No / Revizyon No değerleri (Excel'de "Sonra eklenecek").
-- Bilinen kısıt: çok kitapçıklı sınavlarda soru istatistikleri A kitapçığı numaralamasına göre.
+- Bilinen kısıt: çok kitapçıklı sınavlarda Excel'deki soru istatistikleri ve soru–çıktı matrisi A kitapçığı numaralamasına göre (rapor sayfasındaki çıktı başarısı artık kitapçık bazında).
+- Gemini API anahtarı kullanıcı tarafından `.env` dosyasına girilecek (gerçek Gemini ile henüz denenmedi; sahte sunucuyla denendi).
 
 ### Kullanıcıya önerilen, cevap bekleyenler
 - **Dönem Excel'i** (`TermService.ToExcel`) eski sütunlarla: Bütünleme sütunu yalnızca bütünleme varsa; dönem puanı ve Geçti/Kaldı sütunu yok. İstenirse eklenecek.
@@ -143,7 +153,7 @@ proje/
 │  │  │  └─ Seed/bologna.csv        DersKodu;ÖÇKodu;Açıklama
 │  │  ├─ Dtos/Dtos.cs
 │  │  ├─ Logic/                     Saf hesaplama (birim testli)
-│  │  │  ├─ OpticalParser.cs  StudentMatcher.cs  Scoring.cs
+│  │  │  ├─ OpticalParser.cs  StudentMatcher.cs  Scoring.cs  DocxQuestionParser.cs  QuestionMatcher.cs
 │  │  │  ├─ GradeCalculator.cs  TermCalculator.cs  Statistics.cs  PasswordRules.cs
 │  │  ├─ Services/
 │  │  │  ├─ ExamService.cs          Sihirbaz adımları, projeler, yeniden hesaplama
@@ -152,11 +162,13 @@ proje/
 │  │  │  ├─ ExcelService.cs         Sınıf listesi / proje Excel okuma (ClosedXML)
 │  │  │  ├─ TermService.cs          Dönem notları + Excel
 │  │  │  ├─ CourseAccessService.cs  Ders/sınav yetki kontrolü
+│  │  │  ├─ GeminiService.cs        Gemini istemcisi (tek istek, JSON şema, hata kodları)
+│  │  │  ├─ AutoMatchService.cs     Word kitapçıkları → soru eşleştirme → ÖÇ eşleştirme
 │  │  │  ├─ TokenService.cs  ApiException.cs
 │  │  └─ Controllers/
 │  │     ├─ AuthController.cs  CoursesController.cs  ExamsController.cs
 │  │     ├─ ReportsController.cs  AdminController.cs
-│  └─ SinavDegerlendirme.Tests/LogicTests.cs   35 xUnit testi
+│  └─ SinavDegerlendirme.Tests/   LogicTests.cs + AutoMatchTests.cs (62 xUnit testi)
 ├─ frontend/
 │  ├─ Dockerfile  nginx.conf  vite.config.ts  tailwind.config.js
 │  ├─ public/selcuk-logo.svg
@@ -168,7 +180,7 @@ proje/
 │     ├─ components/  Layout · AuthShell · ui (Alert, StatTile, FileDrop, usePrinting…) · feedback (toast/onay) · CourseFormModal · OutcomesModal
 │     └─ pages/
 │        ├─ LoginPage · ChangePasswordPage · DashboardPage · CoursePage · ReportPage · TermPage
-│        ├─ exam/  ExamWizardPage · Step1Upload … Step5Outcomes · draft.ts
+│        ├─ exam/  ExamWizardPage · Step1Upload … Step5Outcomes · AutoMatchModal · draft.ts
 │        └─ admin/ AdminPage · UsersTab · GradingTab · OpticalTab · PasswordRequestsTab
 ├─ ornek-dosyalar/        vize/final/bütünleme optik .txt, sınıf listeleri, proje_notlari.xlsx
 ├─ Kaynak/selcuk-logo.svg  (proje_promt.txt yalnızca yerelde, depoda yok)

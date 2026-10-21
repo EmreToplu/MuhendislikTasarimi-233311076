@@ -1,0 +1,260 @@
+using System.IO.Compression;
+using System.Security;
+using System.Text;
+using SinavDegerlendirme.Api.Logic;
+
+namespace SinavDegerlendirme.Tests;
+
+/// <summary>Test için bellekte küçük .docx üretir. "#n " ile başlayan paragraf Word otomatik numaralı listesindedir.</summary>
+internal static class Docx
+{
+    public static byte[] Make(params string[] paragraphs) => Make(paragraphs, null);
+
+    public static byte[] Make(string[] paragraphs, string? header)
+    {
+        var body = new StringBuilder();
+        foreach (var p in paragraphs)
+        {
+            if (p.StartsWith("#n "))
+                body.Append($"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t xml:space=\"preserve\">{SecurityElement.Escape(p[3..])}</w:t></w:r></w:p>");
+            else if (p.StartsWith("#l "))
+                body.Append($"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t xml:space=\"preserve\">{SecurityElement.Escape(p[3..])}</w:t></w:r></w:p>");
+            else
+                body.Append($"<w:p><w:r><w:t xml:space=\"preserve\">{SecurityElement.Escape(p)}</w:t></w:r></w:p>");
+        }
+        const string ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+        {
+            void Add(string name, string xml)
+            {
+                using var w = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
+                w.Write(xml);
+            }
+            Add("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {ns}><w:body>{body}</w:body></w:document>");
+            Add("word/numbering.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:numbering {ns}>" +
+                "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/></w:lvl>" +
+                "<w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"upperLetter\"/></w:lvl></w:abstractNum>" +
+                "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
+            if (header != null)
+                Add("word/header1.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:hdr {ns}><w:p><w:r><w:t>{SecurityElement.Escape(header)}</w:t></w:r></w:p></w:hdr>");
+        }
+        return ms.ToArray();
+    }
+}
+
+public class DocxQuestionParserTests
+{
+    private static string[] Q(int n, string stem, params string[] opts) =>
+        new[] { $"{n}. {stem}" }.Concat(opts.Select((o, i) => $"{(char)('A' + i)}) {o}")).ToArray();
+
+    [Fact]
+    public void Numarali_sorular_ve_siklar_okunur()
+    {
+        var doc = Docx.Make(Q(1, "Türkiye'nin başkenti neresidir?", "İstanbul", "Ankara", "İzmir")
+            .Concat(Q(2, "2 + 2 kaçtır?", "3", "4", "5")).Concat(Q(3, "Hangisi bir renktir?", "Mavi", "Masa")).ToArray());
+        var b = Assert.Single(DocxQuestionParser.Parse(doc, "sinav.docx"));
+        Assert.Equal(new[] { 1, 2, 3 }, b.Questions.Select(q => q.No));
+        Assert.Equal("Türkiye'nin başkenti neresidir?", b.Questions[0].Stem);
+        Assert.Equal(new[] { "İstanbul", "Ankara", "İzmir" }, b.Questions[0].Options);
+    }
+
+    [Fact]
+    public void Soru_icinde_gecen_numarali_satirlar_soru_sayilmaz()
+    {
+        // 2. sorunun içinde "1." ve "3." ile başlayan öncül satırları var
+        var doc = Docx.Make(
+            Q(1, "İlk soru?", "a", "b")
+            .Concat(new[] { "2. Aşağıdaki ifadeleri okuyunuz:", "1. Su 100 derecede kaynar.", "3. Buz 0 derecede erir.", "Hangileri doğrudur?", "A) Yalnız 1", "B) 1 ve 3" })
+            .Concat(Q(3, "Üçüncü soru?", "x", "y"))
+            .Concat(Q(4, "Dördüncü soru?", "x", "y")).ToArray());
+        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        Assert.Equal(new[] { 1, 2, 3, 4 }, b.Questions.Select(q => q.No));
+        Assert.Contains("Su 100 derecede", b.Questions[1].Stem);
+        Assert.Equal("Üçüncü soru?", b.Questions[2].Stem);
+    }
+
+    [Fact]
+    public void Yonerge_listesi_kitapcik_ya_da_soru_sayilmaz()
+    {
+        var doc = Docx.Make(new[] { "Sınav kuralları:", "1. Süre 60 dakikadır.", "2. Hesap makinesi kullanılamaz." }
+            .Concat(Q(1, "Birinci?", "a", "b")).Concat(Q(2, "İkinci?", "a", "b")).Concat(Q(3, "Üçüncü?", "a", "b")).Concat(Q(4, "Dördüncü?", "a", "b")).ToArray());
+        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        Assert.Equal(4, b.Questions.Count);
+        Assert.Equal("Birinci?", b.Questions[0].Stem);
+    }
+
+    [Fact]
+    public void Tek_dosyada_kitapcik_basliklari_ile_bolunur()
+    {
+        var doc = Docx.Make(new[] { "A KİTAPÇIĞI" }.Concat(Q(1, "Elma?", "a", "b")).Concat(Q(2, "Armut?", "a", "b"))
+            .Concat(new[] { "Kitapçık Türü: B" }).Concat(Q(1, "Armut?", "a", "b")).Concat(Q(2, "Elma?", "a", "b")).ToArray());
+        var list = DocxQuestionParser.Parse(doc, "hepsi.docx");
+        Assert.Equal(2, list.Count);
+        Assert.Equal("A", list[0].Letter);
+        Assert.Equal("B", list[1].Letter);
+        Assert.Equal("content", list[1].LetterSource);
+        Assert.Equal("Armut?", list[1].Questions[0].Stem);
+    }
+
+    [Fact]
+    public void Baslik_yoksa_numara_yeniden_basladiginda_bolunur()
+    {
+        var a = Enumerable.Range(1, 5).SelectMany(i => Q(i, $"Soru metni {i}?", "a", "b"));
+        var b = Enumerable.Range(1, 5).SelectMany(i => Q(i, $"Soru metni {6 - i}?", "a", "b"));
+        var list = DocxQuestionParser.Parse(Docx.Make(a.Concat(b).ToArray()), "iki.docx");
+        Assert.Equal(2, list.Count);
+        Assert.All(list, x => Assert.Equal(5, x.Questions.Count));
+        Assert.All(list, x => Assert.Null(x.Letter));
+    }
+
+    [Fact]
+    public void Soru_N_bicimi_ve_ayni_satirdaki_siklar()
+    {
+        var doc = Docx.Make("Soru 1: 3 x 3 kaçtır? A) 6 B) 9 C) 12", "Soru 2: 10 / 2 kaçtır?", "A) 2   B) 5   C) 8");
+        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        Assert.Equal(2, b.Questions.Count);
+        Assert.Equal("3 x 3 kaçtır?", b.Questions[0].Stem);
+        Assert.Equal(new[] { "6", "9", "12" }, b.Questions[0].Options);
+        Assert.Equal(new[] { "2", "5", "8" }, b.Questions[1].Options);
+    }
+
+    [Fact]
+    public void Word_otomatik_numarali_liste_okunur()
+    {
+        var doc = Docx.Make("#n Birinci soru?", "#l cevap a", "#l cevap b", "#n İkinci soru?", "#l x", "#l y", "#n Üçüncü soru?", "#l x", "#l y");
+        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        Assert.Equal(new[] { 1, 2, 3 }, b.Questions.Select(q => q.No));
+        Assert.Equal("İkinci soru?", b.Questions[1].Stem);
+        Assert.Equal(new[] { "x", "y" }, b.Questions[1].Options);
+    }
+
+    [Fact]
+    public void Ondalik_sayi_ile_baslayan_satir_soru_sayilmaz()
+    {
+        var doc = Docx.Make(Q(1, "Hangisi?", "a", "b").Concat(new[] { "2.5 kg un alınır." }).Concat(Q(2, "İkinci?", "a", "b")).ToArray());
+        var b = Assert.Single(DocxQuestionParser.Parse(doc, "s.docx"));
+        Assert.Equal(2, b.Questions.Count);
+    }
+
+    [Theory]
+    [InlineData("Vize_A.docx", "A")]
+    [InlineData("final-b.docx", "B")]
+    [InlineData("BIL101 Final (C).docx", "C")]
+    [InlineData("D kitapçığı.docx", "D")]
+    [InlineData("kitapcik_B_2026.docx", "B")]
+    [InlineData("Vize sinavi.docx", null)]
+    public void Dosya_adindan_kitapcik_harfi(string name, string? letter) =>
+        Assert.Equal(letter, DocxQuestionParser.LetterFromFileName(name));
+
+    [Fact]
+    public void Ust_bilgideki_kitapcik_harfi_kullanilir()
+    {
+        var doc = Docx.Make(Q(1, "x?", "a", "b").Concat(Q(2, "y?", "a", "b")).ToArray(), "Kitapçık: C");
+        var b = Assert.Single(DocxQuestionParser.Parse(doc, "sinav.docx"));
+        Assert.Equal("C", b.Letter);
+    }
+
+    [Fact]
+    public void Gecersiz_dosya_anlasilir_hata_verir()
+    {
+        var ex = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(Encoding.UTF8.GetBytes("düz metin"), "x.docx"));
+        Assert.Contains(".docx", ex.Message);
+        var ex2 = Assert.Throws<DocxParseException>(() => DocxQuestionParser.Parse(Docx.Make("Merhaba", "Soru yok"), "y.docx"));
+        Assert.Contains("soru bulunamadı", ex2.Message);
+    }
+}
+
+public class QuestionMatcherTests
+{
+    private static ParsedQuestion P(int no, string stem, params string[] o) => new(no, stem, o.ToList());
+
+    [Fact]
+    public void Karisik_sirali_kitapciklar_eslesir_farkli_soru_acikta_kalir()
+    {
+        var a = new[]
+        {
+            P(1, "Türkiye'nin başkenti neresidir?", "İstanbul", "Ankara", "İzmir"),
+            P(2, "Suyun kaynama noktası kaç derecedir?", "90", "100", "110"),
+            P(3, "Hangisi bir memelidir?", "Yunus", "Köpek balığı", "Ahtapot"),
+        };
+        var b = new[]
+        {
+            P(1, "Suyun kaynama noktası kaç derecedir?", "110", "100", "90"),   // şıklar karışık
+            P(2, "Hangisi bir sürüngendir?", "Kertenkele", "Kedi", "Kurbağa"),  // farklı soru
+            P(3, "Türkiyenin başkenti neresidir ?", "İstanbul", "Ankara", "İzmir"), // yazım farkı
+        };
+        var (m, _) = QuestionMatcher.Match(a, b);
+        Assert.Contains(m, x => x.RefNo == 1 && x.OtherNo == 3);
+        Assert.Contains(m, x => x.RefNo == 2 && x.OtherNo == 1);
+        Assert.DoesNotContain(m, x => x.RefNo == 3);
+        Assert.DoesNotContain(m, x => x.OtherNo == 2);
+    }
+
+    [Fact]
+    public void Ayni_kok_farkli_siklar_otomatik_eslesmez()
+    {
+        var s = QuestionMatcher.Similarity(
+            P(1, "Aşağıdakilerden hangisi doğrudur?", "Dünya düzdür", "Ay bir gezegendir", "Güneş bir yıldızdır"),
+            P(1, "Aşağıdakilerden hangisi doğrudur?", "Su yanıcıdır", "Demir mıknatısa yapışır", "Altın paslanır"));
+        Assert.True(s < QuestionMatcher.AutoThreshold);
+    }
+}
+
+public class GeminiServiceTests
+{
+    private sealed class FakeHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _f;
+        public HttpRequestMessage? Last;
+        public string? LastBody;
+        public FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> f) => _f = f;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            Last = r;
+            LastBody = r.Content == null ? null : await r.Content.ReadAsStringAsync(ct);
+            return _f(r);
+        }
+    }
+
+    private static (SinavDegerlendirme.Api.Services.GeminiService, FakeHandler) Make(int status, string body, string key = "test-key")
+    {
+        var h = new FakeHandler(_ => new HttpResponseMessage((System.Net.HttpStatusCode)status)
+            { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        var svc = new SinavDegerlendirme.Api.Services.GeminiService(new HttpClient(h),
+            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = key },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SinavDegerlendirme.Api.Services.GeminiService>.Instance);
+        return (svc, h);
+    }
+
+    private static readonly System.Text.Json.Nodes.JsonObject Schema = new() { ["type"] = "ARRAY" };
+
+    private static async Task<SinavDegerlendirme.Api.Services.ApiException> Fails(int status, string body, string key = "test-key")
+    {
+        var (svc, _) = Make(status, body, key);
+        return await Assert.ThrowsAsync<SinavDegerlendirme.Api.Services.ApiException>(() => svc.GenerateJsonAsync("x", Schema));
+    }
+
+    [Fact]
+    public async Task Basarili_yanit_json_olarak_doner_ve_istek_dogru_kurulur()
+    {
+        var (svc, h) = Make(200, """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"[{\"master_question_id\":1}]"}]}}]}""");
+        var node = await svc.GenerateJsonAsync("istem", Schema);
+        Assert.Equal(1, node[0]!["master_question_id"]!.GetValue<int>());
+        Assert.Contains("gemini-2.5-flash:generateContent", h.Last!.RequestUri!.ToString());
+        Assert.Equal("test-key", h.Last.Headers.GetValues("x-goog-api-key").Single());
+        Assert.Contains("\"responseMimeType\":\"application/json\"", h.LastBody);
+    }
+
+    [Fact] public async Task Anahtar_yoksa_istek_gonderilmez() => Assert.Equal("GEMINI_KEY_MISSING", (await Fails(200, "{}", key: " ")).Code);
+    [Fact] public async Task Gecersiz_anahtar() =>
+        Assert.Equal("GEMINI_KEY_INVALID", (await Fails(400, """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}""")).Code);
+    [Fact] public async Task Kota_doldu() => Assert.Equal("GEMINI_QUOTA", (await Fails(429, """{"error":{"code":429,"message":"Resource exhausted","status":"RESOURCE_EXHAUSTED"}}""")).Code);
+    [Fact] public async Task Sunucu_hatasi() => Assert.Equal("GEMINI_SERVER", (await Fails(503, "overloaded")).Code);
+    [Fact] public async Task Yarim_kalan_yanit() =>
+        Assert.Equal("GEMINI_TRUNCATED", (await Fails(200, """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"[{\"a\":"}]}}]}""")).Code);
+    [Fact] public async Task Gecersiz_json() =>
+        Assert.Equal("GEMINI_BAD_JSON", (await Fails(200, """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"bu json değil"}]}}]}""")).Code);
+    [Fact] public async Task Engellenen_istek() => Assert.Equal("GEMINI_BLOCKED", (await Fails(200, """{"promptFeedback":{"blockReason":"SAFETY"}}""")).Code);
+    [Fact] public async Task Bos_yanit() => Assert.Equal("GEMINI_EMPTY", (await Fails(200, """{"candidates":[]}""")).Code);
+}

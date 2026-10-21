@@ -146,14 +146,48 @@ export interface GradesData {
 }
 
 export interface Outcome { id: number; code: string; description: string }
-export interface QuestionOutcomeMap { questionNo: number; outcomeIds: number[] }
+export interface QuestionOutcomeMap { questionNo: number; outcomeIds: number[]; booklet?: string | null }
 export interface OutcomesData {
   courseCode: string;
   questionCount: number;
   outcomes: Outcome[];
   bolognaAvailable: number;
   map: QuestionOutcomeMap[];
+  /** Sınavın kitapçıkları (cevap anahtarından; açık uçluda ["A"]) */
+  booklets: string[];
 }
+
+// ---------------------------------------------------------------- Sınav ile otomatik eşleştirme
+export interface AutoQuestion { no: number; stem: string; options: string[] }
+export interface AutoBooklet {
+  key: number;
+  fileName: string;
+  letter: string | null;
+  /** "content" (dosya içi başlık), "filename" ya da null (bulunamadı, varsayıldı) */
+  letterSource: string | null;
+  questions: AutoQuestion[];
+  warnings: string[];
+}
+export interface AutoPair { otherKey: number; refNo: number; otherNo: number; score: number; method: "exact" | "similar" | "suggested" | "ai" | "manual" }
+export interface AutoParseResult {
+  booklets: AutoBooklet[];
+  matched: AutoPair[];
+  suggestions: AutoPair[];
+  examBooklets: string[];
+  examQuestionCount: number;
+  geminiConfigured: boolean;
+  warnings: string[];
+}
+export interface MasterQuestion { id: number; text: string; mappings: Record<string, number> }
+export interface AutoOutcomeItem {
+  master_question_id: number;
+  booklet_mappings: Record<string, number>;
+  matched_lo_code: string;
+  confidence_reason: string;
+  outcome_id: number;
+}
+export interface AutoAiPairs { pairs: AutoPair[] }
+export interface AutoOutcomeResult { items: AutoOutcomeItem[]; warnings: string[]; model: string }
 
 export interface ScoreSummary { count: number; mean: number; median: number; stdDev: number; min: number; max: number }
 export interface HistogramBin { label: string; from: number; to: number; count: number }
@@ -166,7 +200,7 @@ export interface QuestionStat {
   averageScore: number;
 }
 export interface BookletStats { booklet: string; studentCount: number; questions: QuestionStat[] }
-export interface OutcomeStat { code: string; description: string; questions: number[]; successRate: number }
+export interface OutcomeStat { code: string; description: string; questions: number[]; successRate: number; bookletQuestions?: Record<string, number[]> }
 export interface StudentAnswer { questionNo: number; given: string; correct: string; status: string; score: number; maxPoints: number }
 export interface ReportStudent {
   studentNo: string;

@@ -31,20 +31,7 @@ public class ReportService
             ? McBookletStats(exam, present, recs)
             : new List<BookletStatsDto> { OpenEndedStats(exam, present) };
 
-        // Öğrenme çıktısı başarısı: ilgili soruların doğru oranı ortalaması (soru numaraları A kitapçığına göre)
-        var mainQuestions = booklets.FirstOrDefault()?.Questions ?? new List<QuestionStatDto>();
-        var outcomeStats = exam.QuestionOutcomes
-            .Where(q => outcomes.ContainsKey(q.LearningOutcomeId))
-            .GroupBy(q => q.LearningOutcomeId)
-            .Select(g =>
-            {
-                var o = outcomes[g.Key];
-                var qs = g.Select(x => x.QuestionNo).Distinct().OrderBy(x => x).ToArray();
-                var rates = mainQuestions.Where(m => qs.Contains(m.QuestionNo)).Select(m => m.CorrectRate).ToList();
-                return new OutcomeStatDto(o.Code, o.Description, qs, rates.Count == 0 ? 0 : Math.Round(rates.Average(), 1));
-            })
-            .OrderBy(o => o.Code)
-            .ToList();
+        var outcomeStats = OutcomeStats(exam, booklets, outcomes);
 
         var students = exam.Results.OrderBy(r => r.StudentNo).Select(r => StudentDetail(exam, r, recs)).ToList();
 
@@ -57,6 +44,46 @@ public class ReportService
             outcomeStats,
             students,
             exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "");
+    }
+
+    /// <summary>
+    /// Öğrenme çıktısı başarısı. Her kitapçık kendi eşleştirmesiyle değerlendirilir:
+    /// kitapçıktaki ilgili soruların doğru oranı ortalaması alınır, kitapçıklar öğrenci sayısıyla ağırlıklandırılır.
+    /// </summary>
+    public static List<OutcomeStatDto> OutcomeStats(Exam exam, List<BookletStatsDto> booklets, Dictionary<int, LearningOutcome> outcomes)
+    {
+        string Norm(string b) => string.IsNullOrEmpty(b) ? "A" : b;
+        var statsByBooklet = booklets.ToDictionary(b => Norm(b.Booklet));
+        var first = booklets.Count > 0 ? Norm(booklets[0].Booklet) : "A";
+
+        return exam.QuestionOutcomes
+            .Where(q => outcomes.ContainsKey(q.LearningOutcomeId))
+            .GroupBy(q => q.LearningOutcomeId)
+            .Select(g =>
+            {
+                var o = outcomes[g.Key];
+                var perBooklet = g.GroupBy(x => x.Booklet)
+                    .OrderBy(x => x.Key)
+                    .ToDictionary(x => x.Key, x => x.Select(y => y.QuestionNo).Distinct().OrderBy(y => y).ToArray());
+
+                double weighted = 0, weight = 0, plain = 0; int plainN = 0;
+                foreach (var (bk, qs) in perBooklet)
+                {
+                    if (!statsByBooklet.TryGetValue(bk, out var st)) continue;
+                    var rates = st.Questions.Where(m => qs.Contains(m.QuestionNo)).Select(m => m.CorrectRate).ToList();
+                    if (rates.Count == 0) continue;
+                    var avg = rates.Average();
+                    weighted += avg * st.StudentCount;
+                    weight += st.StudentCount;
+                    plain += avg; plainN++;
+                }
+                // Hiç öğrenci yoksa (ör. tüm öğrenciler girmedi) kitapçık ortalamalarının düz ortalaması
+                var rate = weight > 0 ? weighted / weight : plainN > 0 ? plain / plainN : 0;
+                var mainQs = perBooklet.TryGetValue(first, out var f) ? f : perBooklet.Values.FirstOrDefault() ?? Array.Empty<int>();
+                return new OutcomeStatDto(o.Code, o.Description, mainQs, Math.Round(rate, 1), perBooklet);
+            })
+            .OrderBy(o => o.Code)
+            .ToList();
     }
 
     private static List<BookletStatsDto> McBookletStats(Exam exam, List<ExamResult> present, Dictionary<int, OpticalRecord> recs)

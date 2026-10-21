@@ -21,9 +21,15 @@ export function setToken(token: string | null) {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Sunucunun makinece okunabilir hata kodu (ör. GEMINI_QUOTA). */
+  code?: string;
+  /** Teknik ayrıntı (ham hata metni). */
+  detail?: string;
+  constructor(status: number, message: string, code?: string, detail?: string) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -45,20 +51,32 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     payload = JSON.stringify(body);
   }
 
-  const res = await fetch(`/api${url}`, { method, headers, body: payload });
+  let res: Response;
+  try {
+    res = await fetch(`/api${url}`, { method, headers, body: payload });
+  } catch (e) {
+    throw new ApiError(0, "Sunucuya bağlanılamadı. İnternet bağlantınızı ve sistemin çalıştığını kontrol edin.", "NETWORK", String(e));
+  }
 
   if (res.status === 401 && !url.startsWith("/auth/login")) onUnauthorized?.();
 
   if (!res.ok) {
     let message = `İşlem başarısız oldu (${res.status}).`;
+    let code: string | undefined;
+    let detail: string | undefined;
     try {
       const data = await res.json();
       if (data?.message) message = data.message;
       else if (data?.errors) message = Object.values(data.errors as Record<string, string[]>).flat().join(" ");
+      code = data?.code ?? undefined;
+      detail = data?.detail ?? undefined;
     } catch {
       if (res.status === 429) message = "Çok fazla deneme yapıldı. Lütfen bir dakika sonra tekrar deneyin.";
+      else if (res.status === 413) message = "Yüklenen dosyalar çok büyük.";
+      else if (res.status === 504) message = "Sunucu zamanında yanıt vermedi (zaman aşımı). Biraz sonra tekrar deneyin.";
+      else if (res.status === 502) message = "Sunucuya ulaşılamadı. Sistem çalışıyor mu kontrol edin.";
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, code, detail);
   }
 
   if (res.status === 204) return undefined as T;

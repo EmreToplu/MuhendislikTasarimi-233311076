@@ -182,10 +182,30 @@ cd backend
 dotnet test
 ```
 
-Testler optik ayrıştırma (kodlama, değişken soru sayısı, cevap anahtarı satırları), puanlama, öğrenci eşleştirme, harf notu sınırları, bütünleme kuralı ve istatistikleri kapsar. Her push'ta GitHub Actions üç işi çalıştırır: backend testleri, frontend derlemesi ve Docker imajlarının derlenmesi.
+Testler optik ayrıştırma (kodlama, değişken soru sayısı, cevap anahtarı satırları), Word soru ayrıştırma ve kitapçık eşleştirme, Gemini hata durumları, puanlama, öğrenci eşleştirme, harf notu sınırları, bütünleme kuralı ve istatistikleri kapsar. Her push'ta GitHub Actions üç işi çalıştırır: backend testleri, frontend derlemesi ve Docker imajlarının derlenmesi.
 
 ---
 
 ## 10. Bologna öğrenme çıktıları
 
 **Bologna'dan getir** düğmesi, `backend/SinavDegerlendirme.Api/Data/Seed/bologna.csv` dosyasındaki listeyi kullanır. Dosya biçimi: `DersKodu;ÖÇKodu;Açıklama`. Bu dosya yalnızca veritabanı ilk kez oluşturulurken okunur. Yeni dersler eklemek için dosyayı güncelleyin ve veritabanını sıfırlayın, ya da çıktıları sınav girişinin 5. adımında elle ekleyin.
+
+---
+
+## 11. Sınav ile otomatik eşleştirme (Word + Gemini)
+
+5. adımdaki **Sınav ile Otomatik Eşleştir** düğmesi 3 adımlı bir pencere açar:
+
+1. **Dosyalar** — sınav kitapçıkları Word (`.docx`) olarak yüklenir: kitapçık başına bir dosya (en fazla 4) ya da hepsi tek dosyada. Sorular `1.`, `1)`, `Soru 1` biçiminde ya da Word'ün numaralı listesiyle numaralanmış olmalıdır; soru metninin içinde geçen numaralı satırlar soru sayılmaz. Kitapçık harfi dosya adından (`Vize_A.docx`) ya da dosyadaki başlıktan (`A KİTAPÇIĞI`, `Kitapçık Türü: B`) bulunur; bulunamazsa varsayılan harf verilip kullanıcı uyarılır.
+2. **Kitapçık eşleştirme** — kitapçıklardaki aynı sorular metin benzerliğiyle bulunur (API kullanılmaz). Açıkta kalan sorular elle bağlanır ya da "bağımsız soru" işaretlenir; istenirse yalnızca açıkta kalanlar için Gemini'ye tek istek gönderilir.
+3. **Öğrenme çıktıları** — benzersiz sorular ve dersin tüm çıktıları **tek istekte** `gemini-2.5-flash` modeline gönderilir (yanıt `application/json` şemasıyla alınır). Her soru tek çıktıya bağlanır ve sonuç 5. adımdaki seçimlere işlenir; kalıcı olması için **Kaydet ve Analizi Gör** gerekir.
+
+Çok kitapçıklı sınavlarda çıktı eşleştirmesi her kitapçık için ayrı tutulur (5. adımdaki **Kitapçık** sekmeleri). Rapordaki çıktı başarısı her öğrencinin kendi kitapçığındaki eşleştirmeyle hesaplanır.
+
+**API anahtarı:** proje klasöründe `.env` dosyası oluşturup içine şu satırı yazın, sonra `guncelle.bat` ile yeniden başlatın:
+
+```
+GEMINI_API_KEY=buraya-anahtarınız
+```
+
+Anahtar `.gitignore` sayesinde depoya girmez. Docker olmadan çalıştırırken `appsettings.json → Gemini:ApiKey` ya da `Gemini__ApiKey` ortam değişkeni kullanılır. Hatalar (anahtar yok/geçersiz, kota, zaman aşımı, yarım yanıt…) pencerede kodu ve teknik ayrıntısıyla gösterilir ve API günlüğüne yazılır.

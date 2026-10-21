@@ -1,0 +1,582 @@
+import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { api, ApiError } from "../../api/client";
+import type { AutoAiPairs, AutoBooklet, AutoOutcomeItem, AutoOutcomeResult, AutoPair, AutoParseResult, Exam, MasterQuestion, Outcome } from "../../api/types";
+import { useToast } from "../../components/feedback";
+import { Alert } from "../../components/ui";
+
+/**
+ * "Sınav ile Otomatik Eşleştir" penceresi — 3 adım:
+ *  1) Word (.docx) kitapçıklarını yükle   2) kitapçıklar arası soru eşleştirme / çakışma çözümü
+ *  3) benzersiz soruları tek Gemini isteğiyle öğrenme çıktılarına eşleştir → 5. adımdaki seçimlere işlenir.
+ */
+interface Props {
+  exam: Exam;
+  outcomes: Outcome[];
+  examBooklets: string[];
+  questionCount: number;
+  onClose: () => void;
+  onApply: (items: AutoOutcomeItem[]) => void;
+}
+
+const LETTERS = ["A", "B", "C", "D"];
+const MAX_FILES = 4;
+type Choice = "" | "ind" | `${number}`;
+
+const fullText = (q: { stem: string; options: string[] }) =>
+  q.options.length ? `${q.stem}\n${q.options.map((o, i) => `${String.fromCharCode(65 + i)}) ${o}`).join("\n")}` : q.stem;
+const snippet = (q: { stem: string; options: string[] } | undefined, n = 70) => {
+  const t = (q?.stem || q?.options.join(" · ") || "(metin okunamadı)").replace(/\s+/g, " ");
+  return t.length > n ? t.slice(0, n) + "…" : t;
+};
+
+export default function AutoMatchModal({ exam, outcomes, examBooklets, questionCount, onClose, onApply }: Props) {
+  const toast = useToast();
+  const [stage, setStage] = useState<1 | 2 | 3>(1);
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+
+  const [parsed, setParsed] = useState<AutoParseResult | null>(null);
+  const [letters, setLetters] = useState<Record<number, string>>({});
+  const [pairs, setPairs] = useState<AutoPair[]>([]);
+  const [choices, setChoices] = useState<Record<string, Choice>>({}); // `${key}:${no}` → seçim
+  const [showMatched, setShowMatched] = useState(false);
+  const [result, setResult] = useState<AutoOutcomeResult | null>(null);
+
+  // ---------------------------------------------------------------- 1) dosyalar
+  const addFiles = (list: FileList | File[]) => {
+    const arr = Array.from(list);
+    const bad = arr.filter((f) => !f.name.toLowerCase().endsWith(".docx"));
+    const good = arr.filter((f) => f.name.toLowerCase().endsWith(".docx"));
+    const merged = [...files, ...good.filter((g) => !files.some((f) => f.name === g.name && f.size === g.size))];
+    const msgs: string[] = [];
+    if (bad.length) msgs.push(`${bad.map((f) => f.name).join(", ")} eklenmedi: yalnızca Word (.docx) dosyaları kabul edilir.`);
+    if (merged.length > MAX_FILES) msgs.push(`En fazla ${MAX_FILES} dosya yüklenebilir.`);
+    setFileError(msgs.join(" ") || null);
+    setFiles(merged.slice(0, MAX_FILES));
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
+  };
+
+  const parse = useMutation({
+    mutationFn: () => {
+      const fd = new FormData();
+      files.forEach((f) => fd.append("files", f));
+      return api.post<AutoParseResult>(`/exams/${exam.id}/auto-match/parse`, fd);
+    },
+    onSuccess: (r) => {
+      setParsed(r);
+      setLetters(Object.fromEntries(r.booklets.map((b) => [b.key, b.letter ?? "A"])));
+      setPairs(r.matched);
+      setChoices({});
+      setResult(null);
+      outcome.reset();
+      const single = r.booklets.length === 1;
+      const clean = r.warnings.length === 0 && r.booklets.every((b) => b.warnings.length === 0);
+      setStage(single && clean ? 3 : 2);
+    },
+  });
+
+  // ---------------------------------------------------------------- 2) kitapçıklar arası eşleştirme
+  const booklets = parsed?.booklets ?? [];
+  const ref = booklets[0];
+  const others = booklets.slice(1);
+  const letterOf = (key: number) => letters[key] ?? "?";
+  const dupLetters = useMemo(() => {
+    const vals = Object.values(letters);
+    return [...new Set(vals.filter((v, i) => vals.indexOf(v) !== i))];
+  }, [letters]);
+  const notInExam = booklets.filter((b) => !examBooklets.includes(letterOf(b.key)));
+
+  const pairOf = (key: number, otherNo: number) => pairs.find((p) => p.otherKey === key && p.otherNo === otherNo);
+  const refTaken = (key: number, refNo: number) => pairs.some((p) => p.otherKey === key && p.refNo === refNo);
+  const unmatchedOf = (b: AutoBooklet) => b.questions.filter((q) => !pairOf(b.key, q.no));
+  const unmatchedRefOf = (key: number) => (ref?.questions ?? []).filter((q) => !refTaken(key, q.no));
+  const suggestionFor = (key: number, otherNo: number) =>
+    parsed?.suggestions.find((s) => s.otherKey === key && s.otherNo === otherNo && !refTaken(key, s.refNo));
+
+  const unresolved = others.flatMap((b) => unmatchedOf(b).filter((q) => !choices[`${b.key}:${q.no}`]).map((q) => ({ key: b.key, no: q.no })));
+  const totalUnmatched = others.reduce((n, b) => n + unmatchedOf(b).length, 0);
+
+  const choose = (key: number, otherNo: number, value: Choice) => {
+    if (value === "" || value === "ind") {
+      setChoices((c) => ({ ...c, [`${key}:${otherNo}`]: value }));
+      return;
+    }
+    const refNo = Number(value);
+    setPairs((ps) => [...ps.filter((p) => !(p.otherKey === key && (p.otherNo === otherNo || p.refNo === refNo))),
+      { otherKey: key, refNo, otherNo, score: 0, method: "manual" }]);
+    setChoices((c) => {
+      const n = { ...c };
+      delete n[`${key}:${otherNo}`];
+      return n;
+    });
+  };
+  const unlink = (p: AutoPair) => setPairs((ps) => ps.filter((x) => x !== p));
+  const applySuggestions = () => {
+    others.forEach((b) => unmatchedOf(b).forEach((q) => {
+      if (choices[`${b.key}:${q.no}`]) return;
+      const s = suggestionFor(b.key, q.no);
+      if (s) setPairs((ps) => ps.some((x) => x.otherKey === b.key && (x.refNo === s.refNo || x.otherNo === s.otherNo)) ? ps : [...ps, { ...s, method: "suggested" }]);
+    }));
+  };
+  const markRestIndependent = () =>
+    setChoices((c) => ({ ...c, ...Object.fromEntries(unresolved.map((u) => [`${u.key}:${u.no}`, "ind" as Choice])) }));
+
+  const aiPairs = useMutation({
+    mutationFn: () => api.post<AutoAiPairs>(`/exams/${exam.id}/auto-match/ai-pairs`, {
+      booklets: [
+        { key: 0, questions: (ref?.questions ?? []).filter((q) => others.some((b) => !refTaken(b.key, q.no))) },
+        ...others.map((b) => ({ key: b.key, questions: unmatchedOf(b).filter((q) => choices[`${b.key}:${q.no}`] !== "ind") })),
+      ],
+    }),
+    onSuccess: (r) => {
+      let added = 0;
+      setPairs((ps) => {
+        const next = [...ps];
+        for (const p of r.pairs) {
+          if (next.some((x) => x.otherKey === p.otherKey && (x.refNo === p.refNo || x.otherNo === p.otherNo))) continue;
+          next.push(p);
+          added++;
+        }
+        return next;
+      });
+      if (r.pairs.length === 0) toast.info("Gemini açıkta kalan sorular için eşleşme bulamadı. Elle eşleştirin ya da bağımsız işaretleyin.", 5000);
+      else toast.success(`Gemini ${r.pairs.length} eşleşme önerdi; listede "Yapay zekâ" etiketiyle görünüyor. Kontrol edin.`, 5000);
+      void added;
+    },
+  });
+
+  // ---------------------------------------------------------------- 3) benzersiz sorular → ÖÇ
+  const masters: MasterQuestion[] = useMemo(() => {
+    if (!ref) return [];
+    let id = 1;
+    const list: MasterQuestion[] = [];
+    for (const q of ref.questions) {
+      const mappings: Record<string, number> = { [letterOf(ref.key)]: q.no };
+      for (const b of others) {
+        const p = pairs.find((x) => x.otherKey === b.key && x.refNo === q.no);
+        if (p) mappings[letterOf(b.key)] = p.otherNo;
+      }
+      list.push({ id: id++, text: fullText(q), mappings });
+    }
+    for (const b of others)
+      for (const q of b.questions)
+        if (!pairOf(b.key, q.no) && choices[`${b.key}:${q.no}`] === "ind")
+          list.push({ id: id++, text: fullText(q), mappings: { [letterOf(b.key)]: q.no } });
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ref, others, pairs, choices, letters]);
+
+  const outcome = useMutation({
+    mutationFn: () => api.post<AutoOutcomeResult>(`/exams/${exam.id}/auto-match/outcomes`, { questions: masters }),
+    onSuccess: (r) => {
+      setResult(r);
+      onApply(r.items);
+      const n = r.items.reduce((s, it) => s + Object.keys(it.booklet_mappings).length, 0);
+      toast.success(`Eşleştirme tamamlandı: ${r.items.length} soru öğrenme çıktılarına bağlandı (${n} kitapçık sorusu işaretlendi).`, 5000);
+    },
+  });
+
+  // Gemini çalışırken pencere kapanmasın
+  const busy = parse.isPending || outcome.isPending || aiPairs.isPending;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
+
+  const canGo2to3 = dupLetters.length === 0 && unresolved.length === 0 && notInExam.length < booklets.length;
+  const outcomeCodeCount = (code: string) => result?.items.filter((i) => i.matched_lo_code === code).length ?? 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="card flex max-h-[92vh] w-full max-w-3xl flex-col" role="dialog" aria-modal="true" aria-label="Sınav ile Otomatik Eşleştir">
+        {/* Başlık + adım göstergesi */}
+        <div className="border-b border-stone-200 px-6 pb-4 pt-5">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-lg">Sınav ile Otomatik Eşleştir</h2>
+              <p className="mt-0.5 text-sm text-stone-500">Sınav kitapçıklarını yükleyin; sorular öğrenme çıktılarıyla otomatik eşleştirilsin.</p>
+            </div>
+            <button className="rounded p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-40" onClick={onClose} disabled={busy} aria-label="Kapat">✕</button>
+          </div>
+          <Stepper stage={stage} />
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          {/* ------------------------------------------------ ADIM 1 */}
+          {stage === 1 && (
+            <div className="space-y-4">
+              <label
+                onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+                onDragLeave={() => setOver(false)}
+                onDrop={onDrop}
+                className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
+                  over ? "border-orange-400 bg-orange-50" : "border-stone-300 bg-stone-50/50 hover:border-orange-300 hover:bg-orange-50/40"}`}>
+                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white text-orange-500 shadow-sm ring-1 ring-stone-200">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
+                    <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                  </svg>
+                </span>
+                <span className="mt-3 text-sm font-semibold text-stone-900">Word dosyalarını sürükleyip bırakın</span>
+                <span className="mt-0.5 text-sm text-stone-500">ya da <span className="font-medium text-orange-600">göz atın</span> · yalnızca .docx · en fazla 4 dosya</span>
+                <input type="file" accept=".docx" multiple className="hidden"
+                  onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+              </label>
+
+              {files.length > 0 && (
+                <ul className="divide-y divide-stone-100 rounded-xl border border-stone-200">
+                  {files.map((f) => (
+                    <li key={f.name + f.size} className="flex items-center gap-3 px-4 py-2.5">
+                      <DocIcon />
+                      <span className="min-w-0 flex-1 truncate text-sm text-stone-800">{f.name}</span>
+                      <span className="text-xs tabular-nums text-stone-400">{(f.size / 1024).toFixed(0)} KB</span>
+                      <button className="rounded p-1 text-stone-400 hover:bg-red-50 hover:text-red-600" aria-label={`${f.name} dosyasını kaldır`}
+                        onClick={() => setFiles((fs) => fs.filter((x) => x !== f))}>✕</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {fileError && <Alert kind="warning">{fileError}</Alert>}
+
+              <div className="rounded-xl bg-stone-50 px-4 py-3 text-xs leading-relaxed text-stone-500">
+                <b className="text-stone-700">Kitapçık başına bir dosya</b> (A, B, C, D) yükleyebilir ya da tüm kitapçıkları <b className="text-stone-700">tek dosyada</b> verebilirsiniz.
+                Sorular <b className="text-stone-700">1, 2, 3 …</b> diye numaralı olmalıdır. Kitapçık harfinin doğru tanınması için dosya adına harf ekleyin
+                (ör. <code className="rounded bg-white px-1">Vize_A.docx</code>) ya da her kitapçığın başına <code className="rounded bg-white px-1">A KİTAPÇIĞI</code> yazın.
+                {examBooklets.length > 1 && <> Bu sınavın kitapçıkları: <b className="text-stone-700">{examBooklets.join(", ")}</b>.</>}
+              </div>
+              <ErrorBox error={parse.error} />
+            </div>
+          )}
+
+          {/* ------------------------------------------------ ADIM 2 */}
+          {stage === 2 && parsed && (
+            <div className="space-y-5">
+              <section>
+                <h3 className="text-sm font-semibold text-stone-900">Okunan kitapçıklar</h3>
+                <p className="mt-0.5 text-xs text-stone-500">Kitapçık harflerini kontrol edin; yanlışsa listeden değiştirin.</p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {booklets.map((b) => (
+                    <div key={b.key} className="rounded-xl border border-stone-200 p-3">
+                      <div className="flex items-center gap-3">
+                        <select className="input w-16 py-1.5 text-center font-semibold" value={letterOf(b.key)} aria-label="Kitapçık harfi"
+                          onChange={(e) => setLetters((l) => ({ ...l, [b.key]: e.target.value }))}>
+                          {LETTERS.map((l) => <option key={l} value={l}>{l}</option>)}
+                        </select>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-medium text-stone-800" title={b.fileName}>{b.fileName}</div>
+                          <div className="text-xs text-stone-500">
+                            <span className={b.questions.length === questionCount ? "" : "font-medium text-amber-700"}>{b.questions.length} soru</span>
+                            {" · "}{b.letterSource === "content" ? "harf dosya içinden bulundu" : b.letterSource === "filename" ? "harf dosya adından bulundu" : "harf varsayıldı"}
+                          </div>
+                        </div>
+                      </div>
+                      {b.warnings.length > 0 && (
+                        <ul className="mt-2 space-y-1">{b.warnings.map((w, i) => <li key={i} className="rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">{w}</li>)}</ul>
+                      )}
+                      {!examBooklets.includes(letterOf(b.key)) && (
+                        <div className="mt-2 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">{letterOf(b.key)} kitapçığı cevap anahtarında yok; bu kitapçık doldurulmaz.</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 space-y-2">
+                  {parsed.warnings.map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
+                  {dupLetters.length > 0 && <Alert kind="error">Aynı harf birden fazla kitapçıkta seçili ({dupLetters.join(", ")}). Her kitapçığa farklı harf verin.</Alert>}
+                </div>
+              </section>
+
+              {others.length === 0 ? (
+                <Alert kind="info">Tek kitapçık yüklendi; kitapçıklar arası eşleştirme gerekmiyor. Devam edebilirsiniz.</Alert>
+              ) : (
+                <>
+                  <section className="rounded-xl border border-stone-200">
+                    <button className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left" onClick={() => setShowMatched((s) => !s)}>
+                      <span className="flex items-center gap-2 text-sm">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-[11px] text-emerald-700">✓</span>
+                        <b className="text-stone-900">{pairs.length}</b>
+                        <span className="text-stone-600">soru kitapçıklar arasında eşleşti</span>
+                      </span>
+                      <span className="text-xs text-stone-400">{showMatched ? "Gizle ▲" : "Göster ▼"}</span>
+                    </button>
+                    {showMatched && (
+                      <div className="max-h-64 overflow-y-auto border-t border-stone-100">
+                        <table className="w-full text-sm">
+                          <tbody className="divide-y divide-stone-100">
+                            {[...pairs].sort((a, b) => a.otherKey - b.otherKey || a.refNo - b.refNo).map((p) => (
+                              <tr key={`${p.otherKey}-${p.refNo}-${p.otherNo}`}>
+                                <td className="whitespace-nowrap py-2 pl-4 pr-2 font-medium tabular-nums text-stone-800">
+                                  {letterOf(0)}-{p.refNo} <span className="text-stone-300">↔</span> {letterOf(p.otherKey)}-{p.otherNo}
+                                </td>
+                                <td className="w-full max-w-0 truncate px-2 py-2 text-xs text-stone-500">{snippet(ref?.questions.find((q) => q.no === p.refNo), 90)}</td>
+                                <td className="whitespace-nowrap px-2 py-2 text-right"><MethodBadge p={p} /></td>
+                                <td className="py-2 pr-3 text-right">
+                                  <button className="rounded px-1.5 text-xs text-stone-400 hover:bg-red-50 hover:text-red-600" title="Eşleşmeyi kaldır" onClick={() => unlink(p)}>✕</button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
+
+                  {totalUnmatched > 0 ? (
+                    <section>
+                      <div className="flex flex-wrap items-end justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-semibold text-stone-900">Açıkta kalan sorular</h3>
+                          <p className="mt-0.5 text-xs text-stone-500">
+                            Her soru için {letterOf(0)} kitapçığındaki karşılığını seçin ya da kitapçığa özel <b>bağımsız soru</b> olarak işaretleyin.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {parsed.suggestions.length > 0 && <button className="btn-outline btn-sm" onClick={applySuggestions}>Önerileri uygula</button>}
+                          {parsed.geminiConfigured && (
+                            <button className="btn-outline btn-sm" disabled={aiPairs.isPending} onClick={() => aiPairs.mutate()}>
+                              {aiPairs.isPending ? "Gemini bakıyor…" : "Yapay zekâ ile dene"}
+                            </button>
+                          )}
+                          {unresolved.length > 0 && <button className="btn-outline btn-sm" onClick={markRestIndependent}>Kalanları bağımsız say</button>}
+                        </div>
+                      </div>
+                      <ErrorBox error={aiPairs.error} />
+                      <div className="mt-3 space-y-4">
+                        {others.map((b) => {
+                          const list = unmatchedOf(b);
+                          if (list.length === 0) return null;
+                          const freeRef = unmatchedRefOf(b.key);
+                          return (
+                            <div key={b.key} className="rounded-xl border border-stone-200">
+                              <div className="flex items-center justify-between border-b border-stone-100 bg-stone-50/70 px-4 py-2 text-xs text-stone-600">
+                                <span><b className="text-stone-800">{letterOf(b.key)} kitapçığı</b> · {list.length} soru açıkta</span>
+                                {freeRef.length > 0 && <span>{letterOf(0)}'da karşılıksız: {freeRef.map((q) => q.no).join(", ")}</span>}
+                              </div>
+                              <ul className="divide-y divide-stone-100">
+                                {list.map((q) => {
+                                  const v = choices[`${b.key}:${q.no}`] ?? "";
+                                  const sug = suggestionFor(b.key, q.no);
+                                  return (
+                                    <li key={q.no} className="grid gap-2 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_15rem] sm:items-center">
+                                      <div className="min-w-0">
+                                        <div className="text-sm text-stone-800"><b className="tabular-nums">{letterOf(b.key)}-{q.no}</b> <span className="text-stone-600">{snippet(q, 110)}</span></div>
+                                        {sug && v === "" && (
+                                          <button className="mt-1 text-xs text-orange-700 hover:underline" onClick={() => choose(b.key, q.no, `${sug.refNo}`)}>
+                                            Öneri: {letterOf(0)}-{sug.refNo} (%{Math.round(sug.score * 100)} benzer) — kullan
+                                          </button>
+                                        )}
+                                      </div>
+                                      <select className={`input py-1.5 text-sm ${v === "" ? "border-amber-300" : ""}`} value={v}
+                                        aria-label={`${letterOf(b.key)}-${q.no} sorusunun karşılığı`}
+                                        onChange={(e) => choose(b.key, q.no, e.target.value as Choice)}>
+                                        <option value="">Seçin…</option>
+                                        <option value="ind">Bağımsız soru (yalnızca {letterOf(b.key)})</option>
+                                        {freeRef.length > 0 && (
+                                          <optgroup label={`${letterOf(0)} kitapçığındaki karşılığı`}>
+                                            {freeRef.map((r) => <option key={r.no} value={r.no}>{letterOf(0)}-{r.no} · {snippet(r, 40)}</option>)}
+                                          </optgroup>
+                                        )}
+                                      </select>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ) : (
+                    <Alert kind="success">Tüm sorular kitapçıklar arasında eşleşti.</Alert>
+                  )}
+                  {(ref?.questions ?? []).some((q) => others.some((b) => !refTaken(b.key, q.no))) && unresolved.length === 0 && (
+                    <p className="text-xs text-stone-500">
+                      {letterOf(0)} kitapçığında diğer kitapçıkta karşılığı olmayan sorular yalnızca {letterOf(0)} kitapçığı için eşleştirilir.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* ------------------------------------------------ ADIM 3 */}
+          {stage === 3 && parsed && (
+            <div className="space-y-4">
+              {!result && (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Fact label="Benzersiz soru" value={masters.length} />
+                    <Fact label="Kitapçık" value={booklets.map((b) => letterOf(b.key)).sort().join(", ")} />
+                    <Fact label="Öğrenme çıktısı" value={outcomes.length} />
+                  </div>
+                  <p className="text-sm text-stone-600">
+                    Tüm sorular ve dersin öğrenme çıktıları <b>tek istekte</b> Gemini'ye gönderilir; her soru en uygun <b>tek</b> çıktıyla eşleştirilir.
+                    Sonuç 5. adımdaki seçimlere işlenir, kaydetmeden önce düzeltebilirsiniz.
+                  </p>
+                  <div className="max-h-40 overflow-y-auto rounded-xl border border-stone-200 px-4 py-2">
+                    {outcomes.map((o) => (
+                      <div key={o.id} className="flex gap-2 py-1 text-sm">
+                        <span className="shrink-0 rounded-md bg-orange-50 px-1.5 py-0.5 text-xs font-semibold text-orange-700">{o.code}</span>
+                        <span className="text-stone-700">{o.description}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {!parsed.geminiConfigured && (
+                    <Alert kind="warning">
+                      Gemini API anahtarı henüz tanımlı değil. Proje klasöründeki <code>.env</code> dosyasına <code>GEMINI_API_KEY=…</code> satırını ekleyip sistemi <code>guncelle.bat</code> ile yeniden başlatın.
+                    </Alert>
+                  )}
+                  {outcome.isPending && (
+                    <div className="flex items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-orange-300 border-t-orange-600" />
+                      Gemini soruları öğrenme çıktılarıyla eşleştiriyor… (soru sayısına göre 10–60 saniye)
+                    </div>
+                  )}
+                  <ErrorBox error={outcome.error} />
+                </>
+              )}
+
+              {result && (
+                <>
+                  <Alert kind="success">
+                    <b>Eşleştirme başarılı.</b> {result.items.length} soru öğrenme çıktılarıyla eşleştirildi ve 5. adımdaki seçimlere işlendi.
+                    Kontrol edip <b>Kaydet ve Analizi Gör</b> ile kaydedin.
+                  </Alert>
+                  {result.warnings.map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
+                  <div className="flex flex-wrap gap-2">
+                    {outcomes.map((o) => (
+                      <span key={o.id} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 py-1 text-xs">
+                        <b className="text-orange-700">{o.code}</b><span className="tabular-nums text-stone-500">{outcomeCodeCount(o.code)} soru</span>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="max-h-80 overflow-y-auto rounded-xl border border-stone-200">
+                    <table className="w-full text-sm">
+                      <thead className="sticky top-0 bg-stone-50 text-left text-xs text-stone-500">
+                        <tr><th className="px-4 py-2 font-medium">Soru</th><th className="px-2 py-2 font-medium">Çıktı</th><th className="px-2 py-2 pr-4 font-medium">Gerekçe</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {result.items.map((it) => (
+                          <tr key={it.master_question_id} className="align-top">
+                            <td className="whitespace-nowrap px-4 py-2 font-medium tabular-nums text-stone-800">
+                              {Object.entries(it.booklet_mappings).sort().map(([b, n]) => `${b}-${n}`).join(" · ")}
+                            </td>
+                            <td className="px-2 py-2"><span className="rounded-md bg-orange-50 px-1.5 py-0.5 text-xs font-semibold text-orange-700">{it.matched_lo_code}</span></td>
+                            <td className="px-2 py-2 pr-4 text-xs text-stone-600">{it.confidence_reason}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Alt çubuk */}
+        <div className="flex items-center justify-between gap-2 border-t border-stone-200 px-6 py-3">
+          <div>
+            {stage === 2 && <button className="btn-outline" onClick={() => setStage(1)}>← Dosyalar</button>}
+            {stage === 3 && !result && <button className="btn-outline" disabled={outcome.isPending} onClick={() => setStage(2)}>← Kitapçıklar</button>}
+          </div>
+          <div className="flex items-center gap-2">
+            {stage === 2 && unresolved.length > 0 && <span className="text-xs text-amber-700">{unresolved.length} soru için seçim yapın</span>}
+            {stage === 1 && (
+              <button className="btn-primary" disabled={files.length === 0 || parse.isPending} onClick={() => parse.mutate()}>
+                {parse.isPending ? "Okunuyor…" : "Soruları Oku →"}
+              </button>
+            )}
+            {stage === 2 && (
+              <button className="btn-primary" disabled={!canGo2to3} onClick={() => setStage(3)}>Eşleştirmeyi Onayla →</button>
+            )}
+            {stage === 3 && !result && (
+              <button className="btn-primary" disabled={outcome.isPending || masters.length === 0} onClick={() => outcome.mutate()}>
+                {outcome.isPending ? "Eşleştiriliyor…" : outcome.isError ? "Tekrar Dene" : "Öğrenme Çıktılarını Eşleştir"}
+              </button>
+            )}
+            {stage === 3 && result && <button className="btn-primary" onClick={onClose}>Tamam</button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Stepper({ stage }: { stage: number }) {
+  const steps = ["Dosyalar", "Kitapçık eşleştirme", "Öğrenme çıktıları"];
+  return (
+    <ol className="mt-4 flex items-center gap-2 text-xs">
+      {steps.map((t, i) => {
+        const n = i + 1;
+        const done = n < stage, active = n === stage;
+        return (
+          <li key={t} className="flex flex-1 items-center gap-2">
+            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
+              done ? "bg-emerald-500 text-white" : active ? "bg-orange-500 text-white" : "bg-stone-100 text-stone-400"}`}>{done ? "✓" : n}</span>
+            <span className={`whitespace-nowrap ${active ? "font-semibold text-stone-900" : `hidden sm:inline ${done ? "text-stone-600" : "text-stone-400"}`}`}>{t}</span>
+            {n < steps.length && <span className={`h-px flex-1 ${done ? "bg-emerald-300" : "bg-stone-200"}`} />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-stone-200 px-4 py-2.5">
+      <div className="text-xs text-stone-500">{label}</div>
+      <div className="mt-0.5 text-lg font-semibold tabular-nums text-stone-900">{value}</div>
+    </div>
+  );
+}
+
+function MethodBadge({ p }: { p: AutoPair }) {
+  const m: Record<AutoPair["method"], [string, string]> = {
+    exact: ["Birebir", "bg-emerald-50 text-emerald-700"],
+    similar: [`%${Math.round(p.score * 100)} benzer`, "bg-sky-50 text-sky-700"],
+    suggested: ["Öneri", "bg-amber-50 text-amber-800"],
+    ai: ["Yapay zekâ", "bg-violet-50 text-violet-700"],
+    manual: ["Elle", "bg-stone-100 text-stone-600"],
+  };
+  const [t, c] = m[p.method];
+  return <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${c}`}>{t}</span>;
+}
+
+/** Hata mesajı + kod + açılır teknik ayrıntı (hataların yakalanabilmesi için). */
+function ErrorBox({ error }: { error: unknown }) {
+  const [open, setOpen] = useState(false);
+  if (!error) return null;
+  const e = error instanceof ApiError ? error : null;
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+      <div className="font-medium">{msg}</div>
+      {(e?.code || e?.detail || e?.status) && (
+        <div className="mt-1 text-xs text-red-700/80">
+          {e?.code && <span className="mr-2 rounded bg-white/70 px-1.5 py-0.5 font-mono">{e.code}</span>}
+          {e?.status ? <span className="mr-2">HTTP {e.status}</span> : null}
+          {e?.detail && <button className="underline" onClick={() => setOpen((o) => !o)}>{open ? "Teknik ayrıntıyı gizle" : "Teknik ayrıntı"}</button>}
+        </div>
+      )}
+      {open && e?.detail && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-white/70 p-2 font-mono text-[11px] text-red-900">{e.detail}</pre>}
+    </div>
+  );
+}
+
+function DocIcon() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden className="shrink-0">
+      <path d="M10 3h14l9 9v23a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="#fff" stroke="#2563eb" strokeWidth="1.6" />
+      <path d="M24 3v7a2 2 0 0 0 2 2h7" fill="none" stroke="#2563eb" strokeWidth="1.6" />
+      <rect x="4" y="22" width="24" height="11" rx="2" fill="#2563eb" />
+      <text x="16" y="30" textAnchor="middle" fontSize="7" fontWeight="700" fill="#fff" fontFamily="Inter, sans-serif">DOCX</text>
+    </svg>
+  );
+}

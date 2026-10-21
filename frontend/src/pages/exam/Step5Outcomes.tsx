@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Outcome, OutcomesData } from "../../api/types";
+import type { AutoOutcomeItem, Outcome, OutcomesData } from "../../api/types";
 import { useConfirm } from "../../components/feedback";
+import AutoMatchModal from "./AutoMatchModal";
 import { Alert, ErrorText, Spinner } from "../../components/ui";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 
@@ -13,8 +14,13 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const key = ["outcomes", exam.id];
   const data = useQuery({ queryKey: key, queryFn: () => api.get<OutcomesData>(`/exams/${exam.id}/outcomes`), staleTime: 0 });
 
-  // soru no → seçili çıktı id'leri
-  const [map, setMap] = useState<Record<number, Set<number>>>({});
+  // kitapçık → soru no → seçili çıktı id'leri (kitapçıklarda soru sırası farklı olduğu için ayrı ayrı)
+  const [maps, setMaps] = useState<Record<string, Record<number, Set<number>>>>({});
+  const [booklet, setBooklet] = useState("A");
+  const [autoOpen, setAutoOpen] = useState(false);
+  const map = maps[booklet] ?? {};
+  const setMap = (fn: (m: Record<number, Set<number>>) => Record<number, Set<number>>) =>
+    setMaps((all) => ({ ...all, [booklet]: fn(all[booklet] ?? {}) }));
   const [code, setCode] = useState("");
   const [desc, setDesc] = useState("");
   const confirm = useConfirm();
@@ -28,11 +34,17 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
 
   useEffect(() => {
     if (!data.data) return;
-    setMap((prev) => {
+    const bks = data.data.booklets?.length ? data.data.booklets : ["A"];
+    setBooklet((b) => (bks.includes(b) ? b : bks[0]));
+    setMaps((prev) => {
       if (Object.keys(prev).length > 0) return prev; // ekrandaki seçimleri koru
-      const m: Record<number, Set<number>> = {};
-      data.data.map.forEach((x) => (m[x.questionNo] = new Set(x.outcomeIds)));
-      return m;
+      const all: Record<string, Record<number, Set<number>>> = {};
+      bks.forEach((b) => (all[b] = {}));
+      data.data.map.forEach((x) => {
+        const b = x.booklet || "A";
+        (all[b] ??= {})[x.questionNo] = new Set(x.outcomeIds);
+      });
+      return all;
     });
   }, [data.data]);
 
@@ -49,7 +61,8 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const remove = useMutation({
     mutationFn: (id: number) => api.del(`/courses/${exam.courseId}/outcomes/${id}`),
     onSuccess: (_r, id) => {
-      setMap((m) => Object.fromEntries(Object.entries(m).map(([q, s]) => [q, new Set([...s].filter((x) => x !== id))])));
+      setMaps((all) => Object.fromEntries(Object.entries(all).map(([b, m]) => [b,
+        Object.fromEntries(Object.entries(m).map(([q, s]) => [q, new Set([...s].filter((x) => x !== id))]))])));
       refresh();
     },
   });
@@ -59,7 +72,8 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   });
   const save = useMutation({
     mutationFn: () => api.put(`/exams/${exam.id}/outcomes`, {
-      map: Object.entries(map).map(([q, s]) => ({ questionNo: Number(q), outcomeIds: [...s] })),
+      map: Object.entries(maps).flatMap(([b, m]) =>
+        Object.entries(m).map(([q, s]) => ({ booklet: b, questionNo: Number(q), outcomeIds: [...s] }))),
     }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["exam", String(exam.id)] });
@@ -72,6 +86,21 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   if (data.error) return <ErrorText error={data.error} />;
   const d = data.data!;
   const questions = Array.from({ length: d.questionCount }, (_, i) => i + 1);
+  const booklets = d.booklets?.length ? d.booklets : ["A"];
+  const multi = booklets.length > 1;
+  const mappedIn = (b: string) => questions.filter((q) => maps[b]?.[q]?.size).length;
+
+  /** Gemini sonucunu seçimlere işler: her kitapçıktaki soruya tek çıktı (öncekinin yerine). */
+  const applyAuto = (items: AutoOutcomeItem[]) =>
+    setMaps((all) => {
+      const next = { ...all };
+      for (const it of items)
+        for (const [b, q] of Object.entries(it.booklet_mappings)) {
+          if (!booklets.includes(b) || q < 1 || q > d.questionCount) continue;
+          next[b] = { ...(next[b] ?? {}), [q]: new Set([it.outcome_id]) };
+        }
+      return next;
+    });
 
   const setOne = (q: number, id: number, on: boolean) =>
     setMap((m) => {
@@ -101,6 +130,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const canAdd = code.trim() !== "" && desc.trim() !== "" && !add.isPending;
   const unmapped = questions.filter((q) => !(map[q]?.size));
   const mappedCount = questions.length - unmapped.length;
+  const otherIncomplete = booklets.filter((b) => b !== booklet && mappedIn(b) < questions.length);
 
   return (
     <div className="card p-6 sm:p-8">
@@ -127,8 +157,37 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
               Bologna'dan getir ({d.bolognaAvailable})
             </button>
           )}
+          <button className="btn-outline btn-sm gap-1.5" disabled={d.outcomes.length === 0} onClick={() => setAutoOpen(true)}
+            title={d.outcomes.length === 0 ? "Önce dersin öğrenme çıktılarını ekleyin" : "Sınav kitapçıklarını (Word) yükleyip soruları çıktılarla otomatik eşleştirin"}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-orange-500">
+              <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+            </svg>
+            Sınav ile Otomatik Eşleştir
+          </button>
         </div>
       </div>
+
+      {multi && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-medium text-stone-600">Kitapçık</span>
+          <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5" role="tablist" aria-label="Kitapçık seçimi">
+            {booklets.map((b) => {
+              const n = mappedIn(b);
+              const active = b === booklet;
+              return (
+                <button key={b} role="tab" aria-selected={active} onClick={() => setBooklet(b)}
+                  className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm transition ${active ? "bg-white font-semibold text-stone-900 shadow-sm ring-1 ring-stone-200" : "text-stone-500 hover:text-stone-800"}`}>
+                  {b}
+                  <span className={`text-[11px] tabular-nums ${n === questions.length ? "text-emerald-600" : active ? "text-stone-400" : "text-stone-400"}`}>
+                    {n}/{questions.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-xs text-stone-400">Kitapçıklarda soru sırası farklı olduğundan her kitapçık ayrı eşleştirilir.</span>
+        </div>
+      )}
 
       <div className="mt-4 space-y-3 select-none">
         {d.outcomes.map((o) => {
@@ -149,7 +208,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
                   </button>
                 </div>
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <div className="mt-3 flex flex-wrap gap-1.5" aria-label={multi ? `${booklet} kitapçığı soruları` : undefined}>
                 {questions.map((q) => {
                   const on = map[q]?.has(o.id) ?? false;
                   return (
@@ -190,10 +249,20 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
 
       <div className="mt-4 space-y-2">
         {d.outcomes.length > 0 && unmapped.length > 0 && (
-          <Alert kind="info">{unmapped.length} soru henüz bir çıktıyla eşleştirilmedi ({unmapped.slice(0, 10).join(", ")}{unmapped.length > 10 ? "…" : ""}).</Alert>
+          <Alert kind="info">{multi && <b>{booklet} kitapçığı: </b>}{unmapped.length} soru henüz bir çıktıyla eşleştirilmedi ({unmapped.slice(0, 10).join(", ")}{unmapped.length > 10 ? "…" : ""}).</Alert>
+        )}
+        {d.outcomes.length > 0 && multi && otherIncomplete.length > 0 && (
+          <Alert kind="info">
+            {otherIncomplete.map((b) => `${b} kitapçığında ${questions.length - mappedIn(b)} soru`).join(", ")} henüz eşleştirilmedi. Kitapçık sekmesinden geçebilirsiniz.
+          </Alert>
         )}
         <ErrorText error={save.error} />
       </div>
+
+      {autoOpen && (
+        <AutoMatchModal exam={exam} outcomes={d.outcomes} examBooklets={booklets} questionCount={d.questionCount}
+          onClose={() => setAutoOpen(false)} onApply={applyAuto} />
+      )}
 
       <StepFooter onBack={onBack}>
         <button className="btn-primary" disabled={d.outcomes.length === 0 || save.isPending} onClick={() => save.mutate()}>

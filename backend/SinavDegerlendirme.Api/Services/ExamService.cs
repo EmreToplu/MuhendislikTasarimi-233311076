@@ -224,8 +224,9 @@ public class ExamService
             }
         }
 
-        // Soru sayısı değiştiyse eski öğrenme çıktısı eşleştirmelerinden aralık dışı kalanları sil
-        foreach (var q in exam.QuestionOutcomes.Where(q => q.QuestionNo > req.QuestionCount).ToList())
+        // Soru sayısı ya da kitapçıklar değiştiyse aralık dışı kalan / kaldırılan kitapçığa ait çıktı eşleştirmelerini sil
+        var keptBooklets = BookletsOf(exam);
+        foreach (var q in exam.QuestionOutcomes.Where(q => q.QuestionNo > req.QuestionCount || !keptBooklets.Contains(q.Booklet)).ToList())
         {
             _db.QuestionOutcomes.Remove(q);
             exam.QuestionOutcomes.Remove(q);
@@ -432,17 +433,28 @@ public class ExamService
     // =====================================================================
     // 5) Öğrenme çıktıları
     // =====================================================================
+    /// <summary>Sınavın kitapçıkları: çoktan seçmelide cevap anahtarındaki harfler, açık uçluda yalnızca "A".</summary>
+    public static List<string> BookletsOf(Exam exam)
+    {
+        var list = exam.Method == ExamMethod.MultipleChoice
+            ? exam.AnswerKeys.Select(k => k.Booklet).Distinct().OrderBy(b => b).ToList()
+            : new List<string>();
+        return list.Count > 0 ? list : new List<string> { "A" };
+    }
+
     public async Task<OutcomesDto> GetOutcomesAsync(Exam exam)
     {
         RequireStep(exam, 5);
         var code = exam.Course.Code;
         var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == code).OrderBy(o => o.Code).ToListAsync();
         var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == code);
-        var map = Enumerable.Range(1, exam.QuestionCount)
-            .Select(q => new QuestionOutcomeMapDto(q, exam.QuestionOutcomes.Where(x => x.QuestionNo == q).Select(x => x.LearningOutcomeId).ToArray()))
+        var booklets = BookletsOf(exam);
+        var map = booklets.SelectMany(b => Enumerable.Range(1, exam.QuestionCount)
+                .Select(q => new QuestionOutcomeMapDto(q,
+                    exam.QuestionOutcomes.Where(x => x.Booklet == b && x.QuestionNo == q).Select(x => x.LearningOutcomeId).ToArray(), b)))
             .ToList();
         return new OutcomesDto(code, exam.QuestionCount,
-            outcomes.Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToList(), bologna, map);
+            outcomes.Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToList(), bologna, map, booklets);
     }
 
     public async Task SaveOutcomesAsync(Exam exam, SaveOutcomesRequest req)
@@ -453,26 +465,30 @@ public class ExamService
         if (validIds.Count == 0)
             throw ApiException.BadRequest("En az bir öğrenme çıktısı tanımlanmalıdır.");
 
-        var wanted = new HashSet<(int Q, int O)>();
+        var booklets = BookletsOf(exam);
+        var wanted = new HashSet<(string B, int Q, int O)>();
         foreach (var m in req.Map)
         {
+            var b = string.IsNullOrWhiteSpace(m.Booklet) ? "A" : m.Booklet.Trim().ToUpperInvariant();
+            if (!booklets.Contains(b))
+                throw ApiException.BadRequest($"{b} kitapçığı bu sınavın cevap anahtarında yok.");
             if (m.QuestionNo < 1 || m.QuestionNo > exam.QuestionCount) continue;
             foreach (var id in m.OutcomeIds)
             {
                 if (!validIds.Contains(id)) throw ApiException.BadRequest("Geçersiz öğrenme çıktısı.");
-                wanted.Add((m.QuestionNo, id));
+                wanted.Add((b, m.QuestionNo, id));
             }
         }
 
         // Fark üzerinden güncelle (aynı anahtarlı kaydı silip yeniden eklemek EF'te çakışma yaratır)
         var existing = exam.QuestionOutcomes.ToList();
-        foreach (var q in existing.Where(q => !wanted.Contains((q.QuestionNo, q.LearningOutcomeId))))
+        foreach (var q in existing.Where(q => !wanted.Contains((q.Booklet, q.QuestionNo, q.LearningOutcomeId))))
         {
             _db.QuestionOutcomes.Remove(q);
             exam.QuestionOutcomes.Remove(q);
         }
-        foreach (var (qNo, oId) in wanted.Where(w => !existing.Any(e => e.QuestionNo == w.Q && e.LearningOutcomeId == w.O)))
-            exam.QuestionOutcomes.Add(new QuestionOutcome { ExamId = exam.Id, QuestionNo = qNo, LearningOutcomeId = oId });
+        foreach (var (b, qNo, oId) in wanted.Where(w => !existing.Any(e => e.Booklet == w.B && e.QuestionNo == w.Q && e.LearningOutcomeId == w.O)))
+            exam.QuestionOutcomes.Add(new QuestionOutcome { ExamId = exam.Id, Booklet = b, QuestionNo = qNo, LearningOutcomeId = oId });
 
         // Sınav girişi tamamlanırken pasif bırakılan proje notları silinir.
         foreach (var p in exam.Projects.Where(p => !p.IsActive).ToList())

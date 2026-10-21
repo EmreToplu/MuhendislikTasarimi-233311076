@@ -63,7 +63,10 @@ public class ExcelReportService
         var instructor = instructorUser == null ? "" : $"{instructorUser.Title} {instructorUser.FullName}".Trim();
 
         var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code).ToListAsync();
-        var map = outcomes.ToDictionary(o => o.Id, o => exam.QuestionOutcomes.Where(q => q.LearningOutcomeId == o.Id).Select(q => q.QuestionNo).ToHashSet());
+        // Soru–çıktı matrisi ilk kitapçığın (A) numaralamasına göre (soru istatistikleri de A'ya göre)
+        var firstBooklet = ExamService.BookletsOf(exam)[0];
+        var map = outcomes.ToDictionary(o => o.Id, o => exam.QuestionOutcomes
+            .Where(q => q.LearningOutcomeId == o.Id && q.Booklet == firstBooklet).Select(q => q.QuestionNo).ToHashSet());
 
         var ctx = new Context(exam, course, report, instructor, outcomes, map, Today());
 

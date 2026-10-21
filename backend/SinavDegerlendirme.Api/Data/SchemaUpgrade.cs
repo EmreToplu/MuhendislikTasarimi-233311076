@@ -30,6 +30,21 @@ public static class SchemaUpgrade
         )
         """,
         "CREATE INDEX IF NOT EXISTS \"IX_ExamProjects_ExamId\" ON \"ExamProjects\" (\"ExamId\")",
+        // Kitapçık bazında öğrenme çıktısı eşleştirmesi: eski kayıtlar A kitapçığına ait sayılır
+        "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Booklet\" text NOT NULL DEFAULT 'A'",
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.key_column_usage
+                WHERE table_name = 'QuestionOutcomes' AND constraint_name = 'PK_QuestionOutcomes' AND column_name = 'Booklet'
+            ) THEN
+                ALTER TABLE "QuestionOutcomes" DROP CONSTRAINT IF EXISTS "PK_QuestionOutcomes";
+                ALTER TABLE "QuestionOutcomes" ADD CONSTRAINT "PK_QuestionOutcomes"
+                    PRIMARY KEY ("ExamId", "Booklet", "QuestionNo", "LearningOutcomeId");
+            END IF;
+        END $$
+        """,
     };
 
     public static async Task RunAsync(AppDbContext db, ILogger logger)

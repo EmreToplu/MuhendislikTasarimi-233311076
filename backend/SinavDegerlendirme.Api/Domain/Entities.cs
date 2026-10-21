@@ -213,9 +213,12 @@ public class LearningOutcome
     public string Description { get; set; } = "";
 }
 
+/// <summary>Soru ↔ öğrenme çıktısı. Kitapçıklarda soru sırası farklı olabildiği için her kitapçık ayrı eşleştirilir.</summary>
 public class QuestionOutcome
 {
     public int ExamId { get; set; }
+    /// <summary>Kitapçık harfi (A–D). Açık uçlu sınavlarda ve tek kitapçıkta "A".</summary>
+    public string Booklet { get; set; } = "A";
     public int QuestionNo { get; set; }
     public int LearningOutcomeId { get; set; }
     public LearningOutcome LearningOutcome { get; set; } = null!;

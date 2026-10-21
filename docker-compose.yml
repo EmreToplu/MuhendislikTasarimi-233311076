@@ -26,6 +26,9 @@ services:
       ConnectionStrings__Default: Host=db;Port=5432;Database=sinav_degerlendirme;Username=postgres;Password=${DB_PASSWORD:-postgres}
       Jwt__Key: ${JWT_KEY:-uretimde-mutlaka-degistirin-en-az-32-karakter-0123456789}
       ASPNETCORE_ENVIRONMENT: Production
+      # Gemini API anahtarı: proje klasöründeki .env dosyasına GEMINI_API_KEY=... yazın
+      Gemini__ApiKey: ${GEMINI_API_KEY:-}
+      Gemini__Model: ${GEMINI_MODEL:-gemini-2.5-flash}
 
   web:
     build: ./frontend

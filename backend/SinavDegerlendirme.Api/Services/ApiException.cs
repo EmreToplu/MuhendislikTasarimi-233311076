@@ -7,6 +7,10 @@ namespace SinavDegerlendirme.Api.Services;
 public class ApiException : Exception
 {
     public int StatusCode { get; }
+    /// <summary>Makinece okunabilir hata kodu (ör. GEMINI_KEY_MISSING). İsteğe bağlı.</summary>
+    public string? Code { get; init; }
+    /// <summary>Teknik ayrıntı (sunucudan dönen ham hata vb.). Arayüzde "Teknik ayrıntı" altında gösterilir.</summary>
+    public string? Detail { get; init; }
     public ApiException(int statusCode, string message) : base(message) => StatusCode = statusCode;
 
     public static ApiException BadRequest(string m) => new(400, m);
@@ -34,8 +38,10 @@ public class ErrorHandlingMiddleware
         }
         catch (ApiException ex)
         {
+            if (ex.Code != null || ex.Detail != null)
+                _logger.LogWarning("API hatası {Status} {Code}: {Message} | {Detail}", ex.StatusCode, ex.Code, ex.Message, ex.Detail);
             ctx.Response.StatusCode = ex.StatusCode;
-            await ctx.Response.WriteAsJsonAsync(new { message = ex.Message });
+            await ctx.Response.WriteAsJsonAsync(new { message = ex.Message, code = ex.Code, detail = ex.Detail });
         }
         catch (Exception ex)
         {

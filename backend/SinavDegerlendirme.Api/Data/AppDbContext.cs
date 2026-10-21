@@ -63,7 +63,7 @@ public class AppDbContext : DbContext
 
         b.Entity<QuestionOutcome>(e =>
         {
-            e.HasKey(x => new { x.ExamId, x.QuestionNo, x.LearningOutcomeId });
+            e.HasKey(x => new { x.ExamId, x.Booklet, x.QuestionNo, x.LearningOutcomeId });
             e.HasOne(x => x.LearningOutcome).WithMany().HasForeignKey(x => x.LearningOutcomeId).OnDelete(DeleteBehavior.Cascade);
         });
 

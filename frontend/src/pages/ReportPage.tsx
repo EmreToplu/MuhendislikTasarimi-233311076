@@ -144,7 +144,7 @@ export default function ReportPage() {
       {r!.outcomes.length > 0 && (
         <section className="card p-5">
           <h2>Öğrenme çıktısı başarısı</h2>
-          <p className="text-xs text-stone-500">Her çıktıyı ölçen soruların ortalama başarı oranı{r!.booklets.length > 1 && " · soru numaraları A kitapçığına göre"}</p>
+          <p className="text-xs text-stone-500">Her çıktıyı ölçen soruların ortalama başarı oranı{r!.booklets.length > 1 && " · her kitapçık kendi eşleştirmesiyle hesaplanır"}</p>
           <div className="mt-4 space-y-3">
             {r!.outcomes.map((o) => (
               <div key={o.code} className="grid grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] items-center gap-3">
@@ -154,7 +154,12 @@ export default function ReportPage() {
                   <div className="mt-1.5 h-1.5 rounded-full bg-stone-100">
                     <div className="h-1.5 rounded-full" style={{ width: `${Math.min(100, o.successRate)}%`, background: o.successRate < 40 ? LOW : BAR }} />
                   </div>
-                  <div className="mt-1 text-xs text-stone-400">Sorular: {o.questions.join(", ")}</div>
+                  <div className="mt-1 text-xs text-stone-400">
+                    Sorular:{" "}
+                    {r!.booklets.length > 1 && o.bookletQuestions && Object.keys(o.bookletQuestions).length > 0
+                      ? Object.entries(o.bookletQuestions).sort().map(([b, qs]) => `${b}: ${qs.join(", ")}`).join("  ·  ")
+                      : o.questions.join(", ")}
+                  </div>
                 </div>
                 <span className="text-right text-sm font-semibold tabular-nums text-stone-900">%{fmt(o.successRate, 1)}</span>
               </div>
