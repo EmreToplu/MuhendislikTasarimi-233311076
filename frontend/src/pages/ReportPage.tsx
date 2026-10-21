@@ -309,67 +309,37 @@ function StudentCompare({ students, selected, onChange, mc }: {
 const isOk = (st: string) => st === "Doğru" || st === "Tam";
 const isBlank = (st: string) => st === "Boş" || st === "Sıfır";
 
-/** İki öğrencinin aynı cevabı verdiği sorular (boş bırakılanlar sayılmaz). */
-function sameAnswers(a: ReportStudent, b: ReportStudent) {
-  let same = 0, sameWrong = 0;
-  const n = Math.min(a.answers.length, b.answers.length);
-  for (let q = 0; q < n; q++) {
-    const x = a.answers[q], y = b.answers[q];
-    if (x.given && x.given.trim() && x.given === y.given) {
-      same++;
-      if (!isOk(x.status)) sameWrong++;
-    }
-  }
-  return { same, sameWrong, total: n };
-}
-
 function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; questionCount: number; mc: boolean }) {
   const answered = chosen.filter((s) => !s.absent && s.answers.length > 0);
-  const booklets = new Set(answered.map((s) => s.booklet ?? ""));
   const canCompare = mc && answered.length >= 2;
-  const allSameBooklet = booklets.size === 1;
+  const sameBooklet = new Set(answered.map((s) => s.booklet ?? "")).size === 1;
+  const n = answered.length;
 
-  // Aynı kitapçıktaki en az iki öğrencinin aynı şıkkı işaretlediği sorular (boşlar sayılmaz)
-  const matches = Array.from({ length: questionCount }, (_, q) => {
-    const set = new Set<string>();
-    if (!canCompare) return set;
-    for (const x of answered)
-      for (const y of answered) {
-        if (x === y || (x.booklet ?? "") !== (y.booklet ?? "")) continue;
-        const g = x.answers[q]?.given;
-        if (g && g.trim() && g === y.answers[q]?.given) set.add(x.studentNo);
-      }
-    return set;
+  // Seçili öğrencilerin HEPSİNİN aynı şıkkı işaretlediği sorular (boşlar sayılmaz).
+  // Farklı kitapçıklarda soru sıraları farklı olduğundan yalnızca tek kitapçıkta karşılaştırılır.
+  const common = Array.from({ length: questionCount }, (_, q) => {
+    if (!canCompare || !sameBooklet) return false;
+    const g = answered[0].answers[q]?.given;
+    return !!g && !!g.trim() && answered.every((s) => s.answers[q]?.given === g);
   });
-  const sameIdx = matches.map((m) => allSameBooklet && m.size === answered.length && answered.length >= 2);
-  const sameCount = sameIdx.filter(Boolean).length;
-  const sameWrongCount = sameIdx.filter((v, q) => v && !isOk(answered[0].answers[q].status)).length;
-
-  const pairs: { a: ReportStudent; b: ReportStudent; ia: number; ib: number; r: ReturnType<typeof sameAnswers> }[] = [];
-  if (canCompare && !(allSameBooklet && answered.length === 2)) {
-    for (let i = 0; i < answered.length; i++)
-      for (let j = i + 1; j < answered.length; j++)
-        if ((answered[i].booklet ?? "") === (answered[j].booklet ?? ""))
-          pairs.push({ a: answered[i], b: answered[j], ia: chosen.indexOf(answered[i]), ib: chosen.indexOf(answered[j]), r: sameAnswers(answered[i], answered[j]) });
-  }
+  const commonCount = common.filter(Boolean).length;
+  const commonWrong = common.filter((v, q) => v && !isOk(answered[0].answers[q].status)).length;
+  const who = n === 2 ? "iki öğrenci" : `${n} öğrencinin hepsi`;
 
   return (
     <>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10">
         {Array.from({ length: questionCount }, (_, q) => {
-          const same = sameIdx[q];
-          const partial = !same && matches[q].size > 0;
+          const same = common[q];
           const single = chosen.length === 1 ? chosen[0].answers[q] : null;
           const tone = single
             ? isOk(single.status) ? "border-emerald-200 bg-emerald-50" : isBlank(single.status) ? "border-stone-200 bg-stone-50" : "border-red-200 bg-red-50"
-            : same ? "border-violet-300 bg-violet-50 ring-1 ring-violet-200" : partial ? "border-violet-200 bg-white" : "border-stone-200 bg-white";
+            : same ? "border-violet-300 bg-violet-50 ring-1 ring-violet-200" : "border-stone-200 bg-white";
           return (
             <div key={q} className={`relative rounded-lg border px-2 py-1.5 text-center ${tone}`}
-              title={same ? "Seçili öğrencilerin hepsi bu soruda aynı şıkkı işaretledi" : partial ? "Bazı öğrenciler bu soruda aynı şıkkı işaretledi" : undefined}>
+              title={same ? `Seçili ${who} bu soruda aynı şıkkı işaretledi` : undefined}>
               <div className="text-xs text-stone-500">{q + 1}. soru</div>
-              {(same || partial) && (
-                <span className={`absolute right-1 top-1 rounded px-1 text-[10px] font-semibold leading-4 ${same ? "bg-violet-500 text-white" : "bg-violet-100 text-violet-700"}`}>=</span>
-              )}
+              {same && <span className="absolute right-1 top-1 rounded bg-violet-500 px-1 text-[10px] font-semibold leading-4 text-white">=</span>}
               <div className="mt-0.5 space-y-0.5">
                 {chosen.map((s, i) => {
                   const a = s.answers[q];
@@ -377,8 +347,7 @@ function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; qu
                   const ok = isOk(a.status), blank = isBlank(a.status);
                   const color = ok ? "text-emerald-700" : blank ? "text-stone-400" : "text-red-600";
                   return (
-                    <div key={s.studentNo} title={`${s.fullName}: ${a.status}`}
-                      className={`mx-auto flex w-fit items-center justify-center gap-1.5 rounded px-1.5 text-sm ${partial && matches[q].has(s.studentNo) ? "bg-violet-100" : ""}`}>
+                    <div key={s.studentNo} title={`${s.fullName}: ${a.status}`} className="flex items-center justify-center gap-1.5 text-sm">
                       {chosen.length > 1 && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />}
                       {mc ? (
                         <span className={`font-mono font-semibold ${color}`}>
@@ -402,35 +371,20 @@ function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; qu
         <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />Doğru</span>
         <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-500" />Yanlış (/ doğru cevap)</span>
         <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-stone-300" />Boş</span>
-        {canCompare && allSameBooklet && (
-          <span className="inline-flex items-center gap-1"><span className="rounded bg-violet-500 px-1 text-[10px] font-semibold leading-4 text-white">=</span>Hepsi aynı şıkkı işaretlemiş</span>
-        )}
-        {canCompare && (answered.length > 2 || !allSameBooklet) && (
-          <span className="inline-flex items-center gap-1"><span className="rounded bg-violet-100 px-1 text-[10px] font-semibold leading-4 text-violet-700">=</span>Bazıları aynı (vurgulu olanlar)</span>
+        {canCompare && sameBooklet && (
+          <span className="inline-flex items-center gap-1"><span className="rounded bg-violet-500 px-1 text-[10px] font-semibold leading-4 text-white">=</span>Seçili öğrencilerin hepsi aynı şıkkı işaretlemiş</span>
         )}
       </div>
 
       {canCompare && (
         <div className="mt-4 rounded-xl border border-violet-200 bg-violet-50/60 px-4 py-3 text-sm text-stone-700">
-          {allSameBooklet ? (
+          {sameBooklet ? (
             <p>
-              <b>{questionCount} sorunun {sameCount}'{suffix(sameCount)}</b> seçili {answered.length === 2 ? "iki" : answered.length} öğrenci aynı cevabı vermiş
-              {sameCount > 0 && <> (bunların <b>{sameWrongCount}</b> tanesi aynı yanlış cevap)</>}.
+              <b>{questionCount} sorunun {commonCount}'{suffix(commonCount)}</b> seçili {who} aynı cevabı vermiş
+              {commonCount > 0 && (commonWrong > 0 ? <> (bunların <b>{commonWrong}</b> tanesi aynı yanlış cevap)</> : <> (hepsi doğru cevap)</>)}.
             </p>
           ) : (
-            <p>Seçili öğrenciler farklı kitapçıklarda; soru sıraları farklı olduğu için yalnızca aynı kitapçıktaki öğrenciler karşılaştırılır.{pairs.length === 0 && " Aynı kitapçıkta karşılaştırılacak öğrenci yok."}</p>
-          )}
-          {pairs.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {pairs.map(({ a, b, ia, ib, r }) => (
-                <li key={a.studentNo + b.studentNo} className="flex flex-wrap items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full" style={{ background: COLORS[ia % COLORS.length] }} />{a.fullName}
-                  <span className="text-stone-400">–</span>
-                  <span className="h-2 w-2 rounded-full" style={{ background: COLORS[ib % COLORS.length] }} />{b.fullName}:
-                  <span><b>{r.total} sorunun {r.same}'{suffix(r.same)}</b> aynı{r.same > 0 && <> ({r.sameWrong} aynı yanlış)</>}</span>
-                </li>
-              ))}
-            </ul>
+            <p>Seçili öğrenciler farklı kitapçıklarda. Soru sıraları farklı olduğu için ortak cevaplar yalnızca hepsi aynı kitapçıktayken gösterilir.</p>
           )}
         </div>
       )}
