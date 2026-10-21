@@ -60,7 +60,7 @@ public class ExcelReportService
 
         var instructorUser = course.Instructors.Select(i => i.User).FirstOrDefault(u => u.Id == requestingUserId)
                              ?? course.Instructors.Select(i => i.User).FirstOrDefault();
-        var instructor = instructorUser == null ? "" : $"{instructorUser.Title} {instructorUser.FullName}".Trim();
+        var instructor = instructorUser?.DisplayName ?? "";
 
         var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code).ToListAsync();
         // Soru–çıktı matrisi ilk kitapçığın (A) numaralamasına göre (soru istatistikleri de A'ya göre)

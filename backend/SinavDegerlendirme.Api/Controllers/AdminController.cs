@@ -31,11 +31,12 @@ public class AdminController : ControllerBase
     public async Task<List<PasswordRequestDto>> PasswordRequests([FromQuery] ResetStatus status = ResetStatus.Pending)
     {
         EnsureAdmin();
-        return await _db.PasswordResetRequests.Include(r => r.User)
+        var list = await _db.PasswordResetRequests.Include(r => r.User)
             .Where(r => r.Status == status)
             .OrderByDescending(r => r.CreatedAt)
-            .Select(r => new PasswordRequestDto(r.Id, r.UserId, r.User.FullName, r.User.Email, r.User.StaffNo, r.Status, r.CreatedAt, r.ResolvedAt))
             .ToListAsync();
+        // DisplayName (unvan + ad) bellekte hesaplanır
+        return list.Select(r => new PasswordRequestDto(r.Id, r.UserId, r.User.DisplayName, r.User.Email, r.User.StaffNo, r.Status, r.CreatedAt, r.ResolvedAt)).ToList();
     }
 
     /// <summary>Onaylanınca şifre varsayılan sisteme döner (e-posta@öncesi + personel no + *) ve ilk girişte değiştirilmesi istenir.</summary>

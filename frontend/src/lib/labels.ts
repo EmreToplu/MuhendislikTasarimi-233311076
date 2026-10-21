@@ -11,6 +11,10 @@ export const methodLabel: Record<ExamMethod, string> = {
   OpenEnded: "Açık uçlu",
 };
 
+/** Kullanıcının ekranda gösterilen adı: unvan + ad soyad ("Prof. Dr. Emre Toplu"). */
+export const displayName = (u?: { title?: string | null; fullName: string } | null) =>
+  u ? [u.title?.trim(), u.fullName].filter(Boolean).join(" ") : "";
+
 export const roleLabel: Record<UserRole, string> = {
   Admin: "Admin",
   AdminInstructor: "Admin + Öğretim Üyesi",

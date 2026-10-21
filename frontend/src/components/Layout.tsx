@@ -1,6 +1,6 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { hasCourses, isAdminRole, roleLabel } from "../lib/labels";
+import { displayName, hasCourses, isAdminRole, roleLabel } from "../lib/labels";
 import { Logo } from "./ui";
 
 export default function Layout() {
@@ -38,7 +38,7 @@ export default function Layout() {
 
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right leading-tight sm:block">
-              <div className="text-sm font-medium text-stone-900">{user?.fullName}</div>
+              <div className="text-sm font-medium text-stone-900">{displayName(user)}</div>
               <div className="text-xs text-stone-500">{user && roleLabel[user.role]}</div>
             </div>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-orange-100 text-xs font-semibold text-orange-700">

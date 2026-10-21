@@ -120,6 +120,8 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 
 18. **Otomatik eşleştirmede dosya adı kuralı (21.10.2026):** Her kitapçık ayrı .docx; dosya adı `…_A.docx`, `…_B.docx` ile bitmeli (tek kitapçıkta da `_A`). Harf yalnızca dosya adından (`DocxQuestionParser.LetterFromFileName`, regex `_([A-D])\.docx$`). Tek dosyada birden fazla kitapçık (farklı "X KİTAPÇIĞI" başlıkları ya da 1'den yeniden başlayan numaralar) → hata. Dosya içindeki tek başlık dosya adıyla çelişirse yalnızca uyarı. Pencerede: kurala uymayan / cevap anahtarında olmayan harfli dosya eklenmez (açıklamalı uyarı), aynı harf ikinci kez eklenirse eskisinin yerine geçer, listede "A kitapçığı" etiketi; 2. adımdaki harf seçici kaldırıldı (sabit harf rozeti). Sunucu da aynı kuralları denetler (`DOCX_BAD_NAME`, `DOCX_UNKNOWN_BOOKLET`, `DOCX_DUPLICATE_BOOKLET`). Toplam 67 test. **Şık dizilimi:** 1. adımın açıklamasında "kitapçıklarda yalnızca soruların sırası değişebilir; aynı sorunun şıkları her kitapçıkta aynı sırada olmalıdır" notu; 2. adımda eşleşen sorulardan şık sırası farklı olanlar sarı uyarıyla listelenir (ör. "A-7 ↔ B-6"), devam engellenmez.
 
+19. **Unvan adın önünde (22.10.2026):** Kullanıcı adının gösterildiği her yerde unvan + ad ("Prof. Dr. Emre Toplu"): sağ üst menü, ders sayfası/panosundaki "Eğitmen", şifre talepleri listesi, kullanıcı ekle/düzenle/sil mesajları, Excel raporu. Sunucuda `User.DisplayName` (veritabanına yazılmaz), arayüzde `lib/labels.ts → displayName()`. Baş harf rozeti (ET) unvansız. Admin kendi kaydını düzenleyince sağ üst hemen tazelenir.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - Excel'deki "Sınavın değerlendirmesi" kutusu için yapay zekâ analizi.
 - İOK Kağıt sayfasının içeriği.

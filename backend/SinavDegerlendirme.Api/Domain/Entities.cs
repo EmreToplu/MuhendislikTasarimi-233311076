@@ -19,6 +19,8 @@ public class User
     public string StaffNo { get; set; } = "";
     /// <summary>Akademik unvan (örn. "Dr. Öğr. Üyesi"). Raporlarda adın önüne yazılır.</summary>
     public string Title { get; set; } = "";
+    /// <summary>Ekranda gösterilen ad: unvan + ad soyad ("Prof. Dr. Emre Toplu"). Veritabanına yazılmaz.</summary>
+    public string DisplayName => string.IsNullOrWhiteSpace(Title) ? FullName : $"{Title.Trim()} {FullName}";
     public string PasswordHash { get; set; } = "";
     public UserRole Role { get; set; } = UserRole.Instructor;
     public bool MustChangePassword { get; set; } = true;

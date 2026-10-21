@@ -241,7 +241,7 @@ public class CoursesController : ControllerBase
 
         return new CourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester,
             c.Department, c.EducationType, c.ClassLevel,
-            c.Instructors.Select(i => i.User.FullName).ToList(),
+            c.Instructors.Select(i => i.User.DisplayName).ToList(),
             exams,
             TermService.CanEvaluate(c.Exams),
             c.Instructors.Any(i => i.UserId == userId));

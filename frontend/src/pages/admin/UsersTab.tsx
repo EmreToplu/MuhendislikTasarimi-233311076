@@ -4,7 +4,7 @@ import { api } from "../../api/client";
 import type { AdminCourse, AdminUser, UserRole } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
-import { roleLabel, semesterLabel } from "../../lib/labels";
+import { displayName, roleLabel, semesterLabel } from "../../lib/labels";
 import { TITLES } from "../../components/CourseFormModal";
 
 const ROLES: UserRole[] = ["Instructor", "AdminInstructor", "Admin"];
@@ -17,7 +17,7 @@ const roleBadge: Record<UserRole, string> = {
 /** Kullanıcı işlemleri: yeni kullanıcı, düzenleme (ders atama dahil), silme, yetkilendirme. */
 export default function UsersTab() {
   const qc = useQueryClient();
-  const { user: me } = useAuth();
+  const { user: me, refreshUser } = useAuth();
   const users = useQuery({ queryKey: ["admin-users"], queryFn: () => api.get<AdminUser[]>("/admin/users") });
   const courses = useQuery({ queryKey: ["admin-courses"], queryFn: () => api.get<AdminCourse[]>("/admin/courses") });
 
@@ -39,7 +39,7 @@ export default function UsersTab() {
   const activate = useMutation({ mutationFn: (id: number) => api.post(`/admin/users/${id}/activate`), onSuccess: refresh });
 
   if (users.isLoading) return <Spinner />;
-  const list = users.data!.filter((u) => !q || `${u.fullName} ${u.email} ${u.staffNo}`.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr")));
+  const list = users.data!.filter((u) => !q || `${displayName(u)} ${u.email} ${u.staffNo}`.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr")));
 
   return (
     <div className="card p-6">
@@ -109,7 +109,7 @@ export default function UsersTab() {
         onSaved={(msg) => { setInfo(msg); refresh(); }} />
       {editing && (
         <UserFormModal open user={editing} onClose={() => setEditing(null)} courses={courses.data ?? []}
-          onSaved={(msg) => { setInfo(msg); refresh(); }} />
+          onSaved={(msg) => { setInfo(msg); refresh(); if (editing?.id === me?.id) void refreshUser(); }} />
       )}
       <DeleteModal user={deleting} onClose={() => setDeleting(null)} onDone={(msg) => { setInfo(msg); refresh(); }} />
     </div>
@@ -139,11 +139,11 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
       if (user) {
         await api.put(`/admin/users/${user.id}`, body);
         if (user.role !== "Admin") await api.put(`/admin/users/${user.id}/courses`, { courseIds: [...courseIds] });
-        return `${fullName} güncellendi.`;
+        return `${displayName({ title, fullName })} güncellendi.`;
       }
       const res = await api.post<{ user: AdminUser; initialPassword: string }>("/admin/users", body);
       if (role !== "Admin" && courseIds.size > 0) await api.put(`/admin/users/${res.user.id}/courses`, { courseIds: [...courseIds] });
-      return `${fullName} eklendi. İlk giriş şifresi: ${res.initialPassword} (ilk girişte değiştirmesi istenecek).`;
+      return `${displayName({ title, fullName })} eklendi. İlk giriş şifresi: ${res.initialPassword} (ilk girişte değiştirmesi istenecek).`;
     },
     onSuccess: (msg) => {
       onSaved(msg);
@@ -228,8 +228,8 @@ function DeleteModal({ user, onClose, onDone }: { user: AdminUser | null; onClos
     mutationFn: () => api.del<{ deactivated: boolean }>(`/admin/users/${user!.id}`),
     onSuccess: (r) => {
       onDone(r.deactivated
-        ? `${user!.fullName} sınav kaydı bulunan derslerin eğitmeni olduğu için silinmedi, pasifleştirildi (geçmiş dönem kayıtları korunur).`
-        : `${user!.fullName} silindi.`);
+        ? `${displayName(user)} sınav kaydı bulunan derslerin eğitmeni olduğu için silinmedi, pasifleştirildi (geçmiş dönem kayıtları korunur).`
+        : `${displayName(user)} silindi.`);
       onClose();
     },
   });
@@ -241,7 +241,7 @@ function DeleteModal({ user, onClose, onDone }: { user: AdminUser | null; onClos
           <button className="btn-danger" disabled={del.isPending} onClick={() => del.mutate()}>Sil</button>
         </>
       }>
-      <p className="text-sm"><b>{user?.fullName}</b> ({user?.email}) silinsin mi?</p>
+      <p className="text-sm"><b>{displayName(user)}</b> ({user?.email}) silinsin mi?</p>
       <p className="mt-2 text-sm text-stone-500">Kullanıcının sınav verisi bulunan dersleri varsa hesap silinmez, pasifleştirilir.</p>
       <div className="mt-3"><ErrorText error={del.error} /></div>
     </Modal>
