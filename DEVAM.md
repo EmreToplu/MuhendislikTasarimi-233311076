@@ -116,6 +116,8 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - **API anahtarı:** proje klasöründe `.env` → `GEMINI_API_KEY=...` (docker-compose `Gemini__ApiKey`'e geçirir). Docker'sız: `appsettings.json → Gemini:ApiKey`. Nginx: gövde sınırı 64 MB, okuma zaman aşımı 180 sn (Gemini 120 sn).
    - Testler: 27 yeni (Word ayrıştırma, kitapçık eşleştirme, Gemini hata durumları — sahte HTTP) → **toplam 62**. Uçtan uca: yerel PostgreSQL + sahte Gemini sunucusu + Playwright ile tüm akış ve hata ekranları denendi.
 
+17. **Yarım kalan sınav girişini sıfırlama (21.10.2026):** Ders sayfasındaki sınav kartında, giriş tamamlanmamışsa "Girişe devam et"in altında kırmızı çerçeveli **Girişi sıfırla** düğmesi (onay penceresi). Sınav tüm alt kayıtlarıyla silinir, taslaklar temizlenir, kart "+ Yeni sınav girişi"ne döner (ör. yanlışlıkla açık uçlu seçildiyse). Uç: `DELETE /api/exams/{id}`; tamamlanmış sınavda 409 `EXAM_COMPLETED` (rapor/dönem notu bozulmasın diye).
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - Excel'deki "Sınavın değerlendirmesi" kutusu için yapay zekâ analizi.
 - İOK Kağıt sayfasının içeriği.

@@ -442,6 +442,13 @@ public class ExamService
         return list.Count > 0 ? list : new List<string> { "A" };
     }
 
+    /// <summary>Sınavı tüm alt kayıtlarıyla siler (anahtar, optik, sonuç, çıktı eşleştirmesi, proje — cascade).</summary>
+    public async Task DeleteAsync(Exam exam)
+    {
+        _db.Exams.Remove(exam);
+        await _db.SaveChangesAsync();
+    }
+
     public async Task<OutcomesDto> GetOutcomesAsync(Exam exam)
     {
         RequireStep(exam, 5);

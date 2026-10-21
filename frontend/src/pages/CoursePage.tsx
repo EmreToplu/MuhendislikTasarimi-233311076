@@ -6,6 +6,8 @@ import type { Course, Exam, ExamMethod, ExamSummary, ExamType } from "../api/typ
 import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
 import { CourseFormModal } from "../components/CourseFormModal";
 import { OutcomesModal } from "../components/OutcomesModal";
+import { errorText, useConfirm, useToast } from "../components/feedback";
+import { clearDraft } from "./exam/draft";
 import { examTypeLabel, fmt, methodLabel, semesterLabel } from "../lib/labels";
 
 const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
@@ -70,6 +72,30 @@ export default function CoursePage() {
 
 function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary; onStart: () => void }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const toast = useToast();
+  // Yarım kalan girişi sıfırla (yöntem yanlış seçildiyse vb.); tamamlanmış sınavda gösterilmez
+  const reset = useMutation({
+    mutationFn: (id: number) => api.del(`/exams/${id}`),
+    onSuccess: async (_r, id) => {
+      ["answer-key", "matching", "grades"].forEach((k) => clearDraft(`${id}:${k}`));
+      qc.removeQueries({ queryKey: ["exam", String(id)] });
+      await qc.invalidateQueries({ queryKey: ["course"] });
+      toast.success(`${examTypeLabel[type]} girişi sıfırlandı. Yeni giriş başlatabilirsiniz.`);
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const askReset = async () => {
+    if (!exam) return;
+    const ok = await confirm({
+      title: `${examTypeLabel[type]} girişi sıfırlansın mı?`,
+      message: "Bu girişte yüklenen dosyalar ve yapılan tüm işlemler silinir. Ardından yöntemi (çoktan seçmeli / açık uçlu) yeniden seçerek baştan başlayabilirsiniz.",
+      confirmText: "Sıfırla",
+      tone: "danger",
+    });
+    if (ok) reset.mutate(exam.id);
+  };
   const status = !exam
     ? { text: "Henüz girilmedi", cls: "bg-stone-100 text-stone-600" }
     : exam.isCompleted
@@ -102,6 +128,11 @@ function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary;
         )}
         {exam?.isCompleted && (
           <button className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>
+        )}
+        {exam && !exam.isCompleted && (
+          <button className="btn-danger" disabled={reset.isPending} onClick={askReset}>
+            {reset.isPending ? "Sıfırlanıyor…" : "Girişi sıfırla"}
+          </button>
         )}
       </div>
     </div>

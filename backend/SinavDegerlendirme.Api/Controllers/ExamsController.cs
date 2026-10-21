@@ -28,6 +28,20 @@ public class ExamsController : ControllerBase
     [HttpGet]
     public async Task<ExamDto> Get(int id) => ExamService.ToDto(await _access.GetExamAsync(User, id));
 
+    /// <summary>
+    /// Yarım kalan sınav girişini sıfırlar (siler); ders sayfasında aynı sınav için yeni giriş açılabilir
+    /// (ör. yöntem yanlış seçildiyse). Tamamlanmış sınav silinmez — rapor ve dönem notları bozulmasın.
+    /// </summary>
+    [HttpDelete]
+    public async Task<IActionResult> Reset(int id)
+    {
+        var exam = await _access.GetExamAsync(User, id);
+        if (exam.CompletedStep >= 5)
+            throw new ApiException(409, "Tamamlanmış sınav sıfırlanamaz; yalnızca düzenlenebilir.") { Code = "EXAM_COMPLETED" };
+        await _exams.DeleteAsync(exam);
+        return NoContent();
+    }
+
     // 1) Dosya yükleme
     [HttpPost("upload")]
     [RequestSizeLimit(20_000_000)]
