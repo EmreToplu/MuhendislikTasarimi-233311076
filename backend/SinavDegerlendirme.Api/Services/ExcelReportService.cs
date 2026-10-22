@@ -295,19 +295,22 @@ public class ExcelReportService
             ("Öğrenci Sayısı", rep.Students.Count.ToString()),
         };
 
-        // 1. sütun, içindeki en uzun yazıya (ders etiketleri, çıktı kodları, 2. sayfa satır başlıkları) sağda
-        // 3 karakter boşluk kalacak kadar geniş. Kalın Calibri 10 gerçek Excel'de ≈ 1,05 karakter / genişlik birimi (ihtiyatlı);
-        // logo (78 px) için en az 14.
-        var col1Texts = ders.Select(d => d.Item1 + ":")
-            .Concat(c.Outcomes.Select((o, i) => OutcomeLabel(i, o)))
-            .Concat(new[] { "SORU NO", "SORUNUN", "Puanı", "Sınıf Ortalaması", "Zorluk Derecesi *" });
-        ws.Column(1).Width = Math.Max(14, Math.Ceiling((col1Texts.Max(t => t.Length) + 3) / 1.05));
+        // 1. sütun, içindeki en geniş yazıya (çıktı kodları, 2. sayfa satır başlıkları) sağda 3 karakter boşluk
+        // kalacak kadar geniş; genişlik Calibri karakter ölçüleriyle hesaplanır (TextWidth). Logo (78 px) için en az 13.
+        // Ders bilgileri etiketleri gerekirse 2. sütuna da yayılır (labelCols).
+        var col1Texts = c.Outcomes.Select((o, i) => OutcomeLabel(i, o))
+            .Concat(new[] { "SORU NO", "SORUNUN", "Puanı", AvgLabel, DiffLabel });
+        double col1W = Math.Max(13, Math.Ceiling(col1Texts.Max(t => TextWidth(t, 10, bold: true, padChars: 3)) * 2) / 2);
+        ws.Column(1).Width = col1W;
+        double labelW = ders.Max(d => TextWidth(d.Item1 + ":", 10, bold: true, padChars: 2));
+        int labelCols = 1 + (int)Math.Ceiling(Math.Max(0, labelW - col1W) / ws.Column(2).Width);
         for (int i = 0; i < ders.Length; i++)
         {
             int r = top + 1 + i;
             ws.Cells[r, 1].Value = ders[i].Item1 + ":";
             ws.Cells[r, 1].Style.Font.Bold = true;
-            var v = ws.Cells[r, 2, r, d1];
+            if (labelCols > 1) ws.Cells[r, 1, r, labelCols].Merge = true;
+            var v = ws.Cells[r, 1 + labelCols, r, d1];
             v.Merge = true;
             SetOrMissing(v, ders[i].Item2, NoData);
             Box(ws.Cells[r, 1, r, d1]);
@@ -464,7 +467,7 @@ public class ExcelReportService
         Header(ws, c, last, 2, AnalysisPages, p2);
         int mTop = p2 + HeaderRows + 1;
         int mLast = 1 + Math.Max(q, 20);   // soru tablosu genişliği
-        Band(ws.Cells[mTop, 1, mTop, last], "SORULARIN DERS ÖĞRENİM ÇIKTILARI İLE İLİŞKİLENDİRİLMESİ");
+        Band(ws.Cells[mTop, 1, mTop, mLast], "SORULARIN DERS ÖĞRENİM ÇIKTILARI İLE İLİŞKİLENDİRİLMESİ");
         ws.Cells[mTop + 1, 1].Value = "SORU NO";
         SoftHead(ws.Cells[mTop + 1, 1, mTop + 1, mLast]);
         for (int k = 1; k <= q; k++) ws.Cells[mTop + 1, 1 + k].Value = k;
@@ -497,8 +500,8 @@ public class ExcelReportService
         var mainStats = rep.Booklets.FirstOrDefault()?.Questions ?? new List<QuestionStatDto>();
         int rPoint = sTop + 1, rAvg = sTop + 2, rDiff = sTop + 3;
         ws.Cells[rPoint, 1].Value = "Puanı";
-        ws.Cells[rAvg, 1].Value = "Sınıf Ortalaması";
-        ws.Cells[rDiff, 1].Value = "Zorluk Derecesi *";
+        ws.Cells[rAvg, 1].Value = AvgLabel;
+        ws.Cells[rDiff, 1].Value = DiffLabel;
         for (int k = 1; k <= q; k++)
         {
             var st = mainStats.FirstOrDefault(x => x.QuestionNo == k);
@@ -786,6 +789,33 @@ public class ExcelReportService
         cell.Style.Font.Size = 9;
         cell.Style.Font.Color.SetColor(Muted);
     }
+
+    /// <summary>
+    /// Calibri'de bir yazının Excel sütun genişliği birimi cinsinden yaklaşık genişliği (+ padChars ortalama karakter boşluk).
+    /// Karakter genişlikleri Calibri'nin em ölçüleridir; Excel birimi = varsayılan yazı tipindeki (Calibri 11) "0" genişliği ≈ 7 px.
+    /// </summary>
+    internal static double TextWidth(string text, double sizePt, bool bold = false, int padChars = 0)
+    {
+        static double Em(char ch) => ch switch
+        {
+            ' ' => .226, '.' or ',' => .252, ':' or ';' => .268, '-' or '–' => .306, '*' => .498, '(' or ')' => .303, '/' => .386,
+            >= '0' and <= '9' => .507,
+            'I' or 'İ' => .252, 'J' => .319, 'L' => .42, 'M' => .855, 'W' => .89, 'O' or 'Ö' or 'Q' or 'G' or 'Ğ' => .65,
+            'D' or 'H' or 'N' or 'U' or 'Ü' => .63, 'C' or 'Ç' => .533, 'S' or 'Ş' or 'F' or 'Z' => .46,
+            >= 'A' and <= 'Z' => .53,
+            'i' or 'ı' or 'l' or 'j' => .233, 'f' or 't' or 'r' => .34, 'm' => .8, 'w' => .715, 's' or 'ş' or 'z' or 'c' or 'ç' => .41,
+            _ when char.IsUpper(ch) => .55,
+            _ when char.IsLetter(ch) => .5,
+            _ => .5,
+        };
+        double em = text.Sum(Em) + padChars * .5;
+        double px = em * sizePt * (bold ? 1.05 : 1.0) * 96 / 72;
+        return (px + 8) / 7.0;   // + hücre iç boşluğu
+    }
+
+    // 2. sayfa istatistik satırı başlıkları (1. sütun dar kalsın diye kısa; açıklaması tablonun altında)
+    private const string AvgLabel = "Sınıf Ort.";
+    private const string DiffLabel = "Zorluk Der. *";
 
     /// <summary>Çıktı satır etiketi (1. ve 2. sayfada aynı): "1. D.Ö.Ç.1".</summary>
     private static string OutcomeLabel(int i, LearningOutcome o) => $"{i + 1}. {o.Code}";
