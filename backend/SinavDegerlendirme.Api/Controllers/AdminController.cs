@@ -25,6 +25,21 @@ public class AdminController : ControllerBase
             throw ApiException.Forbidden("Yönetim paneline yalnızca yöneticiler erişebilir.");
     }
 
+    /// <summary>
+    /// Kullanıcı yönetimi yetkisi: Admin herkesi yönetir; Admin + Öğretim Üyesi yalnızca Öğretim Üyesi rolündeki
+    /// kullanıcıları (ve kendi bilgilerini) yönetebilir.
+    /// </summary>
+    private bool IsFullAdmin => User.Role() == UserRole.Admin;
+
+    private bool CanManage(User target, bool allowSelf = false) =>
+        IsFullAdmin || target.Role == UserRole.Instructor || (allowSelf && target.Id == User.UserId());
+
+    private void EnsureCanManage(User target, bool allowSelf = false)
+    {
+        if (!CanManage(target, allowSelf))
+            throw ApiException.Forbidden("Admin + Öğretim Üyesi yetkisiyle yalnızca öğretim üyesi hesapları yönetilebilir.");
+    }
+
     // =================================================================== 1) Şifre sıfırlama talepleri
 
     [HttpGet("password-requests")]
@@ -33,6 +48,7 @@ public class AdminController : ControllerBase
         EnsureAdmin();
         var list = await _db.PasswordResetRequests.Include(r => r.User)
             .Where(r => r.Status == status)
+            .Where(r => IsFullAdmin || r.User.Role == UserRole.Instructor)
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync();
         // DisplayName (unvan + ad) bellekte hesaplanır
@@ -47,6 +63,7 @@ public class AdminController : ControllerBase
         var req = await _db.PasswordResetRequests.Include(r => r.User).FirstOrDefaultAsync(r => r.Id == id)
                   ?? throw ApiException.NotFound("Talep bulunamadı.");
         if (req.Status != ResetStatus.Pending) throw ApiException.BadRequest("Bu talep zaten sonuçlandırılmış.");
+        EnsureCanManage(req.User);
 
         var password = PasswordRules.DefaultPassword(req.User.Email, req.User.StaffNo);
         req.User.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
@@ -61,8 +78,9 @@ public class AdminController : ControllerBase
     public async Task<IActionResult> Reject(int id)
     {
         EnsureAdmin();
-        var req = await _db.PasswordResetRequests.FindAsync(id) ?? throw ApiException.NotFound("Talep bulunamadı.");
+        var req = await _db.PasswordResetRequests.Include(r => r.User).FirstOrDefaultAsync(r => r.Id == id) ?? throw ApiException.NotFound("Talep bulunamadı.");
         if (req.Status != ResetStatus.Pending) throw ApiException.BadRequest("Bu talep zaten sonuçlandırılmış.");
+        EnsureCanManage(req.User);
         req.Status = ResetStatus.Rejected;
         req.ResolvedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
@@ -79,7 +97,7 @@ public class AdminController : ControllerBase
     {
         EnsureAdmin();
         var users = await _db.Users.Include(u => u.Courses).OrderBy(u => u.FullName).ToListAsync();
-        return users.Select(ToDto).ToList();
+        return users.Where(u => CanManage(u, allowSelf: true)).Select(ToDto).ToList();
     }
 
     private async Task<(string name, string email, string staffNo)> ValidateUser(SaveUserRequest req, int? id)
@@ -99,6 +117,8 @@ public class AdminController : ControllerBase
     public async Task<CreateUserResultDto> CreateUser(SaveUserRequest req)
     {
         EnsureAdmin();
+        if (!IsFullAdmin && req.Role != UserRole.Instructor)
+            throw ApiException.Forbidden("Admin + Öğretim Üyesi yetkisiyle yalnızca öğretim üyesi eklenebilir.");
         var (name, email, staffNo) = await ValidateUser(req, null);
         var password = PasswordRules.DefaultPassword(email, staffNo);
         var user = new User
@@ -116,6 +136,7 @@ public class AdminController : ControllerBase
     {
         EnsureAdmin();
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        EnsureCanManage(user, allowSelf: true);
         var (name, email, staffNo) = await ValidateUser(req, id);
         user.FullName = name;
         user.Email = email;
@@ -131,6 +152,7 @@ public class AdminController : ControllerBase
     {
         EnsureAdmin();
         if (id == User.UserId()) throw ApiException.BadRequest("Kendi yetkinizi değiştiremezsiniz.");
+        if (!IsFullAdmin) throw ApiException.Forbidden("Yetki değişikliğini yalnızca Admin yapabilir.");
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         user.Role = req.Role;
         await _db.SaveChangesAsync();
@@ -143,6 +165,7 @@ public class AdminController : ControllerBase
     {
         EnsureAdmin();
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        EnsureCanManage(user, allowSelf: true);
         if (user.Role == UserRole.Admin) throw ApiException.BadRequest("Yönetici hesabına ders atanamaz.");
 
         var wanted = req.CourseIds.Distinct().ToHashSet();
@@ -168,6 +191,7 @@ public class AdminController : ControllerBase
         EnsureAdmin();
         if (id == User.UserId()) throw ApiException.BadRequest("Kendi hesabınızı silemezsiniz.");
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        EnsureCanManage(user);
 
         var hasExams = await _db.CourseInstructors.AnyAsync(ci => ci.UserId == id && ci.Course.Exams.Any());
         if (hasExams)
@@ -189,6 +213,7 @@ public class AdminController : ControllerBase
     {
         EnsureAdmin();
         var user = await _db.Users.FindAsync(id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        EnsureCanManage(user);
         user.IsActive = true;
         await _db.SaveChangesAsync();
         return NoContent();

@@ -18,6 +18,8 @@ const roleBadge: Record<UserRole, string> = {
 export default function UsersTab() {
   const qc = useQueryClient();
   const { user: me, refreshUser } = useAuth();
+  /** Admin herkesi yönetir; Admin + Öğretim Üyesi yalnızca öğretim üyelerini (sunucu listeyi buna göre süzer). */
+  const fullAdmin = me?.role === "Admin";
   const users = useQuery({ queryKey: ["admin-users"], queryFn: () => api.get<AdminUser[]>("/admin/users") });
   const courses = useQuery({ queryKey: ["admin-courses"], queryFn: () => api.get<AdminCourse[]>("/admin/courses") });
 
@@ -46,7 +48,11 @@ export default function UsersTab() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2>Kullanıcı işlemleri</h2>
-          <p className="mt-1 text-sm text-stone-600">Yeni öğretim üyesi ekleyin, bilgilerini ve derslerini düzenleyin, yetkisini değiştirin.</p>
+          <p className="mt-1 text-sm text-stone-600">
+            {fullAdmin
+              ? "Yeni öğretim üyesi ekleyin, bilgilerini ve derslerini düzenleyin, yetkisini değiştirin."
+              : "Öğretim üyelerini ekleyin, bilgilerini ve derslerini düzenleyin. Yönetici hesaplarını ve yetkileri yalnızca Admin yönetebilir."}
+          </p>
         </div>
         <div className="flex gap-2">
           <input className="input w-56" placeholder="Ara…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -83,8 +89,8 @@ export default function UsersTab() {
                 <td className="font-mono">{u.staffNo}</td>
                 <td>{u.role === "Admin" ? "—" : u.courseIds.length}</td>
                 <td>
-                  {u.id === me?.id ? (
-                    <span className={`badge ${roleBadge[u.role]}`}>{roleLabel[u.role]} (siz)</span>
+                  {u.id === me?.id || !fullAdmin ? (
+                    <span className={`badge ${roleBadge[u.role]}`}>{roleLabel[u.role]}{u.id === me?.id && " (siz)"}</span>
                   ) : (
                     <select className={`rounded-full border-0 px-2 py-1 text-xs font-medium ${roleBadge[u.role]}`} value={u.role}
                       onChange={(e) => setRole.mutate({ id: u.id, role: e.target.value as UserRole })} aria-label="Yetki">
@@ -123,6 +129,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (msg: string) => void;
 }) {
+  const { user: me } = useAuth();
   const [fullName, setFullName] = useState(user?.fullName ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [staffNo, setStaffNo] = useState(user?.staffNo ?? "");
@@ -186,7 +193,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
             <label className="label">Personel numarası</label>
             <input className="input" value={staffNo} onChange={(e) => setStaffNo(e.target.value)} />
           </div>
-          {!user && (
+          {!user && me?.role === "Admin" && (
             <div>
               <label className="label">Yetki</label>
               <select className="input" value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
