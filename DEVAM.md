@@ -36,7 +36,7 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 - **Nihai puan:** `Sınav×(100−Σdahil etkiler)/100 + Σ Proje×etki/100 + ortak bonus + kişisel bonus` → 0–100 arası, 2 hane.
 - **Projeler:** birden fazla; her biri "üzerine ekle" ya da "dahil et" + etki. Devre dışı olanlar sınav tamamlanınca silinir.
 - **Bonus:** ortak + kişisel üst üste eklenir.
-- **Sınava girmeyen:** Ham/Nihai puanda "G", dönem hesabında 0.
+- **Sınava girmeyen:** Ham/Nihai puanda "G", dönem hesabında 0 (bütünlemeye girmeyende final esas). Çoktan seçmeli: optikte kaydı olmayan öğrenci G. Açık uçlu: hiç puan girilmeyen öğrenci G (elle 0 girilirse 0).
 - **Dönem:** Vize %40 + Final %60 (panelden değişir). Bütünleme finalin yerine geçer ("esas" ya da "yüksek olan").
 - **Harf notu (varsayılan):** AA 88–100, BA 80–87, BB 73–79, CB 66–72, CC 60–65, DC 50–59, FF 0–49.
 - **Öğrenci eşleştirme:** tam eşleşme → Levenshtein ≤1 (tek aday ise) → isim eşleşmesi.
@@ -152,6 +152,9 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Ders panosunda "Dönem: Tümü · Güz · Bahar · Yaz" sekmeleri (ders sayılarıyla); seçim tarayıcıda hatırlanır (`sd_dashboard_semester`). Kartlar döneme, sonra ders koduna göre sıralı. Seçili dönemde ders yoksa "Tüm dönemleri göster" düğmesi.
 
 30. **"Tüm dersler" kaldırıldı (22.10.2026):** Admin + Öğretim Üyesi rolünün panodaki "Tüm dersler" kutusu ve sunucudaki tüm derslere erişim yetkisi kaldırıldı. `CourseAccessService.CanAccessAsync`: Instructor ve AdminInstructor yalnızca `CourseInstructors`'ta eğitmeni olduğu derslere erişir (ders, sınav, rapor, dönem, Excel — hepsi bu servisten geçer). `GET /api/courses` artık `all` parametresi almaz; `GET /api/courses/years` yalnızca kullanıcının derslerinin yıllarını döner. API ile doğrulandı: AdminInstructor başka derse 403 alıyor. Yönetim panelindeki ders atama (admin) değişmedi.
+
+31. **Açık uçluda puan girilmeyen öğrenci "G" (22.10.2026):** Eskiden açık uçlu sınavda puan girilmeyen öğrenci 0 alıyordu (ekran 0'ı boş gösterdiği için ayırt edilemiyordu). Artık: yeni açık uçlu sınavda öğrenciler "girmedi" başlar (`ExamService` yükleme: `Absent = true`); 4. adımda bir öğrencinin tüm puan kutuları boşsa G sayılır ve kaydedilirken `absent: true` gönderilir; en az bir kutu doluysa girdi sayılır (boş kutular 0). Elle girilen 0 "0" olarak görünür; G olanların kutularında soluk "G". Açıklama metni eklendi. Dönem hesabı değişmedi: bütünlemede G olan öğrencide final esas alınır (zaten böyleydi). Çoktan seçmeli zaten doğruydu (optikte eşleşmeyen = G).
+   - **Tek seferlik veri düzeltmesi:** `SchemaUpgrade.OneTimeFixes` + `__SchemaMarkers` tablosu (her düzeltme yalnızca bir kez). "2026-10-22-open-ended-absent": açık uçlu sınavlarda puanı tamamen 0, bonusu 0, elle düzeltmesi olmayan kayıtlar G yapıldı (eski veride elle 0 ile boş ayırt edilemediğinden bilerek 0 girilenler de G olur; kullanıcı gerekirse yeniden 0 girer).
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

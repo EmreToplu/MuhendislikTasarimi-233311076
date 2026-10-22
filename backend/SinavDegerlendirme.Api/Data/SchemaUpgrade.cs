@@ -52,10 +52,37 @@ public static class SchemaUpgrade
         """,
     };
 
+    /// <summary>
+    /// Yalnızca bir kez çalışması gereken veri düzeltmeleri. Uygulananlar "__SchemaMarkers" tablosuna yazılır;
+    /// böylece sonradan bilerek girilen veriler (ör. elle 0 puan) yeniden değiştirilmez.
+    /// </summary>
+    private static readonly (string Name, string Sql)[] OneTimeFixes =
+    {
+        // Açık uçlu sınavlarda eskiden puan girilmeyen öğrenci 0 almış sayılıyordu (girmedi değil).
+        // Hiç puanı, bonusu ve elle düzeltmesi olmayan kayıtlar "girmedi" (G) yapılır.
+        ("2026-10-22-open-ended-absent", """
+            UPDATE "ExamResults" r SET "Absent" = true, "FinalScore" = 0
+            FROM "Exams" e
+            WHERE r."ExamId" = e."Id" AND e."Method" = 1 AND NOT r."Absent"
+              AND r."Bonus" = 0 AND r."ManualScore" IS NULL
+              AND NOT EXISTS (SELECT 1 FROM unnest(r."QuestionScores") AS x WHERE x <> 0)
+            """),
+    };
+
     public static async Task RunAsync(AppDbContext db, ILogger logger)
     {
         foreach (var sql in Statements)
             await db.Database.ExecuteSqlRawAsync(sql);
+
+        await db.Database.ExecuteSqlRawAsync("""CREATE TABLE IF NOT EXISTS "__SchemaMarkers" ("Name" text PRIMARY KEY, "AppliedAt" timestamp with time zone NOT NULL DEFAULT now())""");
+        foreach (var (name, sql) in OneTimeFixes)
+        {
+            var done = await db.Database.SqlQueryRaw<int>("""SELECT count(*)::int AS "Value" FROM "__SchemaMarkers" WHERE "Name" = {0}""", name).SingleAsync();
+            if (done > 0) continue;
+            var n = await db.Database.ExecuteSqlRawAsync(sql);
+            await db.Database.ExecuteSqlRawAsync("""INSERT INTO "__SchemaMarkers" ("Name") VALUES ({0})""", name);
+            logger.LogInformation("Tek seferlik düzeltme uygulandı: {Name} ({Count} kayıt)", name, n);
+        }
 
         // Eski sürümdeki tekli proje notunu yeni proje listesine taşı
         var legacy = await db.Exams

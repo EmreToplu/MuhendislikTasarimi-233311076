@@ -65,7 +65,8 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
   const [dr, setDr, clearDraft] = useDraft<Draft>(`${exam.id}:grades`, () => ({
     bonus: Object.fromEntries(d.rows.map((r) => [r.resultId, r.bonus])),
     common: d.commonBonus,
-    q: Object.fromEntries(d.rows.map((r) => [r.resultId, r.questionScores.map((x) => (x ? String(x) : ""))])),
+    // Açık uçlu: girmeyen (G) öğrencinin kutuları boş; girilmiş 0 puan "0" olarak görünür
+    q: Object.fromEntries(d.rows.map((r) => [r.resultId, r.questionScores.map((x) => (r.absent ? "" : String(x)))])),
   }));
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -82,10 +83,12 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
     const indiv = dr.bonus[r.resultId] ?? 0;
     const qs = dr.q[r.resultId] ?? [];
     const raw = isOpen ? Math.round(qs.reduce((s, x) => s + (parseNum(x) ?? 0), 0) * 100) / 100 : r.rawScore;
-    const final = r.absent ? null : finalScore(raw,
+    // Açık uçluda tüm puan kutuları boşsa öğrenci sınava girmedi (G) sayılır; çoktan seçmelide optik eşleşmesine göre
+    const absent = isOpen ? qs.every((x) => x.trim() === "") : r.absent;
+    const final = absent ? null : finalScore(raw,
       activeProjects.map((p) => ({ mode: p.mode, weight: p.weight, score: r.projectScores[p.id] ?? null })),
       dr.common + indiv);
-    return { row: r, raw, final, totalBonus: dr.common + indiv };
+    return { row: r, raw, final, absent, totalBonus: dr.common + indiv };
   }), [d.rows, dr, isOpen, activeProjects]);
 
   // ---- sıralama
@@ -96,7 +99,7 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
         case "no": v = a.row.studentNo.localeCompare(b.row.studentNo, "tr", { numeric: true }); break;
         case "name": v = a.row.fullName.localeCompare(b.row.fullName, "tr"); break;
         case "booklet": v = (a.row.booklet ?? "~").localeCompare(b.row.booklet ?? "~", "tr"); break;
-        case "raw": v = (a.row.absent ? -1 : a.raw) - (b.row.absent ? -1 : b.raw); break;
+        case "raw": v = (a.absent ? -1 : a.raw) - (b.absent ? -1 : b.raw); break;
         case "final": v = (a.final ?? -1) - (b.final ?? -1); break;
       }
       return k.dir === "asc" ? v : -v;
@@ -173,7 +176,8 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
         resultId: r.resultId,
         bonus: dr.bonus[r.resultId] ?? 0,
         questionScores: isOpen ? (dr.q[r.resultId] ?? []).map((x) => parseNum(x) ?? 0) : null,
-        absent: null,
+        // açık uçlu: hiç puan girilmemişse "girmedi"; boş bırakılan tek tük kutular 0 sayılır
+        absent: isOpen ? (dr.q[r.resultId] ?? []).every((x) => x.trim() === "") : null,
       })),
     }),
     onSuccess: async () => {
@@ -219,7 +223,7 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
           </div>
         }>
         {isOpen
-          ? "Her öğrencinin her sorudan aldığı puanı girin."
+          ? "Her öğrencinin her sorudan aldığı puanı girin. Hiç puan girilmeyen öğrenci sınava girmedi (G) sayılır; sıfır alan öğrenci için 0 yazın."
           : "Ham puanlar cevap anahtarıyla otomatik hesaplandı. İtiraz veya iptal durumlarında bonus sütunundan + / − puan verebilirsiniz."}
       </StepHeader>
 
@@ -298,21 +302,21 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
             </tr>
           </thead>
           <tbody>
-            {sorted.map(({ row, raw, final, totalBonus }) => {
+            {sorted.map(({ row, raw, final, absent, totalBonus }) => {
               const sel = selected.has(row.resultId);
               const qs = dr.q[row.resultId] ?? [];
               return (
                 <tr key={row.resultId} onClick={() => toggleRow(row.resultId)} aria-selected={sel}
-                  className={`cursor-pointer select-none ${row.absent ? "text-stone-400" : ""} ${sel ? "[&>td]:!bg-orange-50 [&>td:first-child]:shadow-[inset_3px_0_0_#f97316]" : ""}`}>
+                  className={`cursor-pointer select-none ${absent ? "text-stone-400" : ""} ${sel ? "[&>td]:!bg-orange-50 [&>td:first-child]:shadow-[inset_3px_0_0_#f97316]" : ""}`}>
                   <td className="font-mono text-[13px]">{row.studentNo}</td>
-                  <td className={`whitespace-nowrap ${row.absent ? "" : "text-stone-900"}`}>{row.fullName}</td>
+                  <td className={`whitespace-nowrap ${absent ? "" : "text-stone-900"}`}>{row.fullName}</td>
                   {isOpen ? (
                     qs.map((x, i) => {
                       const n = parseNum(x);
                       const bad = n !== null && (n < 0 || n > d.questionPoints[i]);
                       return (
                         <td key={i} className="px-1 text-center" onClick={(e) => e.stopPropagation()}>
-                          <input className={`input w-14 px-1.5 text-center ${bad ? "border-red-400 bg-red-50" : ""}`} value={x} disabled={row.absent} inputMode="decimal"
+                          <input className={`input w-14 px-1.5 text-center ${bad ? "border-red-400 bg-red-50" : ""}`} value={x} placeholder={absent ? "G" : ""} inputMode="decimal"
                             onChange={(e) => setDr((p) => ({ ...p, q: { ...p.q, [row.resultId]: (p.q[row.resultId] ?? []).map((y, j) => (j === i ? e.target.value : y)) } }))} />
                         </td>
                       );
@@ -321,16 +325,16 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
                     <>
                       <td className="text-center">{row.booklet ?? "—"}</td>
                       <td className="whitespace-nowrap text-center tabular-nums">
-                        {row.absent ? "—" : <><span className="text-emerald-600">{row.correct}</span><span className="text-stone-300"> / </span><span className="text-red-500">{row.wrong}</span><span className="text-stone-300"> / </span><span className="text-stone-500">{row.blank}</span></>}
+                        {absent ? "—" : <><span className="text-emerald-600">{row.correct}</span><span className="text-stone-300"> / </span><span className="text-red-500">{row.wrong}</span><span className="text-stone-300"> / </span><span className="text-stone-500">{row.blank}</span></>}
                       </td>
                     </>
                   )}
-                  <td className="text-right tabular-nums">{row.absent ? <AbsentMark /> : fmt(raw)}</td>
+                  <td className="text-right tabular-nums">{absent ? <AbsentMark /> : fmt(raw)}</td>
                   <td className="text-center" onClick={(e) => e.stopPropagation()}>
-                    <BonusInput value={totalBonus} disabled={row.absent} onChange={(v) => setRowTotalBonus(row.resultId, v)} />
+                    <BonusInput value={totalBonus} disabled={absent} onChange={(v) => setRowTotalBonus(row.resultId, v)} />
                   </td>
                   {activeProjects.map((p) => (
-                    <td key={p.id} className="text-center tabular-nums">{row.absent ? "—" : fmt(row.projectScores[p.id] ?? null)}</td>
+                    <td key={p.id} className="text-center tabular-nums">{absent ? "—" : fmt(row.projectScores[p.id] ?? null)}</td>
                   ))}
                   <td className="text-right text-[15px] font-semibold tabular-nums text-stone-900">{final === null ? <AbsentMark /> : fmt(final)}</td>
                 </tr>

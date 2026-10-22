@@ -89,7 +89,8 @@ public class ExamService
             ExamId = exam.Id,
             StudentNo = s.StudentNo,
             FullName = s.FullName,
-            Absent = exam.Method == ExamMethod.MultipleChoice, // eşleşince false olur
+            // Çoktan seçmeli: optikle eşleşince false olur. Açık uçlu: puan girilince false olur (hiç puan yoksa G).
+            Absent = true,
         }).ToList();
         _db.ExamResults.AddRange(results);
         await _db.SaveChangesAsync();
