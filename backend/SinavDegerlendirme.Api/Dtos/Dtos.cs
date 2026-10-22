@@ -162,9 +162,9 @@ public record AutoOutcomeRequest(List<MasterQuestionDto> Questions);
 public record AutoOutcomeItemDto(
     [property: System.Text.Json.Serialization.JsonPropertyName("master_question_id")] int MasterQuestionId,
     [property: System.Text.Json.Serialization.JsonPropertyName("booklet_mappings")] Dictionary<string, int> BookletMappings,
-    [property: System.Text.Json.Serialization.JsonPropertyName("matched_lo_code")] string MatchedLoCode,
+    [property: System.Text.Json.Serialization.JsonPropertyName("matched_lo_codes")] List<string> MatchedLoCodes,
     [property: System.Text.Json.Serialization.JsonPropertyName("confidence_reason")] string ConfidenceReason,
-    [property: System.Text.Json.Serialization.JsonPropertyName("outcome_id")] int OutcomeId);
+    [property: System.Text.Json.Serialization.JsonPropertyName("outcome_ids")] List<int> OutcomeIds);
 
 public record AutoOutcomeResultDto(List<AutoOutcomeItemDto> Items, List<string> Warnings, string Model, List<string> Notes);
 

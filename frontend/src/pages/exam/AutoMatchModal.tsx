@@ -204,7 +204,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   }, [busy, onClose]);
 
   const canGo2to3 = unresolved.length === 0;
-  const outcomeCodeCount = (code: string) => result?.items.filter((i) => i.matched_lo_code === code).length ?? 0;
+  const outcomeCodeCount = (code: string) => result?.items.filter((i) => i.matched_lo_codes.includes(code)).length ?? 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -435,7 +435,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                     <Fact label="Öğrenme çıktısı" value={outcomes.length} />
                   </div>
                   <p className="text-sm text-stone-600">
-                    Tüm sorular ve dersin öğrenme çıktıları <b>tek istekte</b> Gemini'ye gönderilir; her soru en uygun <b>tek</b> çıktıyla eşleştirilir.
+                    Tüm sorular ve dersin öğrenme çıktıları <b>tek istekte</b> Gemini'ye gönderilir; her soru ölçtüğü çıktıyla eşleştirilir — birden fazla çıktıyı ölçen sorulara <b>birden fazla</b> çıktı atanabilir.
                     Sonuç 5. adımdaki seçimlere işlenir, kaydetmeden önce düzeltebilirsiniz.
                   </p>
                   <div className="max-h-40 overflow-y-auto rounded-xl border border-stone-200 px-4 py-2">
@@ -461,7 +461,9 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
               {result && (
                 <>
                   <Alert kind="success">
-                    <b>Eşleştirme başarılı.</b> {result.items.length} soru öğrenme çıktılarıyla eşleştirildi ve 5. adımdaki seçimlere işlendi.
+                    <b>Eşleştirme başarılı.</b> {result.items.length} soru öğrenme çıktılarıyla eşleştirildi
+                    {result.items.some((i) => i.matched_lo_codes.length > 1) && <> ({result.items.filter((i) => i.matched_lo_codes.length > 1).length} soru birden fazla çıktıyla)</>}
+                    {" "}ve 5. adımdaki seçimlere işlendi.
                     Kontrol edip <b>Kaydet ve Analizi Gör</b> ile kaydedin.
                   </Alert>
                   <AiModelNote what="Bu eşleştirmede" model={result.model} notes={result.notes} />
@@ -484,7 +486,11 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                             <td className="whitespace-nowrap px-4 py-2 font-medium tabular-nums text-stone-800">
                               {Object.entries(it.booklet_mappings).sort().map(([b, n]) => `${b}-${n}`).join(" · ")}
                             </td>
-                            <td className="px-2 py-2"><span className="rounded-md bg-orange-50 px-1.5 py-0.5 text-xs font-semibold text-orange-700">{it.matched_lo_code}</span></td>
+                            <td className="px-2 py-2">
+                              <div className="flex flex-wrap gap-1">
+                                {it.matched_lo_codes.map((c) => <span key={c} className="whitespace-nowrap rounded-md bg-orange-50 px-1.5 py-0.5 text-xs font-semibold text-orange-700">{c}</span>)}
+                              </div>
+                            </td>
                             <td className="px-2 py-2 pr-4 text-xs text-stone-600">{it.confidence_reason}</td>
                           </tr>
                         ))}

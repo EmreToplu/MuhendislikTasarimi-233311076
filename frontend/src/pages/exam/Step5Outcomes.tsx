@@ -116,7 +116,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const multi = booklets.length > 1;
   const mappedIn = (b: string) => questions.filter((q) => maps[b]?.[q]?.size).length;
 
-  /** Gemini sonucunu seçimlere işler: her kitapçıktaki soruya tek çıktı (öncekinin yerine). */
+  /** Gemini sonucunu seçimlere işler: her kitapçıktaki soruya Gemini'nin seçtiği çıktılar (öncekinin yerine). */
   const applyAuto = (items: AutoOutcomeItem[]) => {
     // Kitapçıklar arası soru karşılıklarını sakla (A'daki değişikliği diğer kitapçıklara yansıtmak ve rapordaki "Tümü" için)
     const first = booklets[0];
@@ -132,7 +132,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
       for (const it of items)
         for (const [b, q] of Object.entries(it.booklet_mappings)) {
           if (!booklets.includes(b) || q < 1 || q > d.questionCount) continue;
-          next[b] = { ...(next[b] ?? {}), [q]: new Set([it.outcome_id]) };
+          next[b] = { ...(next[b] ?? {}), [q]: new Set(it.outcome_ids) };
         }
       return next;
     });

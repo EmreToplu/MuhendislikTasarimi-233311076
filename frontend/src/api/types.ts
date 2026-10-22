@@ -186,9 +186,10 @@ export interface MasterQuestion { id: number; text: string; mappings: Record<str
 export interface AutoOutcomeItem {
   master_question_id: number;
   booklet_mappings: Record<string, number>;
-  matched_lo_code: string;
+  /** Sorunun ölçtüğü çıktılar (bir ya da daha fazla), en güçlü ilişkili önce. */
+  matched_lo_codes: string[];
   confidence_reason: string;
-  outcome_id: number;
+  outcome_ids: number[];
 }
 /** model: yanıtı veren Gemini modeli; notes: kota/yoğunluk nedeniyle yapılan yeniden denemeler ve model geçişleri. */
 export interface AutoAiPairs { pairs: AutoPair[]; model: string; notes: string[] }
