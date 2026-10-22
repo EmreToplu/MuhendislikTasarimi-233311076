@@ -444,9 +444,20 @@ public class CombinedStatsTests
         Assert.Equal(new[] { 2 }, missing);
         Assert.Equal(0, all!.Questions[1].CorrectRate);
         Assert.Equal(95, all.Questions[0].CorrectRate);
-        Assert.Contains(notes, n => n.Contains("2. soru diğer kitapçıklarla eşleştirilmediği için bu grafikte 2. sorunun analizi yapılmamıştır"));
+        Assert.Contains(notes, n => n.Contains("A kitapçığındaki 2. soru diğer kitapçıklarla eşleşmediği için farklı soru sayılmıştır"));
         Assert.Contains(notes, n => n.Contains("B kitapçığındaki 1. soru yalnızca o kitapçıkta"));
     }
+}
+
+public class RangesTests
+{
+    [Theory]
+    [InlineData(new[] { 5 }, "5.")]
+    [InlineData(new[] { 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80 }, "61–80.")]
+    [InlineData(new[] { 3, 61, 62, 63, 80 }, "3., 61–63. ve 80.")]
+    [InlineData(new[] { 4, 5 }, "4., 5.")]
+    public void Ardisik_numaralar_aralik_olarak_yazilir(int[] xs, string expected) =>
+        Assert.Equal(expected, SinavDegerlendirme.Api.Services.ReportService.Ranges(xs).Replace("\u2060", ""));
 }
 
 public class ExamAnalysisPromptTests

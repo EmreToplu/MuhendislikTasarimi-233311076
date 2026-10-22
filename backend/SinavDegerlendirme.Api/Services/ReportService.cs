@@ -92,23 +92,38 @@ public class ReportService
                 choices, q.MaxPoints, Math.Round(W(x => x.AverageScore), 2)));
         }
 
-        static string Nums(IEnumerable<int> xs) => string.Join(", ", xs.Select(x => $"{x}."));
-        var notes = new List<string>();
-        if (missing.Count > 0)
-            notes.Add(missing.Count == 1
-                ? $"{first.Booklet} kitapçığındaki {missing[0]}. soru diğer kitapçıklarla eşleştirilmediği için bu grafikte {missing[0]}. sorunun analizi yapılmamıştır."
-                : $"{first.Booklet} kitapçığındaki {Nums(missing)} sorular diğer kitapçıklarla eşleştirilmediği için bu grafikte bu soruların analizi yapılmamıştır.");
-        foreach (var b in included)
-        {
-            var linked = links[b.Booklet].Values.ToHashSet();
-            var only = b.Questions.Select(x => x.QuestionNo).Where(x => !linked.Contains(x)).ToList();
-            if (only.Count > 0)
-                notes.Add($"{b.Booklet} kitapçığındaki {Nums(only)} {(only.Count == 1 ? "soru" : "sorular")} yalnızca o kitapçıkta olduğu için bu grafikte yer almaz ({b.Booklet} kitapçığı sekmesinde görülebilir).");
-        }
+        var notes = BuildCombinedNotes(first.Booklet, missing, included.Select(b =>
+            (b.Booklet, b.Questions.Select(x => x.QuestionNo).Where(x => !links[b.Booklet].Values.Contains(x)).ToList())));
         if (excluded.Count > 0)
             notes.Add($"{string.Join(", ", excluded)} kitapçığının soru karşılıkları kayıtlı olmadığı için bu grafiğe katılmadı. " +
                       "5. adımda \"Sınav ile Otomatik Eşleştir\" ile kitapçıkları eşleştirip \"Kaydet ve Analizi Gör\" ile kaydedin.");
         return (new BookletStatsDto("Tümü", first.StudentCount + included.Sum(b => b.StudentCount), questions), notes, missing);
+    }
+
+    /// <summary>Ardışık numaraları aralık olarak yazar: [3, 61, 62, …, 80] → "3. ve 61–80.".</summary>
+    public static string Ranges(IEnumerable<int> xs)
+    {
+        var sorted = xs.Distinct().OrderBy(x => x).ToList();
+        var parts = new List<string>();
+        for (int i = 0; i < sorted.Count;)
+        {
+            int j = i;
+            while (j + 1 < sorted.Count && sorted[j + 1] == sorted[j] + 1) j++;
+            parts.Add(j == i ? $"{sorted[i]}." : j == i + 1 ? $"{sorted[i]}., {sorted[j]}." : $"{sorted[i]}\u2060–\u2060{sorted[j]}.");
+            i = j + 1;
+        }
+        return parts.Count <= 1 ? string.Join("", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " ve " + parts[^1];
+    }
+
+    private static List<string> BuildCombinedNotes(string first, List<int> missing, IEnumerable<(string Booklet, List<int> Only)> only)
+    {
+        var notes = new List<string>();
+        if (missing.Count > 0)
+            notes.Add($"{first} kitapçığındaki {Ranges(missing)} {(missing.Count == 1 ? "soru" : "sorular")} diğer kitapçıklarla eşleşmediği için farklı soru sayılmıştır; bu grafikte analiz edilmez.");
+        foreach (var (b, o) in only)
+            if (o.Count > 0)
+                notes.Add($"{b} kitapçığındaki {Ranges(o)} {(o.Count == 1 ? "soru" : "sorular")} yalnızca o kitapçıkta olduğu için bu grafikte yer almaz ({b} kitapçığı sekmesinde görülebilir).");
+        return notes;
     }
 
     /// <summary>

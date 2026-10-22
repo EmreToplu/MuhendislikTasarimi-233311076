@@ -98,7 +98,7 @@ export default function ReportPage() {
       <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} />
 
       {/* Grafikler yan yana */}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
         <section className="card p-5">
           <h2>Puan dağılımı</h2>
           <p className="text-xs text-stone-500">Öğrencilerin hangi puan aralığında yığıldığı</p>
@@ -130,19 +130,7 @@ export default function ReportPage() {
               </div>
               {sets.length > 1 && <BookletSwitch booklets={sets.map((b) => b.booklet)} value={bk.booklet} onChange={setBooklet} />}
             </div>
-            <div className="mt-3 h-52">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={bk.questions} margin={{ top: 16, right: 4, left: -24, bottom: 0 }}>
-                  <CartesianGrid vertical={false} stroke={GRID} />
-                  <XAxis dataKey="questionNo" tick={{ fontSize: 10, fill: "#78716c" }} axisLine={{ stroke: "#e7e5e4" }} tickLine={false} interval={0} />
-                  <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `%${v}`} tick={{ fontSize: 11, fill: "#a8a29e" }} axisLine={false} tickLine={false} />
-                  <ReTooltip cursor={{ fill: "rgba(96,165,250,0.12)" }} content={<QuestionTip mc={isMc} missing={missing} />} />
-                  <Bar dataKey="correctRate" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false}>
-                    {bk.questions.map((q) => <Cell key={q.questionNo} fill={missing.has(q.questionNo) ? "#d6d3d1" : q.correctRate < 40 ? LOW : BAR} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <QuestionChart questions={bk.questions} mc={isMc} missing={missing} resetKey={bk.booklet} />
           </section>
         )}
       </div>
@@ -645,6 +633,110 @@ function QuestionTip({ active, payload, mc, missing }: { active?: boolean; paylo
           <div className="text-stone-600">Ortalama: <b>{fmt(q.averageScore)}</b> / {fmt(q.maxPoints)}</div>
           <div className="text-stone-600">Başarı: <b>%{fmt(q.correctRate, 1)}</b></div>
         </>
+      )}
+    </div>
+  );
+}
+
+/** Aynı anda en fazla bu kadar soru görünür (dar ekranda soru başına en az CHART_MIN_BAR px); fazlası yatay kaydırılır. */
+const CHART_WINDOW = 50;
+const CHART_MIN_BAR = 13;
+const CHART_H = 208;          // h-52
+const CHART_TOP = 16;         // BarChart margin.top
+const CHART_XAXIS = 30;       // XAxis varsayılan yüksekliği
+
+/**
+ * Soru bazlı başarı grafiği. Soru sayısı 50'yi aşarsa grafik genişler ve yatay kaydırılır;
+ * yüzde ekseni solda sabit kalır. Yazdırırken tüm sorular sayfaya sığdırılır.
+ */
+function QuestionChart({ questions, mc, missing, resetKey }: { questions: QuestionStat[]; mc: boolean; missing: Set<number>; resetKey: string }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ left: false, right: false });
+  const n = questions.length;
+  const [boxW, setBoxW] = useState(0);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBoxW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const windowSize = boxW ? Math.max(10, Math.min(CHART_WINDOW, Math.floor(boxW / CHART_MIN_BAR))) : CHART_WINDOW;
+  const scrolls = n > windowSize;
+  const plotH = CHART_H - CHART_TOP - CHART_XAXIS;
+
+  const update = () => {
+    const el = scroller.current;
+    if (!el) return;
+    setEdge({ left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+  };
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollLeft = 0;
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey, n]);
+  const page = (dir: 1 | -1) => {
+    const el = scroller.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.9, behavior: "smooth" });
+  };
+
+  // Görünen aralık: "1–50 / 80"
+  const [range, setRange] = useState("");
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !scrolls) { setRange(""); return; }
+    const calc = () => {
+      const per = el.scrollWidth / n;
+      const a = Math.min(n - 1, Math.round(el.scrollLeft / per));
+      const b = Math.min(n, Math.round((el.scrollLeft + el.clientWidth) / per));
+      setRange(`${questions[a]?.questionNo}–${questions[b - 1]?.questionNo}`);
+    };
+    calc();
+    el.addEventListener("scroll", calc, { passive: true });
+    return () => el.removeEventListener("scroll", calc);
+  }, [questions, n, scrolls, windowSize]);
+
+  return (
+    <div className="mt-3">
+      <div className="flex">
+        {/* Sabit yüzde ekseni */}
+        <div className="relative w-9 shrink-0" style={{ height: CHART_H }} aria-hidden>
+          {[0, 25, 50, 75, 100].map((v) => (
+            <span key={v} className="absolute right-1.5 -translate-y-1/2 text-[11px] tabular-nums text-stone-400"
+              style={{ top: CHART_TOP + (1 - v / 100) * plotH }}>%{v}</span>
+          ))}
+        </div>
+        <div className="relative min-w-0 flex-1">
+          <div ref={scroller} onScroll={update}
+            className="overflow-x-auto overflow-y-hidden [scrollbar-width:thin] print:overflow-visible">
+            <div style={{ width: scrolls ? `${(n / windowSize) * 100}%` : "100%", height: CHART_H }} className="print:!w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={questions} margin={{ top: CHART_TOP, right: 4, left: 0, bottom: 0 }}>
+                  <CartesianGrid vertical={false} stroke={GRID} />
+                  <XAxis dataKey="questionNo" height={CHART_XAXIS} tick={{ fontSize: 10, fill: "#78716c" }} axisLine={{ stroke: "#e7e5e4" }} tickLine={false} interval={0} />
+                  <YAxis hide domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} />
+                  <ReTooltip cursor={{ fill: "rgba(96,165,250,0.12)" }} content={<QuestionTip mc={mc} missing={missing} />} />
+                  <Bar dataKey="correctRate" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false}>
+                    {questions.map((q) => <Cell key={q.questionNo} fill={missing.has(q.questionNo) ? "#d6d3d1" : q.correctRate < 40 ? LOW : BAR} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          {/* Kenarlarda devam olduğunu gösteren solma */}
+          {edge.left && <div className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-white print:hidden" />}
+          {edge.right && <div className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-white print:hidden" />}
+        </div>
+      </div>
+      {scrolls && (
+        <div className="no-print mt-2 flex items-center justify-end gap-2 text-xs text-stone-500">
+          <span className="mr-auto pl-9">Sağa sola kaydırarak diğer sorulara bakabilirsiniz.</span>
+          <span className="whitespace-nowrap tabular-nums">{range} / {n}</span>
+          <button className="btn-outline btn-sm px-2" disabled={!edge.left} onClick={() => page(-1)} aria-label="Önceki sorular">‹</button>
+          <button className="btn-outline btn-sm px-2" disabled={!edge.right} onClick={() => page(1)} aria-label="Sonraki sorular">›</button>
+        </div>
       )}
     </div>
   );
