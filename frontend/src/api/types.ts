@@ -229,8 +229,10 @@ export interface Report {
   choiceLetters: string;
   /** Çok kitapçıkta tüm öğrenciler, A kitapçığının soru sırasıyla ("Tümü") */
   allBooklets?: BookletStats | null;
-  /** "Tümü"ne katılmayan kitapçık açıklaması */
-  allNote?: string | null;
+  /** "Tümü" ile ilgili açıklamalar (eşleştirilmeyen sorular, katılmayan kitapçıklar) */
+  allNotes?: string[] | null;
+  /** "Tümü"nde analiz edilmeyen (0 gösterilen) ilk kitapçık soruları */
+  allMissing?: number[] | null;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

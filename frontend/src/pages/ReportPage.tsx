@@ -26,6 +26,7 @@ export default function ReportPage() {
   const sets = useMemo(() => (r ? (r.allBooklets ? [r.allBooklets, ...r.booklets] : r.booklets) : []), [r]);
   const bk = useMemo(() => sets.find((b) => b.booklet === booklet) ?? sets[0], [sets, booklet]);
   const isAll = !!r?.allBooklets && bk === r.allBooklets;
+  const missing = useMemo(() => new Set(isAll ? r?.allMissing ?? [] : []), [isAll, r]);
 
   if (report.isLoading) return <Spinner />;
   if (report.error) return <ErrorText error={report.error} />;
@@ -121,7 +122,7 @@ export default function ReportPage() {
                   {" · "}<span style={{ color: LOW }}>■</span> %40'ın altı
                   {isAll && <> · tüm öğrenciler, soru numaraları {r!.booklets[0].booklet} kitapçığına göre</>}
                 </p>
-                {isAll && r!.allNote && <p className="mt-1 text-xs text-amber-700">{r!.allNote}</p>}
+                {isAll && (r!.allNotes ?? []).map((n, i) => <p key={i} className="mt-1 text-xs text-amber-700">{n}</p>)}
               </div>
               {sets.length > 1 && <BookletSwitch booklets={sets.map((b) => b.booklet)} value={bk.booklet} onChange={setBooklet} />}
             </div>
@@ -131,9 +132,9 @@ export default function ReportPage() {
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="questionNo" tick={{ fontSize: 10, fill: "#78716c" }} axisLine={{ stroke: "#e7e5e4" }} tickLine={false} interval={0} />
                   <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `%${v}`} tick={{ fontSize: 11, fill: "#a8a29e" }} axisLine={false} tickLine={false} />
-                  <ReTooltip cursor={{ fill: "rgba(96,165,250,0.12)" }} content={<QuestionTip mc={isMc} />} />
+                  <ReTooltip cursor={{ fill: "rgba(96,165,250,0.12)" }} content={<QuestionTip mc={isMc} missing={missing} />} />
                   <Bar dataKey="correctRate" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false}>
-                    {bk.questions.map((q) => <Cell key={q.questionNo} fill={q.correctRate < 40 ? LOW : BAR} />)}
+                    {bk.questions.map((q) => <Cell key={q.questionNo} fill={missing.has(q.questionNo) ? "#d6d3d1" : q.correctRate < 40 ? LOW : BAR} />)}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -143,7 +144,7 @@ export default function ReportPage() {
       </div>
 
       {/* Şık dağılımı: kayan kartlar */}
-      {isMc && bk && <ChoiceCarousel questions={bk.questions} booklet={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
+      {isMc && bk && <ChoiceCarousel questions={missing.size ? bk.questions.filter((q) => !missing.has(q.questionNo)) : bk.questions} booklet={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
 
       {/* Öğrenme çıktıları */}
       {r!.outcomes.length > 0 && (
@@ -406,13 +407,15 @@ function suffix(n: number) {
   return n % 10 ? ones[n % 10] : tens[(n % 100) / 10];
 }
 
-function QuestionTip({ active, payload, mc }: { active?: boolean; payload?: { payload: QuestionStat }[]; mc: boolean }) {
+function QuestionTip({ active, payload, mc, missing }: { active?: boolean; payload?: { payload: QuestionStat }[]; mc: boolean; missing?: Set<number> }) {
   if (!active || !payload?.length) return null;
   const q = payload[0].payload;
   return (
     <div className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-lg">
       <div className="font-semibold text-stone-900">{q.questionNo}. soru</div>
-      {mc ? (
+      {missing?.has(q.questionNo) ? (
+        <div className="text-amber-700">Diğer kitapçıklarla eşleştirilmedi; analiz yapılmadı.</div>
+      ) : mc ? (
         <>
           <div className="text-stone-600">Doğru cevap: <b>{q.correctAnswer}</b></div>
           <div className="text-stone-600">Doğru oranı: <b>%{fmt(q.correctRate, 1)}</b></div>

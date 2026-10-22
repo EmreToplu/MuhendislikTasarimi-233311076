@@ -323,8 +323,9 @@ public class CombinedStatsTests
         var A = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 10, new() { Q(1, 80, 8, 2), Q(2, 50, 5, 5) });
         var B = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("B", 30, new() { Q(1, 20, 6, 24), Q(2, 100, 30, 0) });
         var links = new Dictionary<string, Dictionary<int, int>> { ["B"] = new() { [1] = 2, [2] = 1 } };
-        var (all, note) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, links);
-        Assert.Null(note);
+        var (all, notes, missing) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, links);
+        Assert.Empty(notes);
+        Assert.Empty(missing);
         Assert.Equal(40, all!.StudentCount);
         Assert.Equal(95, all.Questions[0].CorrectRate);   // (80*10 + 100*30) / 40
         Assert.Equal(27.5, all.Questions[1].CorrectRate); // (50*10 + 20*30) / 40
@@ -336,8 +337,22 @@ public class CombinedStatsTests
     {
         var A = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 10, new() { Q(1, 80, 8, 2) });
         var B = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("B", 30, new() { Q(1, 20, 6, 24) });
-        var (all, note) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, new());
+        var (all, notes, _) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, new());
         Assert.Equal(80, all!.Questions[0].CorrectRate);
-        Assert.Contains("B kitapçığının", note);
+        Assert.Contains(notes, n => n.Contains("B kitapçığının"));
+    }
+
+    [Fact]
+    public void Eslesmeyen_A_sorusu_sifir_gosterilir_ve_belirtilir()
+    {
+        var A = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 10, new() { Q(1, 80, 8, 2), Q(2, 50, 5, 5) });
+        var B = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("B", 30, new() { Q(1, 20, 6, 24), Q(2, 100, 30, 0) });
+        var links = new Dictionary<string, Dictionary<int, int>> { ["B"] = new() { [1] = 2 } }; // A-2 ve B-1 karşılıksız
+        var (all, notes, missing) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, links);
+        Assert.Equal(new[] { 2 }, missing);
+        Assert.Equal(0, all!.Questions[1].CorrectRate);
+        Assert.Equal(95, all.Questions[0].CorrectRate);
+        Assert.Contains(notes, n => n.Contains("2. soru diğer kitapçıklarla eşleştirilmediği için bu grafikte 2. sorunun analizi yapılmamıştır"));
+        Assert.Contains(notes, n => n.Contains("B kitapçığındaki 1. soru yalnızca o kitapçıkta"));
     }
 }

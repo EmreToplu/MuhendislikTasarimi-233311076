@@ -100,11 +100,12 @@ public record ReportStudentDto(string StudentNo, string FullName, bool Absent, s
 
 /// <summary>
 /// AllBooklets: çok kitapçıkta tüm öğrencilerin soru istatistikleri, ilk kitapçığın (A) soru sırasına göre ("Tümü").
-/// AllNote: karşılığı bilinmediği için "Tümü"ne katılmayan kitapçıklar varsa açıklama.
+/// AllNotes: "Tümü" ile ilgili açıklamalar (eşleştirilmeyen sorular, katılmayan kitapçıklar).
+/// AllMissing: diğer kitapçıklarla eşleştirilmediği için "Tümü"nde analiz edilmeyen (0 gösterilen) ilk kitapçık soruları.
 /// </summary>
 public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, List<HistogramBin> Histogram,
     List<BookletStatsDto> Booklets, List<OutcomeStatDto> Outcomes, List<ReportStudentDto> Students,
-    string ChoiceLetters, BookletStatsDto? AllBooklets = null, string? AllNote = null);
+    string ChoiceLetters, BookletStatsDto? AllBooklets = null, List<string>? AllNotes = null, List<int>? AllMissing = null);
 
 // ---------------------------------------------------------------- Dönem
 public record GradeRangeDto(string Letter, int Min, int Max, string Description, double Coefficient);

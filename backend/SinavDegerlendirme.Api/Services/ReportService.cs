@@ -32,7 +32,7 @@ public class ReportService
             : new List<BookletStatsDto> { OpenEndedStats(exam, present) };
 
         var outcomeStats = OutcomeStats(exam, booklets, outcomes);
-        var (all, allNote) = booklets.Count > 1 ? CombinedStats(booklets, exam.GetBookletLinks()) : (null, null);
+        var (all, allNotes, allMissing) = CombinedStats(booklets, exam.GetBookletLinks());
 
         var students = exam.Results.OrderBy(r => r.StudentNo).Select(r => StudentDetail(exam, r, recs)).ToList();
 
@@ -45,7 +45,7 @@ public class ReportService
             outcomeStats,
             students,
             exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "",
-            all, allNote);
+            all, allNotes, allMissing);
     }
 
     /// <summary>
@@ -53,20 +53,29 @@ public class ReportService
     /// Eşleştir'den kaydedilen karşılıklardan bulunur; oranlar kitapçıkların öğrenci sayısıyla ağırlıklandırılır,
     /// şık sayıları toplanır (kitapçıklarda şıkların dizilimi aynıdır). Karşılığı hiç bilinmeyen kitapçık katılmaz.
     /// </summary>
-    public static (BookletStatsDto? All, string? Note) CombinedStats(List<BookletStatsDto> booklets, Dictionary<string, Dictionary<int, int>> links)
+    public static (BookletStatsDto? All, List<string> Notes, List<int> Missing) CombinedStats(
+        List<BookletStatsDto> booklets, Dictionary<string, Dictionary<int, int>> links)
     {
-        if (booklets.Count < 2) return (null, null);
+        if (booklets.Count < 2) return (null, new(), new());
         var first = booklets[0];
         var others = booklets.Skip(1).ToList();
         var included = others.Where(b => links.TryGetValue(b.Booklet, out var l) && l.Count > 0).ToList();
         var excluded = others.Except(included).Select(b => b.Booklet).ToList();
 
         var questions = new List<QuestionStatDto>();
+        var missing = new List<int>();
         foreach (var q in first.Questions)
         {
+            // İlk kitapçıktaki soru, katılan kitapçıklardan birinde karşılıksızsa analiz edilmez (grafikte 0)
+            if (included.Any(b => !links[b.Booklet].ContainsKey(q.QuestionNo)))
+            {
+                missing.Add(q.QuestionNo);
+                questions.Add(new QuestionStatDto(q.QuestionNo, q.CorrectAnswer, 0, new Dictionary<string, int>(), q.MaxPoints, 0));
+                continue;
+            }
             var parts = new List<(QuestionStatDto St, int N)> { (q, first.StudentCount) };
             foreach (var b in included)
-                if (links[b.Booklet].TryGetValue(q.QuestionNo, out var oNo) && b.Questions.FirstOrDefault(x => x.QuestionNo == oNo) is { } st)
+                if (b.Questions.FirstOrDefault(x => x.QuestionNo == links[b.Booklet][q.QuestionNo]) is { } st)
                     parts.Add((st, b.StudentCount));
 
             int n = parts.Sum(p => p.N);
@@ -78,10 +87,23 @@ public class ReportService
                 choices, q.MaxPoints, Math.Round(W(x => x.AverageScore), 2)));
         }
 
-        var note = excluded.Count == 0 ? null
-            : $"{string.Join(", ", excluded)} kitapçığının soru karşılıkları bilinmediği için \"Tümü\"ne katılmadı. " +
-              "5. adımda \"Sınav ile Otomatik Eşleştir\" ile kitapçıkları eşleştirip kaydedin.";
-        return (new BookletStatsDto("Tümü", first.StudentCount + included.Sum(b => b.StudentCount), questions), note);
+        static string Nums(IEnumerable<int> xs) => string.Join(", ", xs.Select(x => $"{x}."));
+        var notes = new List<string>();
+        if (missing.Count > 0)
+            notes.Add(missing.Count == 1
+                ? $"{first.Booklet} kitapçığındaki {missing[0]}. soru diğer kitapçıklarla eşleştirilmediği için bu grafikte {missing[0]}. sorunun analizi yapılmamıştır."
+                : $"{first.Booklet} kitapçığındaki {Nums(missing)} sorular diğer kitapçıklarla eşleştirilmediği için bu grafikte bu soruların analizi yapılmamıştır.");
+        foreach (var b in included)
+        {
+            var linked = links[b.Booklet].Values.ToHashSet();
+            var only = b.Questions.Select(x => x.QuestionNo).Where(x => !linked.Contains(x)).ToList();
+            if (only.Count > 0)
+                notes.Add($"{b.Booklet} kitapçığındaki {Nums(only)} {(only.Count == 1 ? "soru" : "sorular")} yalnızca o kitapçıkta olduğu için bu grafikte yer almaz ({b.Booklet} kitapçığı sekmesinde görülebilir).");
+        }
+        if (excluded.Count > 0)
+            notes.Add($"{string.Join(", ", excluded)} kitapçığının soru karşılıkları kayıtlı olmadığı için bu grafiğe katılmadı. " +
+                      "5. adımda \"Sınav ile Otomatik Eşleştir\" ile kitapçıkları eşleştirip \"Kaydet ve Analizi Gör\" ile kaydedin.");
+        return (new BookletStatsDto("Tümü", first.StudentCount + included.Sum(b => b.StudentCount), questions), notes, missing);
     }
 
     /// <summary>
