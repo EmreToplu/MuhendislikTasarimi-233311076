@@ -212,7 +212,9 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
         <div className="mt-4 rounded-2xl border border-stone-200 p-4">
           <QuickEntry key={`${d.active}-${current.answers.join(",")}`} answers={current.answers} choices={choices}
             onApply={(arr) => setD((p) => ({ ...p, keys: p.keys.map((k) => (k.booklet === p.active ? { ...k, answers: resize(arr, p.questionCount) } : k)) }))} />
-          <div className="mt-3 grid gap-x-8 gap-y-1 md:grid-cols-2">
+          {/* İki sütun, yukarıdan aşağı: sol 1…⌈n/2⌉, sağ sonrası (ör. 50 soruda 1–25 ve 26–50) */}
+          <div className="mt-3 grid gap-x-8 gap-y-1 md:grid-flow-col md:grid-cols-2"
+            style={{ gridTemplateRows: `repeat(${Math.max(1, Math.ceil(current.answers.length / 2))}, auto)` }}>
             {current.answers.map((a, i) => (
               <QuestionRow key={`${d.active}-${i}`} no={i + 1} value={a} choices={choices}
                 cancelled={d.cancelled.includes(`${d.active}-${i}`) || a.length > 1 || a === "*"}
