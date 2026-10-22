@@ -442,7 +442,7 @@ function StudentPicker({ students, disabled, onPick }: { students: ReportStudent
     return () => document.removeEventListener("mousedown", close);
   }, []);
 
-  // Kitapçığa göre gruplar (A, B, … sırasıyla), her grupta öğrenci numarasına göre; sınava girmeyenler en sonda
+  // Kitapçığa göre gruplar (A, B, … sırasıyla), her grupta puana göre azalan; sınava girmeyenler en sonda
   const groups = useMemo(() => {
     const needle = foldTr(q.trim());
     const hits = students.filter((s) => !needle || s.studentNo.includes(needle) || foldTr(s.fullName).includes(needle));
@@ -456,7 +456,8 @@ function StudentPicker({ students, disabled, onPick }: { students: ReportStudent
       .map(([key, items]) => ({
         key,
         title: key === "~girmedi" ? "Sınava girmeyenler" : key ? `${key} kitapçığı` : "Öğrenciler",
-        items: items.sort((a, b) => a.studentNo.localeCompare(b.studentNo)),
+        // her grupta puana göre azalan (eşitlikte numara); girmeyenler numaraya göre
+        items: items.sort((a, b) => (a.absent || b.absent ? 0 : b.finalScore - a.finalScore) || a.studentNo.localeCompare(b.studentNo)),
       }));
   }, [students, q]);
   const flat = groups.flatMap((g) => g.items);

@@ -137,7 +137,7 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 
 24. **Excel değerlendirme kutusu büyür + öğrenci seçici yeniden tasarlandı (22.10.2026):**
    - Analiz metni artık kesilmez (sunucudaki 600 karakter sınırı kaldırıldı; yalnızca 2000 karakterlik güvenlik sınırı). Excel'de "Sınavın değerlendirmesi" kutusu metne göre aşağı doğru ek satırlarla uzar (çıktı tablosu satırları değişmez); satır sayısı kelime kaydırmasıyla tahmin edilir (`ExcelReportService.WrappedLines`). Metin sağdaki dar kutuya sığmayacak kadar uzunsa (≈15 satırdan fazla) kutu, çıktı tablosunun altına tam genişlikte yerleşir; sayfa düzeni (Analiz 2 sayfa) korunur.
-   - Rapor sayfası "Öğrenci bazında inceleme": yerel `<select>` yerine arama kutulu açılır liste (`StudentPicker`). Numara ya da ada göre arar (Türkçe karakter duyarsız: "ayse" → AYŞE). Liste kitapçığa göre gruplu, seçilemeyen "A KİTAPÇIĞI · 13 öğrenci" başlıkları (kitapçık sayısına göre otomatik), her grupta numaraya göre sıralı, en sonda "Sınava girmeyenler"; puan rozeti (50 altı kırmızı, girmeyen "G"). Klavye: ↑/↓, Enter, Esc. Tek kitapçıkta başlık gösterilmez.
+   - Rapor sayfası "Öğrenci bazında inceleme": yerel `<select>` yerine arama kutulu açılır liste (`StudentPicker`). Numara ya da ada göre arar (Türkçe karakter duyarsız: "ayse" → AYŞE). Liste kitapçığa göre gruplu, seçilemeyen "A KİTAPÇIĞI · 13 öğrenci" başlıkları (kitapçık sayısına göre otomatik), her grupta puana göre azalan sıralı (eşitlikte numara; kullanıcı 22.10.2026'da numara sırası yerine bunu istedi), en sonda "Sınava girmeyenler"; puan rozeti (50 altı kırmızı, girmeyen "G"). Klavye: ↑/↓, Enter, Esc. Tek kitapçıkta başlık gösterilmez.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
