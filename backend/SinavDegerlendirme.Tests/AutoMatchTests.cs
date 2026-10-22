@@ -463,6 +463,29 @@ public class RangesTests
 public class ExamAnalysisPromptTests
 {
     [Fact]
+    public void Iptal_soru_celdirici_ya_da_dusuk_soru_sayilmaz()
+    {
+        var course = new SinavDegerlendirme.Api.Domain.Course { Code = "BIL101", Name = "Programlama" };
+        var exam = new SinavDegerlendirme.Api.Domain.Exam { Course = course, Type = SinavDegerlendirme.Api.Domain.ExamType.Vize };
+        SinavDegerlendirme.Api.Dtos.QuestionStatDto Q(int no, string key, double rate, Dictionary<string, int> ch) => new(no, key, rate, ch, 5, rate / 20);
+        var bk = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 100, new()
+        {
+            Q(1, "B", 60, new() { ["A"] = 10, ["B"] = 60, ["C"] = 30 }),
+            Q(2, "AC", 70, new() { ["A"] = 40, ["C"] = 30, ["D"] = 30 }),
+            Q(13, "Tümü", 100, new() { ["A"] = 75, ["B"] = 5, ["C"] = 7, ["D"] = 6, ["E"] = 6, ["Boş"] = 1 }),
+            Q(4, "A", 50, new() { ["A"] = 50, ["E"] = 50 }),
+            Q(5, "A", 80, new() { ["A"] = 80, ["E"] = 20 }),
+        });
+        var report = new SinavDegerlendirme.Api.Dtos.ReportDto(null!, new(100, 60, 60, 10, 40, 90), 0, new(), new() { bk }, new(), new(), "ABCDE");
+        var p = SinavDegerlendirme.Api.Services.ExamAnalysisService.BuildPrompt(exam, report);
+        Assert.Contains("S13: iptal edilmiş soru — tüm öğrencilere doğru sayıldı", p);
+        Assert.DoesNotContain("S13: %100", p);
+        Assert.DoesNotContain("en çok seçilen yanlış şık A %75", p);
+        Assert.Contains("S2: %70 doğru (iptal edildi; A ve C şıkları doğru kabul edildi), en çok seçilen yanlış şık D %30", p);
+        Assert.Contains("YALNIZCA", p);
+    }
+
+    [Fact]
     public void Istem_celdirici_ve_en_dusuk_sorulari_icerir()
     {
         var course = new SinavDegerlendirme.Api.Domain.Course { Code = "BIL101", Name = "Programlama" };

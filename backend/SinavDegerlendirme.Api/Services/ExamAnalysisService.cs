@@ -86,6 +86,9 @@ public class ExamAnalysisService
     private static string F(double v) => v.ToString("0.#", Tr);
 
     /// <summary>İstem: özet istatistikler + soru bazlı oranlar/çeldiriciler + en düşük sorular ve ilişkili öğrenme çıktıları.</summary>
+    /// <summary>Herkese doğru sayılan (anahtarı "*") iptal soru.</summary>
+    private static bool IsVoided(QuestionStatDto q) => q.CorrectAnswer == "Tümü" || q.CorrectAnswer == "*";
+
     public static string BuildPrompt(Exam exam, ReportDto r)
     {
         var mc = exam.Method == ExamMethod.MultipleChoice;
@@ -108,6 +111,8 @@ public class ExamAnalysisService
         sb.AppendLine("2) iyilestirme: 1–2 cümle (en fazla 350 karakter). En düşük oranda doğru cevaplanan soruların numaralarını ve ilgili konuları (öğrenme çıktısı açıklamalarından kısa konu adı çıkararak) belirt; " +
                       "bu konuların derste tekrar edileceğini ve ders içi performans çalışmalarına yer verileceğini gelecek zaman, edilgen yapıyla yaz. " +
                       "Örnek kalıp: \"Sınavda en düşük oranda doğru cevaplanan 4., 11. ve 16. soruların yer aldığı ... konuları derste tekrar edilecek ve ders içi performans çalışmalarına yer verilecektir.\"");
+        sb.AppendLine("Çeldirici yorumunu YALNIZCA \"(doğru şıktan fazla seçilmiş)\" notu olan sorular için yap; bu not hiçbir soruda yoksa çeldiriciden söz etme.");
+        sb.AppendLine("\"iptal\" olarak işaretlenen sorular tüm öğrencilere doğru sayılmıştır: onların doğru oranını başarı, şık dağılımını çeldirici olarak yorumlama.");
         sb.AppendLine("Başlık, madde işareti, emoji kullanma. Verilmeyen bilgi uydurma.");
         sb.AppendLine();
         sb.AppendLine($"### DERS: {exam.Course.Code} — {exam.Course.Name} · {OpticalParser.ExamTypeName(exam.Type)} sınavı · {(mc ? "çoktan seçmeli" : "açık uçlu")}");
@@ -120,9 +125,15 @@ public class ExamAnalysisService
         foreach (var q in qs)
         {
             var line = new StringBuilder($"S{q.QuestionNo}: ");
-            if (mc)
+            if (mc && IsVoided(q))
             {
-                line.Append($"%{F(q.CorrectRate)} doğru (doğru şık {q.CorrectAnswer})");
+                line.Append("iptal edilmiş soru — tüm öğrencilere doğru sayıldı (yorumlanmaz)");
+            }
+            else if (mc)
+            {
+                line.Append(q.CorrectAnswer.Length > 1
+                    ? $"%{F(q.CorrectRate)} doğru (iptal edildi; {string.Join(" ve ", q.CorrectAnswer.ToCharArray())} şıkları doğru kabul edildi)"
+                    : $"%{F(q.CorrectRate)} doğru (doğru şık {q.CorrectAnswer})");
                 int total = q.Choices.Values.Sum();
                 var wrong = q.Choices.Where(c => c.Key.Length == 1 && !q.CorrectAnswer.Contains(c.Key) && c.Value > 0)
                     .OrderByDescending(c => c.Value).FirstOrDefault();
@@ -139,7 +150,7 @@ public class ExamAnalysisService
             sb.AppendLine(line.ToString());
         }
 
-        var lowest = qs.OrderBy(q => q.CorrectRate).Take(Math.Min(4, Math.Max(1, qs.Count / 5))).OrderBy(q => q.QuestionNo).ToList();
+        var lowest = qs.Where(q => !(mc && IsVoided(q))).OrderBy(q => q.CorrectRate).Take(Math.Min(4, Math.Max(1, qs.Count / 5))).OrderBy(q => q.QuestionNo).ToList();
         sb.AppendLine();
         sb.AppendLine("### EN DÜŞÜK ORANDA DOĞRU CEVAPLANAN SORULAR");
         foreach (var q in lowest)

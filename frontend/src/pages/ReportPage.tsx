@@ -12,6 +12,11 @@ import { examTypeLabel, fmt, methodLabel } from "../lib/labels";
 const BAR = "#60a5fa";   // normal (gök mavisi)
 const LOW = "#dc2626";   // zor soru (doğru oranı %40 altı)
 const GRID = "#f1f0ef";
+const VOID = "#a8a29e";   // iptal edilen soru (herkese doğru)
+/** Anahtarı "*" olan, herkese doğru sayılan iptal soru. */
+const isVoided = (q: QuestionStat) => q.correctAnswer === "Tümü";
+/** Birden fazla şıkkın doğru kabul edildiği iptal soru (ör. "AC"). */
+const isMultiKey = (q: QuestionStat) => q.correctAnswer.length > 1 && !isVoided(q);
 
 /** Sınav sonuç raporu */
 export default function ReportPage() {
@@ -124,6 +129,7 @@ export default function ReportPage() {
                 <p className="text-xs text-stone-500">
                   {isMc ? "Her sorunun doğru cevaplanma oranı" : "Sorudan alınan ortalama puanın soru puanına oranı"}
                   {" · "}<span style={{ color: LOW }}>■</span> %40'ın altı
+                  {isMc && bk.questions.some(isVoided) && <>{" · "}<span style={{ color: VOID }}>■</span> iptal (herkese doğru)</>}
                   {isAll && <> · tüm öğrenciler, soru numaraları {r!.booklets[0].booklet} kitapçığına göre</>}
                 </p>
                 {isAll && (r!.allNotes ?? []).map((n, i) => <p key={i} className="mt-1 text-xs text-amber-700">{n}</p>)}
@@ -306,7 +312,7 @@ function ChoiceCarousel({ questions, booklet, choices }: { questions: QuestionSt
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2>Şıklara göre dağılım{booklet && <span className="ml-2 text-sm font-normal text-stone-400">{booklet}</span>}</h2>
-          <p className="text-xs text-stone-500">Öğrencilerin her soruda hangi şıkka yöneldiği. Yeşil doğru şık; yanlış bir şık doğrudan çok seçildiyse kart kırmızı olur.</p>
+          <p className="text-xs text-stone-500">Öğrencilerin her soruda hangi şıkka yöneldiği. Yeşil doğru şık; yanlış bir şık doğrudan çok seçildiyse kart kırmızı olur. İptal edilen (herkese doğru sayılan) sorular gri gösterilir.</p>
         </div>
         <div className="no-print flex gap-1">
           {[-1, 1].map((d) => (
@@ -324,20 +330,28 @@ function ChoiceCarousel({ questions, booklet, choices }: { questions: QuestionSt
           const total = Object.values(q.choices).reduce((a, b) => a + b, 0) || 1;
           const correct = q.correctAnswer === "Tümü" ? choices : q.correctAnswer.split("");
           const topWrong = choices.filter((c) => !correct.includes(c)).sort((a, b) => (q.choices[b] ?? 0) - (q.choices[a] ?? 0))[0];
-          const suspicious = topWrong && (q.choices[topWrong] ?? 0) > Math.max(...correct.map((c) => q.choices[c] ?? 0));
+          const voided = isVoided(q);
+          const suspicious = !voided && topWrong && (q.choices[topWrong] ?? 0) > Math.max(...correct.map((c) => q.choices[c] ?? 0));
           const rows = [...choices, "Boş"];
           return (
             <div key={q.questionNo} className={`w-48 shrink-0 snap-start rounded-xl border p-3 print:w-auto print:break-inside-avoid print:rounded-md print:p-1 ${suspicious ? "border-red-200 bg-red-50/40" : "border-stone-200 bg-white"}`}>
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-stone-900 print:text-[8px]">{q.questionNo}<span className="print:hidden">. soru</span><span className="hidden print:inline">.</span></span>
-                <span className={`text-xs font-semibold tabular-nums print:text-[8px] ${q.correctRate < 40 ? "text-red-600" : "text-stone-500"}`}>%{fmt(q.correctRate, 0)}</span>
+                {voided ? (
+                  <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-semibold text-stone-500 print:text-[7px]" title="Tüm öğrencilere doğru sayıldı">İptal</span>
+                ) : (
+                  <span className="flex items-center gap-1.5">
+                    {isMultiKey(q) && <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-500 print:hidden" title={`${q.correctAnswer.split("").join(", ")} şıkları doğru kabul edildi`}>İptal · {q.correctAnswer.split("").join("/")}</span>}
+                    <span className={`text-xs font-semibold tabular-nums print:text-[8px] ${q.correctRate < 40 ? "text-red-600" : "text-stone-500"}`}>%{fmt(q.correctRate, 0)}</span>
+                  </span>
+                )}
               </div>
               <div className="mt-2 space-y-1 print:mt-0.5 print:space-y-0">
                 {rows.map((c) => {
                   const n = q.choices[c] ?? 0;
                   const pct = (n / total) * 100;
-                  const isCorrect = correct.includes(c);
-                  const color = isCorrect ? "bg-emerald-500" : c === topWrong && n > 0 ? "bg-orange-400" : "bg-stone-300";
+                  const isCorrect = !voided && correct.includes(c);
+                  const color = voided ? "bg-stone-400" : isCorrect ? "bg-emerald-500" : c === topWrong && n > 0 ? "bg-orange-400" : "bg-stone-300";
                   return (
                     <div key={c} className="flex items-center gap-2 text-xs print:gap-0.5 print:text-[7px] print:leading-[10px]">
                       <span className={`w-7 shrink-0 font-semibold print:w-[13px] ${isCorrect ? "text-emerald-700" : "text-stone-500"}`}>{c}</span>
@@ -623,9 +637,11 @@ function QuestionTip({ active, payload, mc, missing }: { active?: boolean; paylo
       <div className="font-semibold text-stone-900">{q.questionNo}. soru</div>
       {missing?.has(q.questionNo) ? (
         <div className="text-amber-700">Diğer kitapçıklarla eşleştirilmedi; analiz yapılmadı.</div>
+      ) : mc && isVoided(q) ? (
+        <div className="max-w-52 text-stone-600">İptal edilen soru: tüm öğrencilere doğru sayıldı. %100 gerçek başarıyı göstermez.</div>
       ) : mc ? (
         <>
-          <div className="text-stone-600">Doğru cevap: <b>{q.correctAnswer}</b></div>
+          <div className="text-stone-600">Doğru cevap: <b>{q.correctAnswer.split("").join(", ")}</b>{isMultiKey(q) && <span className="text-stone-400"> (iptal, birden fazla doğru)</span>}</div>
           <div className="text-stone-600">Doğru oranı: <b>%{fmt(q.correctRate, 1)}</b></div>
         </>
       ) : (
@@ -719,7 +735,7 @@ function QuestionChart({ questions, mc, missing, resetKey }: { questions: Questi
                   <YAxis hide domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} />
                   <ReTooltip cursor={{ fill: "rgba(96,165,250,0.12)" }} content={<QuestionTip mc={mc} missing={missing} />} />
                   <Bar dataKey="correctRate" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false}>
-                    {questions.map((q) => <Cell key={q.questionNo} fill={missing.has(q.questionNo) ? "#d6d3d1" : q.correctRate < 40 ? LOW : BAR} />)}
+                    {questions.map((q) => <Cell key={q.questionNo} fill={missing.has(q.questionNo) ? "#d6d3d1" : mc && isVoided(q) ? VOID : q.correctRate < 40 ? LOW : BAR} />)}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
