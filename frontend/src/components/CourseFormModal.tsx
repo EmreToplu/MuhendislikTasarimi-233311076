@@ -5,6 +5,14 @@ import type { Course, Semester } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "./feedback";
 import { ErrorText, Modal } from "./ui";
+import { currentAcademicYear } from "../lib/labels";
+
+/** Seçilebilecek akademik yıllar: içinde bulunulan yılın 6 yıl öncesinden 1 yıl sonrasına (+ verilen yıl), yeniden eskiye. */
+function yearOptions(extra: string[]): string[] {
+  const start = Number(currentAcademicYear().slice(0, 4));
+  const list = Array.from({ length: 8 }, (_, i) => `${start + 1 - i}-${start + 2 - i}`);
+  return [...new Set([...list, ...extra.filter(Boolean)])].sort().reverse();
+}
 
 export const EDUCATION_TYPES = ["Normal Öğretim", "İkinci Öğretim", "Normal Öğretim / İkinci Öğretim"];
 export const CLASS_LEVELS = ["1", "2", "3", "4", "Hazırlık", "Yüksek Lisans", "Doktora"];
@@ -20,11 +28,13 @@ const lastDept = () => {
 };
 
 /** Ders ekleme / düzenleme. Bölüm, öğretim türü, sınıf ve unvan Excel raporlarının başlığında kullanılır. */
-export function CourseFormModal({ open, onClose, year, course }: {
+export function CourseFormModal({ open, onClose, year, course, onSaved }: {
   open: boolean;
   onClose: () => void;
   year: string;
   course?: Course;
+  /** Kaydedilen ders (panoda yeni dersin yılına/dönemine geçmek için). */
+  onSaved?: (c: Course) => void;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -33,6 +43,7 @@ export function CourseFormModal({ open, onClose, year, course }: {
 
   const init = () => ({
     code: course?.code ?? "",
+    academicYear: course?.academicYear ?? year,
     name: course?.name ?? "",
     semester: (course?.semester ?? (new Date().getMonth() >= 1 && new Date().getMonth() <= 6 ? "Bahar" : "Guz")) as Semester,
     department: course?.department || lastDept(),
@@ -50,10 +61,10 @@ export function CourseFormModal({ open, onClose, year, course }: {
 
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...f, academicYear: course?.academicYear ?? year };
+      const body = { ...f };
       return edit ? api.put<Course>(`/courses/${course!.id}`, body) : api.post<Course>("/courses", body);
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       try {
         localStorage.setItem(LAST_DEPT, f.department.trim());
       } catch {
@@ -64,6 +75,7 @@ export function CourseFormModal({ open, onClose, year, course }: {
       if (course) qc.invalidateQueries({ queryKey: ["course", String(course.id)] });
       await refreshUser();
       toast.success(edit ? "Ders bilgileri güncellendi." : `${f.code.toUpperCase()} dersi oluşturuldu.`);
+      onSaved?.(saved);
       onClose();
     },
   });
@@ -92,7 +104,9 @@ export function CourseFormModal({ open, onClose, year, course }: {
         <div className="grid grid-cols-3 gap-3">
           <div>
             <label className="label">Akademik yıl</label>
-            <input className="input bg-stone-50" value={course?.academicYear ?? year} readOnly />
+            <select className="input" value={f.academicYear} onChange={(e) => set({ academicYear: e.target.value })}>
+              {yearOptions([f.academicYear, year]).map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
           </div>
           <div>
             <label className="label">Dönem</label>

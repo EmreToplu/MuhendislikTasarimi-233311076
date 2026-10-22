@@ -147,6 +147,10 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 
 28. **Excel 1. sütun daha dar + 2. sayfa başlık genişliği (22.10.2026):** 1. sütun genişliği artık Calibri karakter ölçüleriyle hesaplanıyor (`ExcelReportService.TextWidth`, em tablosu; Excel birimi ≈ 7 px) ve yalnızca çıktı kodları + 2. sayfa satır başlıklarına göre (+3 karakter; logo için en az 13) → "1. D.Ö.Ç.1" kodlarıyla ≈ 15. Ders bilgileri etiketleri gerekirse 2. sütuna yayılır (birleşik hücre). Kullanıcı onayıyla 2. sayfadaki başlıklar kısaltıldı: "Sınıf Ortalaması" → "Sınıf Ort.", "Zorluk Derecesi *" → "Zorluk Der. *" (dipnot aynen). "SORULARIN DERS ÖĞRENİM ÇIKTILARI İLE İLİŞKİLENDİRİLMESİ" bandı artık tabloyla aynı genişlikte (mLast).
 
+29. **Akademik yıl seçilebilir + ders panosunda dönem filtresi (22.10.2026):**
+   - Ders ekle/düzenle penceresinde "Akademik yıl" artık salt okunur değil: içinde bulunulan yılın 6 yıl öncesinden 1 yıl sonrasına seçim listesi (`CourseFormModal → yearOptions`). Sunucu biçimi doğrular (`CoursesController.NormalizeYear`: "2026-2027", ikinci yıl = birinci + 1); düzenlemede de yıl değiştirilebilir. Yeni ders başka yıl/dönemdeyse pano o yıla ve döneme geçer (`onSaved`).
+   - Ders panosunda "Dönem: Tümü · Güz · Bahar · Yaz" sekmeleri (ders sayılarıyla); seçim tarayıcıda hatırlanır (`sd_dashboard_semester`). Kartlar döneme, sonra ders koduna göre sıralı. Seçili dönemde ders yoksa "Tüm dönemleri göster" düğmesi.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.

@@ -83,7 +83,7 @@ public class CoursesController : ControllerBase
         EnsureNotPureAdmin();
         var code = (req.Code ?? "").Trim().ToUpperInvariant();
         var name = (req.Name ?? "").Trim();
-        var year = string.IsNullOrWhiteSpace(req.AcademicYear) ? CurrentAcademicYear() : req.AcademicYear.Trim();
+        var year = string.IsNullOrWhiteSpace(req.AcademicYear) ? CurrentAcademicYear() : NormalizeYear(req.AcademicYear);
         if (code.Length == 0 || name.Length == 0) throw ApiException.BadRequest("Ders kodu ve ders adı zorunludur.");
 
         var userId = User.UserId();
@@ -111,10 +111,21 @@ public class CoursesController : ControllerBase
         course.Name = name;
         if (!string.IsNullOrWhiteSpace(req.Code)) course.Code = req.Code.Trim().ToUpperInvariant();
         course.Semester = req.Semester;
+        if (!string.IsNullOrWhiteSpace(req.AcademicYear)) course.AcademicYear = NormalizeYear(req.AcademicYear);
         ApplyInfo(course, req);
         await SaveTitleAsync(req.Title);
         await _db.SaveChangesAsync();
         return await Get(id);
+    }
+
+    /// <summary>"2026-2027" biçimini doğrular (ikinci yıl birincinin bir fazlası, 2000–2100 arası).</summary>
+    public static string NormalizeYear(string input)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(input.Trim(), @"^(\d{4})\s*[-–/]\s*(\d{4})$");
+        if (!m.Success || int.Parse(m.Groups[2].Value) != int.Parse(m.Groups[1].Value) + 1
+            || int.Parse(m.Groups[1].Value) is < 2000 or > 2100)
+            throw ApiException.BadRequest("Akademik yıl \"2026-2027\" biçiminde olmalıdır (ikinci yıl birincinin bir fazlası).");
+        return $"{m.Groups[1].Value}-{m.Groups[2].Value}";
     }
 
     private static void ApplyInfo(Course c, CreateCourseRequest req)

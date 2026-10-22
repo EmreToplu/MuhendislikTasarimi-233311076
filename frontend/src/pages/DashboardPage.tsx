@@ -6,7 +6,19 @@ import type { Course } from "../api/types";
 import { CourseFormModal } from "../components/CourseFormModal";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorText, PageHeader, Spinner } from "../components/ui";
+import type { Semester } from "../api/types";
 import { currentAcademicYear, examTypeLabel, semesterLabel } from "../lib/labels";
+
+const SEMESTERS: Semester[] = ["Guz", "Bahar", "Yaz"];
+const SEM_KEY = "sd_dashboard_semester";
+const readSem = (): Semester | "all" => {
+  try {
+    const v = localStorage.getItem(SEM_KEY);
+    return v === "Guz" || v === "Bahar" || v === "Yaz" ? v : "all";
+  } catch {
+    return "all";
+  }
+};
 
 /** Ders Panosu: seçilen akademik yıla ait dersler kart hâlinde. */
 export default function DashboardPage() {
@@ -14,12 +26,26 @@ export default function DashboardPage() {
   const [year, setYear] = useState(currentAcademicYear());
   const [all, setAll] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  // Dönem filtresi (Tümü / Güz / Bahar / Yaz); tarayıcıda hatırlanır
+  const [sem, setSemState] = useState<Semester | "all">(readSem);
+  const setSem = (v: Semester | "all") => {
+    setSemState(v);
+    try {
+      localStorage.setItem(SEM_KEY, v);
+    } catch {
+      /* yoksay */
+    }
+  };
 
   const years = useQuery({ queryKey: ["years"], queryFn: () => api.get<string[]>("/courses/years") });
   const courses = useQuery({
     queryKey: ["courses", year, all],
     queryFn: () => api.get<Course[]>(`/courses?year=${encodeURIComponent(year)}&all=${all}`),
   });
+
+  const filtered = (courses.data ?? [])
+    .filter((c) => sem === "all" || c.semester === sem)
+    .sort((a, b) => SEMESTERS.indexOf(a.semester) - SEMESTERS.indexOf(b.semester) || a.code.localeCompare(b.code));
 
   return (
     <div>
@@ -44,6 +70,26 @@ export default function DashboardPage() {
         }
       />
 
+      {courses.data && courses.data.length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-medium text-stone-600">Dönem</span>
+          <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5" role="tablist" aria-label="Dönem filtresi">
+            {(["all", ...SEMESTERS] as const).map((s) => {
+              const n = s === "all" ? courses.data!.length : courses.data!.filter((c) => c.semester === s).length;
+              const active = sem === s;
+              return (
+                <button key={s} role="tab" aria-selected={active} onClick={() => setSem(s)}
+                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition ${
+                    active ? "bg-white font-semibold text-stone-900 shadow-sm ring-1 ring-stone-200" : "text-stone-500 hover:text-stone-800"}`}>
+                  {s === "all" ? "Tümü" : semesterLabel[s]}
+                  <span className={`text-[11px] tabular-nums ${active ? "text-orange-600" : "text-stone-400"}`}>{n}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {courses.isLoading ? (
         <Spinner />
       ) : courses.error ? (
@@ -53,15 +99,25 @@ export default function DashboardPage() {
           <p className="text-stone-600">{year} akademik yılında henüz dersiniz yok.</p>
           <button className="btn-gold" onClick={() => setNewOpen(true)}>+ Yeni Ders Ekle</button>
         </div>
+      ) : filtered.length === 0 ? (
+        <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
+          <p className="text-stone-600">{year} akademik yılının {sem !== "all" && semesterLabel[sem]} döneminde dersiniz yok.</p>
+          <button className="btn-outline btn-sm" onClick={() => setSem("all")}>Tüm dönemleri göster</button>
+        </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {courses.data!.map((c) => (
+          {filtered.map((c) => (
             <CourseCard key={c.id} course={c} />
           ))}
         </div>
       )}
 
-      <CourseFormModal open={newOpen} onClose={() => setNewOpen(false)} year={year} />
+      <CourseFormModal open={newOpen} onClose={() => setNewOpen(false)} year={year}
+        onSaved={(c) => {
+          // yeni ders başka yıl/dönemdeyse panoda onu göster
+          if (c.academicYear !== year) setYear(c.academicYear);
+          if (sem !== "all" && c.semester !== sem) setSem(c.semester);
+        }} />
     </div>
   );
 }
