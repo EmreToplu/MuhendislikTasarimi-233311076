@@ -8,12 +8,32 @@ const SAMPLE = "211100011FEMRE TOPLU                    AABCDAABBBACBEDABCEDDAEB
 
 type NumKey = "studentNoStart" | "studentNoEnd" | "examTypePos" | "nameStart" | "nameEnd" | "bookletPos" | "answersStart";
 
-const FIELDS: { label: string; start: NumKey; end?: NumKey; color: string }[] = [
-  { label: "Öğrenci No", start: "studentNoStart", end: "studentNoEnd", color: "bg-sky-200" },
-  { label: "Sınav Türü", start: "examTypePos", color: "bg-violet-200" },
-  { label: "Ad Soyad", start: "nameStart", end: "nameEnd", color: "bg-emerald-200" },
-  { label: "Kitapçık", start: "bookletPos", color: "bg-amber-200" },
-  { label: "Cevaplar", start: "answersStart", color: "bg-rose-200" },
+interface Field {
+  key: string;
+  label: string;
+  hint: string;
+  start: NumKey;
+  end?: NumKey;
+  endText?: string;
+  cell: string;   // önizleme hücresi
+  chip: string;   // kart simgesi
+  text: string;   // etiket yazısı
+  line: string;   // etiket çizgisi
+  soft: string;   // okunan değer zemini
+}
+
+/** Alan renkleri: komşu alanlar birbirinden kolay ayırt edilsin diye sınav türü koyu fuşya. */
+const FIELDS: Field[] = [
+  { key: "no", label: "Öğrenci No", hint: "Öğrencinin numarası", start: "studentNoStart", end: "studentNoEnd",
+    cell: "bg-sky-200 text-stone-900", chip: "bg-sky-200 text-sky-800", text: "text-sky-800", line: "border-sky-300", soft: "bg-sky-50 text-sky-800" },
+  { key: "tur", label: "Sınav Türü", hint: "Vize / Final / Bütünleme harfi", start: "examTypePos", endText: "tek sütun",
+    cell: "bg-fuchsia-500 text-white", chip: "bg-fuchsia-500 text-white", text: "text-fuchsia-700", line: "border-fuchsia-400", soft: "bg-fuchsia-50 text-fuchsia-700" },
+  { key: "ad", label: "Ad Soyad", hint: "Öğrencinin adı", start: "nameStart", end: "nameEnd",
+    cell: "bg-emerald-200 text-stone-900", chip: "bg-emerald-200 text-emerald-800", text: "text-emerald-800", line: "border-emerald-300", soft: "bg-emerald-50 text-emerald-800" },
+  { key: "kit", label: "Kitapçık", hint: "A / B / C / D", start: "bookletPos", endText: "tek sütun",
+    cell: "bg-amber-300 text-stone-900", chip: "bg-amber-200 text-amber-800", text: "text-amber-800", line: "border-amber-400", soft: "bg-amber-50 text-amber-800" },
+  { key: "cvp", label: "Cevaplar", hint: "Satır sonuna kadar okunur; soru sayısı sabit değildir", start: "answersStart", endText: "satır sonu",
+    cell: "bg-rose-200 text-stone-900", chip: "bg-rose-200 text-rose-800", text: "text-rose-800", line: "border-rose-300", soft: "bg-rose-50 text-rose-800" },
 ];
 
 const blank = (): OpticalLayout => ({
@@ -45,129 +65,197 @@ export default function OpticalTab() {
   if (layouts.isLoading || !form) return <Spinner />;
 
   const set = (patch: Partial<OpticalLayout>) => { setForm({ ...form, ...patch }); setSaved(false); };
-  const num = (k: NumKey) => (
-    <input className="input w-20" type="number" min={1} value={form[k]} onChange={(e) => set({ [k]: Number(e.target.value) } as Partial<OpticalLayout>)} />
-  );
+  const setNum = (k: NumKey, v: number) => set({ [k]: Math.max(1, Math.round(v) || 1) } as Partial<OpticalLayout>);
 
   // Önizleme: her karakter hangi alana düşüyor?
-  const fieldAt = (pos: number) => FIELDS.find((f) => (f.end ? pos >= form[f.start] && pos <= form[f.end] : f.start === "answersStart" ? pos >= form.answersStart : pos === form[f.start]));
-  const slice = (s: number, e: number) => sample.substring(s - 1, Math.min(e, sample.length));
-  const answers = sample.length >= form.answersStart ? sample.substring(form.answersStart - 1).trimEnd() : "";
+  const fieldAt = (pos: number) => FIELDS.find((f) =>
+    f.end ? pos >= form[f.start] && pos <= form[f.end] : f.start === "answersStart" ? pos >= form.answersStart : pos === form[f.start]);
+  const valueOf = (f: Field) => {
+    if (f.start === "answersStart") return sample.length >= form.answersStart ? sample.substring(form.answersStart - 1).trimEnd() : "";
+    const e = f.end ? form[f.end] : form[f.start];
+    return sample.substring(form[f.start] - 1, Math.min(e, sample.length)).trim();
+  };
+  const chars = sample.split("");
+  const total = Math.max(1, chars.length);
+
+  // Etiketler için ardışık alan blokları
+  const blocks: { f?: Field; from: number; to: number }[] = [];
+  chars.forEach((_, i) => {
+    const f = fieldAt(i + 1);
+    const last = blocks[blocks.length - 1];
+    if (last && last.f === f) last.to = i;
+    else blocks.push({ f, from: i, to: i });
+  });
+  const answerCount = valueOf(FIELDS[4]).length;
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <aside className="card h-fit p-4">
-        <h3 className="mb-2 text-sm font-semibold text-stone-600">Kayıtlı optik formlar</h3>
-        <ul className="space-y-1">
+    <div className="space-y-5">
+      {/* Kayıtlı formlar + form adı */}
+      <section className="card p-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-xs font-medium text-stone-500">Kayıtlı formlar:</span>
           {layouts.data!.map((l) => (
-            <li key={l.id}>
-              <button onClick={() => { setForm(l); setSaved(false); }}
-                className={`w-full rounded-lg px-3 py-2 text-left text-sm ${form.id === l.id ? "bg-brand-goldSoft font-medium" : "hover:bg-stone-100"}`}>
-                {l.name} {l.isActive && <span className="badge ml-1 bg-brand-gold text-brand-dark">Aktif</span>}
-              </button>
-            </li>
+            <button key={l.id} onClick={() => { setForm(l); setSaved(false); }}
+              className={`rounded-full px-3 py-1 text-sm ring-1 transition ${form.id === l.id ? "bg-brand-goldSoft font-medium text-stone-900 ring-orange-300" : "text-stone-600 ring-stone-200 hover:bg-stone-50"}`}>
+              {l.name}{l.isActive && <span className="ml-1.5 text-xs text-orange-600">● aktif</span>}
+            </button>
           ))}
-        </ul>
-        <button className="btn-outline btn-sm mt-3 w-full" onClick={() => { setForm(blank()); setSaved(false); }}>+ Yeni form düzeni</button>
-      </aside>
+          <button onClick={() => { setForm(blank()); setSaved(false); }}
+            className={`rounded-full px-3 py-1 text-sm ring-1 ${form.id === 0 ? "bg-brand-goldSoft font-medium text-orange-700 ring-orange-300" : "text-orange-600 ring-orange-200 hover:bg-orange-50"}`}>
+            + Yeni form düzeni
+          </button>
+        </div>
 
-      <section className="card min-w-0 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2>Optik form ayarları</h2>
-          <div className="flex gap-2">
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0 max-w-md flex-1">
+            <label className="label">Form adı</label>
+            <input className="input text-base font-semibold" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {form.isActive && <span className="badge bg-emerald-100 text-emerald-800">● Aktif form</span>}
             {form.id > 0 && !form.isActive && (
               <>
-                <button className="btn-outline btn-sm" onClick={() => activate.mutate(form.id)}>Aktif yap</button>
-                <button className="btn-danger btn-sm" onClick={() => remove.mutate(form.id)}>Sil</button>
+                <button className="btn-outline" disabled={activate.isPending} onClick={() => activate.mutate(form.id)}>Aktif yap</button>
+                <button className="btn-danger" disabled={remove.isPending} onClick={() => remove.mutate(form.id)}>Sil</button>
               </>
             )}
+            <button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
           </div>
         </div>
-        <p className="mt-1 text-sm text-stone-600">
-          Optik okuyucu dosyasında alanların hangi sütunlarda olduğunu girin (1'den başlar, başlangıç ve bitiş dahil).
-          Kurum farklı bir optik form kullanmaya başlarsa sadece bu ayarlar güncellenir. Soru sayısı sabit değildir; cevaplar satır sonuna kadar okunur.
-        </p>
-
-        <div className="mt-4 max-w-sm">
-          <label className="label">Form adı</label>
-          <input className="input" value={form.name} onChange={(e) => set({ name: e.target.value })} />
-        </div>
-
-        <div className="mt-4 max-w-xl overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Alan</th><th>Başlangıç</th><th>Bitiş</th></tr></thead>
-          <tbody>
-            <tr><td><Dot c="bg-sky-200" />Öğrenci No</td><td>{num("studentNoStart")}</td><td>{num("studentNoEnd")}</td></tr>
-            <tr><td><Dot c="bg-violet-200" />Sınav Türü</td><td>{num("examTypePos")}</td><td className="text-stone-400">tek sütun</td></tr>
-            <tr><td><Dot c="bg-emerald-200" />Ad Soyad</td><td>{num("nameStart")}</td><td>{num("nameEnd")}</td></tr>
-            <tr><td><Dot c="bg-amber-200" />Kitapçık Türü</td><td>{num("bookletPos")}</td><td className="text-stone-400">tek sütun</td></tr>
-            <tr><td><Dot c="bg-rose-200" />Cevaplar</td><td>{num("answersStart")}</td><td className="text-stone-400">satır sonu</td></tr>
-          </tbody>
-        </table>
-        </div>
-
-        <div className="mt-5 grid max-w-xl grid-cols-2 gap-4 sm:grid-cols-4">
-          <div className="col-span-2">
-            <label className="label">Cevap anahtarı belirteci</label>
-            <input className="input font-mono uppercase" value={form.answerKeyMarker} onChange={(e) => set({ answerKeyMarker: e.target.value })} />
+        {(saved || save.error || activate.error || remove.error) && (
+          <div className="mt-4 space-y-2">
+            {saved && <Alert kind="success">Ayarlar kaydedildi.</Alert>}
+            <ErrorText error={save.error || activate.error || remove.error} />
           </div>
-          <div className="col-span-2 grid grid-cols-3 gap-2">
-            <div><label className="label">Vize</label><input className="input font-mono uppercase" maxLength={1} value={form.midtermCode} onChange={(e) => set({ midtermCode: e.target.value })} /></div>
-            <div><label className="label">Final</label><input className="input font-mono uppercase" maxLength={1} value={form.finalCode} onChange={(e) => set({ finalCode: e.target.value })} /></div>
-            <div><label className="label">Büt.</label><input className="input font-mono uppercase" maxLength={1} value={form.makeupCode} onChange={(e) => set({ makeupCode: e.target.value })} /></div>
-          </div>
-        </div>
-        <p className="mt-1 text-xs text-stone-500">
-          Cevap anahtarı satırları: öğrenci no alanı “XXXXXXXXX” ya da isim alanı belirteçle başlayan satırlar (örn. CEVAPANAHTARIA, CEVAPANAHTARIB).
-        </p>
+        )}
+      </section>
 
-        {/* Canlı önizleme */}
-        <div className="mt-6">
-          <h3 className="font-semibold text-brand-dark">Canlı önizleme</h3>
-          <p className="text-sm text-stone-500">Optik dosyasından bir satır yapıştırın; her alan renkli olarak gösterilir.</p>
-          <input className="input mt-2 font-mono text-xs" value={sample} onChange={(e) => setSample(e.target.value)} />
-          <div className="mt-3 overflow-x-auto rounded-lg border border-stone-200 bg-white p-3">
-            <div className="flex font-mono text-sm">
-              {sample.split("").map((ch, i) => {
-                const f = fieldAt(i + 1);
-                return (
-                  <span key={i} title={`${i + 1}. sütun${f ? " · " + f.label : ""}`}
-                    className={`inline-block w-[1ch] whitespace-pre text-center ${f?.color ?? "bg-stone-100 text-stone-400"}`}>
-                    {ch}
-                  </span>
-                );
-              })}
+      {/* Canlı önizleme */}
+      <section className="card p-6">
+        <div className="text-center">
+          <h3 className="text-lg font-semibold text-brand-dark">Canlı önizleme</h3>
+          <p className="text-sm text-stone-500">
+            Ayarları değiştirdikçe satırın hangi kısmının hangi alana düştüğü anında görünür
+            {chars.length > 0 && <> · {chars.length} karakter, {answerCount} cevap</>}.
+          </p>
+        </div>
+
+        {chars.length > 0 && (
+          <div className="mt-6 overflow-x-auto pb-2 [scrollbar-width:thin]">
+            <div style={{ minWidth: Math.max(640, chars.length * 13) }}>
+              {/* sütun cetveli */}
+              <div className="flex font-mono text-[10px] text-stone-400" aria-hidden>
+                {chars.map((_, i) => (
+                  <span key={i} className="flex-1 text-center">{(i + 1) % 10 === 0 || i === 0 ? i + 1 : (i + 1) % 5 === 0 ? "|" : ""}</span>
+                ))}
+              </div>
+              {/* şerit */}
+              <div className="flex overflow-hidden rounded-xl border border-stone-200 font-mono text-[22px] font-semibold leading-none">
+                {chars.map((ch, i) => {
+                  const f = fieldAt(i + 1);
+                  return (
+                    <span key={i} title={`${i + 1}. sütun${f ? " · " + f.label : ""}`}
+                      className={`inline-flex h-14 flex-1 items-center justify-center whitespace-pre border-r border-white/60 last:border-r-0 ${f ? f.cell : "bg-stone-100 text-stone-400"}`}>
+                      {ch}
+                    </span>
+                  );
+                })}
+              </div>
+              {/* etiketler: geniş alanlar 1. sırada, tek sütunluk alanlar 2. sırada */}
+              {[false, true].map((narrowRow) => (
+                <div key={String(narrowRow)} className={`relative ${narrowRow ? "h-9" : "h-6"}`}>
+                  {blocks.filter((b) => b.f && (b.to - b.from + 1 <= 2) === narrowRow).map((b) => {
+                    const f = b.f!;
+                    const left = (b.from / total) * 100, width = ((b.to - b.from + 1) / total) * 100;
+                    return narrowRow ? (
+                      <div key={f.key + b.from} className="absolute top-0 flex -translate-x-1/2 flex-col items-center" style={{ left: `${left + width / 2}%` }}>
+                        <span className={`h-3 border-l ${f.line}`} />
+                        <span className={`whitespace-nowrap rounded px-1.5 text-[11px] font-semibold ${f.soft}`}>{f.label}</span>
+                      </div>
+                    ) : (
+                      <div key={f.key + b.from} className={`absolute top-1 border-t-2 pt-0.5 text-center ${f.line}`}
+                        style={{ left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)` }}>
+                        <span className={`whitespace-nowrap text-[11px] font-semibold ${f.text}`}>{f.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           </div>
-          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-            <Out label="Öğrenci No" v={slice(form.studentNoStart, form.studentNoEnd).trim()} c="bg-sky-200" />
-            <Out label="Sınav Türü" v={slice(form.examTypePos, form.examTypePos)} c="bg-violet-200" />
-            <Out label="Ad Soyad" v={slice(form.nameStart, form.nameEnd).trim()} c="bg-emerald-200" />
-            <Out label="Kitapçık" v={slice(form.bookletPos, form.bookletPos)} c="bg-amber-200" />
-            <div className="sm:col-span-2"><Out label={`Cevaplar (${answers.length} soru)`} v={answers} c="bg-rose-200" /></div>
-          </dl>
-        </div>
+        )}
 
-        <div className="mt-5 space-y-2">
-          {saved && <Alert kind="success">Ayarlar kaydedildi.</Alert>}
-          <ErrorText error={save.error || activate.error || remove.error} />
+        <div className="mx-auto mt-5 max-w-3xl rounded-xl border border-dashed border-stone-300 bg-stone-50 p-3">
+          <label className="mb-1 block text-center text-xs font-medium text-stone-500" htmlFor="optical-sample">Optik dosyasından bir satır yapıştırın</label>
+          <input id="optical-sample" className="input text-center font-mono text-sm" value={sample} onChange={(e) => setSample(e.target.value)}
+            placeholder="ör. 211100011FAD SOYAD … ABCDA…" />
         </div>
-        <div className="mt-4 flex gap-2">
-          <button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>Kaydet</button>
+      </section>
+
+      {/* Alanlar */}
+      <section>
+        <div className="mb-3 px-1">
+          <h3 className="font-semibold text-brand-dark">Alanlar</h3>
+          <p className="text-xs text-stone-500">Sütun numaraları 1'den başlar; başlangıç ve bitiş dahildir. Kurum farklı bir optik form kullanmaya başlarsa yalnızca bu ayarlar güncellenir.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          {FIELDS.map((f) => (
+            <div key={f.key} className="card p-5">
+              <div className="flex items-start gap-3">
+                <span className={`flex h-10 min-w-10 shrink-0 items-center justify-center rounded-xl px-2 font-mono text-sm font-bold ${f.chip}`}
+                  title="Başlangıç sütunu">{form[f.start]}</span>
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-semibold text-stone-900">{f.label}</h4>
+                  <p className="text-xs text-stone-500">{f.hint}</p>
+                </div>
+              </div>
+              <div className="mt-4 flex items-end gap-3">
+                <Stepper label="Başlangıç" value={form[f.start]} onChange={(v) => setNum(f.start, v)} />
+                <span className="pb-2.5 text-stone-300" aria-hidden>→</span>
+                {f.end
+                  ? <Stepper label="Bitiş" value={form[f.end]} onChange={(v) => setNum(f.end!, v)} />
+                  : <div className="flex-1"><span className="label">Bitiş</span><div className="input flex h-[42px] items-center bg-stone-50 text-stone-400">{f.endText}</div></div>}
+              </div>
+              <div className={`mt-4 truncate rounded-lg px-3 py-2 font-mono text-sm font-semibold ${f.soft}`} title={valueOf(f)}>
+                {valueOf(f) || <span className="font-sans font-normal opacity-60">Bu sütunlarda veri yok</span>}
+              </div>
+            </div>
+          ))}
+
+          <div className="card p-5">
+            <h4 className="font-semibold text-stone-900">Cevap anahtarı ve sınav kodları</h4>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Öğrenci no alanı “XXXXXXXXX” olan ya da ad alanı belirteçle başlayan satırlar cevap anahtarı sayılır (örn. CEVAPANAHTARIA, CEVAPANAHTARIB).
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-6">
+              <div className="col-span-3">
+                <label className="label">Cevap anahtarı belirteci</label>
+                <input className="input font-mono uppercase" value={form.answerKeyMarker} onChange={(e) => set({ answerKeyMarker: e.target.value })} />
+              </div>
+              <div><label className="label">Vize</label><input className="input text-center font-mono uppercase" maxLength={1} value={form.midtermCode} onChange={(e) => set({ midtermCode: e.target.value })} /></div>
+              <div><label className="label">Final</label><input className="input text-center font-mono uppercase" maxLength={1} value={form.finalCode} onChange={(e) => set({ finalCode: e.target.value })} /></div>
+              <div><label className="label">Büt.</label><input className="input text-center font-mono uppercase" maxLength={1} value={form.makeupCode} onChange={(e) => set({ makeupCode: e.target.value })} /></div>
+            </div>
+          </div>
         </div>
       </section>
     </div>
   );
 }
 
-const Dot = ({ c }: { c: string }) => <span className={`mr-2 inline-block h-3 w-3 rounded-sm align-middle ${c}`} />;
-
-function Out({ label, v, c }: { label: string; v: string; c: string }) {
+/** − / + düğmeli sayı kutusu. */
+function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
-    <div className="flex items-center gap-2">
-      <Dot c={c} />
-      <dt className="text-stone-500">{label}:</dt>
-      <dd className="break-all font-mono font-semibold">{v || "—"}</dd>
+    <div className="min-w-0 flex-1">
+      <span className="label">{label}</span>
+      <div className="input flex h-[42px] items-stretch overflow-hidden !p-0">
+        <button type="button" className="w-9 shrink-0 bg-stone-50 text-stone-500 hover:bg-stone-100 disabled:opacity-40" disabled={value <= 1}
+          onClick={() => onChange(value - 1)} aria-label={`${label} azalt`}>−</button>
+        <input className="w-full min-w-0 border-x border-stone-200 text-center font-mono outline-none" type="number" min={1} value={value}
+          onChange={(e) => onChange(Number(e.target.value))} aria-label={label} />
+        <button type="button" className="w-9 shrink-0 bg-stone-50 text-stone-500 hover:bg-stone-100"
+          onClick={() => onChange(value + 1)} aria-label={`${label} artır`}>+</button>
+      </div>
     </div>
   );
 }
