@@ -6,6 +6,7 @@ import { api, download } from "../api/client";
 import type { ExamAnalysis, QuestionStat, Report, ReportStudent } from "../api/types";
 import { errorText, useToast } from "../components/feedback";
 import { ErrorDetails, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
+import { AiModelNote, AiWaiting } from "../components/ai";
 import { examTypeLabel, fmt, methodLabel } from "../lib/labels";
 
 const BAR = "#60a5fa";   // normal (gök mavisi)
@@ -192,12 +193,14 @@ function AnalysisCard({ examId, analysis, canAnalyze }: { examId: number; analys
   const [action, setAction] = useState("");
   const refresh = () => qc.invalidateQueries({ queryKey: ["report", String(examId)] });
 
+  const [lastNotes, setLastNotes] = useState<string[]>([]);
   const generate = useMutation({
     mutationFn: () => api.post<ExamAnalysis>(`/exams/${examId}/report/analysis`),
-    onSuccess: async () => {
+    onSuccess: async (r) => {
       setEditing(false);
+      setLastNotes(r.notes ?? []);
       await refresh();
-      toast.success("Sınav analizi oluşturuldu.");
+      toast.success(r.model ? `Sınav analizi oluşturuldu (${r.model}).` : "Sınav analizi oluşturuldu.");
     },
   });
   const save = useMutation({
@@ -227,7 +230,7 @@ function AnalysisCard({ examId, analysis, canAnalyze }: { examId: number; analys
           <h2>Sınav analizi</h2>
           <p className="text-xs text-stone-500 print:hidden">
             {analysis
-              ? <>Yapay zekâ ile oluşturuldu{analysis.edited && " · öğretim üyesi tarafından düzenlendi"} · {new Date(analysis.generatedAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })} · Excel raporuna da yazılır</>
+              ? <>{analysis.model ? `${analysis.model} ile oluşturuldu` : "Yapay zekâ ile oluşturuldu"}{analysis.edited && " · öğretim üyesi tarafından düzenlendi"} · {new Date(analysis.generatedAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })} · Excel raporuna da yazılır</>
               : "Öğrencilerin genel performansı ve en düşük oranda cevaplanan sorulara göre kısa değerlendirme. Excel raporuna da yazılır."}
           </p>
         </div>
@@ -249,11 +252,9 @@ function AnalysisCard({ examId, analysis, canAnalyze }: { examId: number; analys
         </p>
       )}
 
-      {generate.isPending && (
-        <div className="mt-3 flex items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
-          <span className="h-4 w-4 animate-spin rounded-full border-2 border-orange-300 border-t-orange-600" />
-          Gemini sınav sonuçlarını yorumluyor…
-        </div>
+      {generate.isPending && <div className="no-print mt-3"><AiWaiting active>Gemini sınav sonuçlarını yorumluyor…</AiWaiting></div>}
+      {!generate.isPending && lastNotes.length > 0 && analysis?.model && (
+        <div className="no-print mt-3"><AiModelNote what="Bu analizde" model={analysis.model} notes={lastNotes} /></div>
       )}
       {generate.error && <div className="mt-3"><ErrorDetails error={generate.error} /></div>}
 

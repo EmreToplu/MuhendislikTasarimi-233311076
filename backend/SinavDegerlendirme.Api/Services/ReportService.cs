@@ -50,7 +50,7 @@ public class ReportService
 
     public static ExamAnalysisDto? AnalysisOf(Exam exam) =>
         exam.AiGeneratedAt is { } at && !string.IsNullOrWhiteSpace(exam.AiSummary)
-            ? new ExamAnalysisDto(exam.AiSummary!, exam.AiAction ?? "", at, exam.UpdatedAt > at.AddSeconds(1), exam.AiEdited)
+            ? new ExamAnalysisDto(exam.AiSummary!, exam.AiAction ?? "", at, exam.UpdatedAt > at.AddSeconds(1), exam.AiEdited, exam.AiModel)
             : null;
 
     /// <summary>

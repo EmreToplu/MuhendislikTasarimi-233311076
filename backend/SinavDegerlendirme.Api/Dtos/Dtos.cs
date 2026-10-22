@@ -109,7 +109,8 @@ public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, Lis
     ExamAnalysisDto? Analysis = null);
 
 /// <summary>Yapay zekâ sınav analizi. Stale: analizden sonra sınav verisi değişti. Edited: öğretim üyesi metni düzenledi.</summary>
-public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited);
+public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited,
+    string? Model = null, List<string>? Notes = null);
 public record SaveExamAnalysisRequest(string Summary, string Action);
 
 // ---------------------------------------------------------------- Dönem
@@ -165,9 +166,9 @@ public record AutoOutcomeItemDto(
     [property: System.Text.Json.Serialization.JsonPropertyName("confidence_reason")] string ConfidenceReason,
     [property: System.Text.Json.Serialization.JsonPropertyName("outcome_id")] int OutcomeId);
 
-public record AutoOutcomeResultDto(List<AutoOutcomeItemDto> Items, List<string> Warnings, string Model);
+public record AutoOutcomeResultDto(List<AutoOutcomeItemDto> Items, List<string> Warnings, string Model, List<string> Notes);
 
 /// <summary>Açıkta kalan soruları Gemini'ye eşleştirme (isteğe bağlı, tek istek).</summary>
 public record AutoAiPairRequest(List<AutoAiBookletDto> Booklets);
 public record AutoAiBookletDto(int Key, List<AutoQuestionDto> Questions);
-public record AutoAiPairResultDto(List<AutoPairDto> Pairs);
+public record AutoAiPairResultDto(List<AutoPairDto> Pairs, string Model, List<string> Notes);

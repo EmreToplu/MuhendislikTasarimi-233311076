@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { AutoAiPairs, AutoBooklet, AutoOutcomeItem, AutoOutcomeResult, AutoPair, AutoParseResult, Exam, MasterQuestion, Outcome } from "../../api/types";
 import { useToast } from "../../components/feedback";
 import { Alert, ErrorDetails as ErrorBox } from "../../components/ui";
+import { AiModelNote, AiWaiting, formatElapsed, useElapsed } from "../../components/ai";
 
 /**
  * "Sınav ile Otomatik Eşleştir" penceresi — 3 adım:
@@ -136,6 +137,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   const markRestIndependent = () =>
     setChoices((c) => ({ ...c, ...Object.fromEntries(unresolved.map((u) => [`${u.key}:${u.no}`, "ind" as Choice])) }));
 
+  const [aiPairInfo, setAiPairInfo] = useState<{ model: string; notes: string[] } | null>(null);
   const aiPairs = useMutation({
     mutationFn: () => api.post<AutoAiPairs>(`/exams/${exam.id}/auto-match/ai-pairs`, {
       booklets: [
@@ -154,8 +156,9 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
         }
         return next;
       });
-      if (r.pairs.length === 0) toast.info("Gemini açıkta kalan sorular için eşleşme bulamadı. Elle eşleştirin ya da bağımsız işaretleyin.", 5000);
-      else toast.success(`Gemini ${r.pairs.length} eşleşme önerdi; listede "Yapay zekâ" etiketiyle görünüyor. Kontrol edin.`, 5000);
+      setAiPairInfo({ model: r.model, notes: r.notes });
+      if (r.pairs.length === 0) toast.info(`${r.model} açıkta kalan sorular için eşleşme bulamadı. Elle eşleştirin ya da bağımsız işaretleyin.`, 5000);
+      else toast.success(`${r.model} ${r.pairs.length} eşleşme önerdi; listede "Yapay zekâ" etiketiyle görünüyor. Kontrol edin.`, 5000);
       void added;
     },
   });
@@ -187,12 +190,13 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
       setResult(r);
       onApply(r.items);
       const n = r.items.reduce((s, it) => s + Object.keys(it.booklet_mappings).length, 0);
-      toast.success(`Eşleştirme tamamlandı: ${r.items.length} soru öğrenme çıktılarına bağlandı (${n} kitapçık sorusu işaretlendi).`, 5000);
+      toast.success(`Eşleştirme tamamlandı (${r.model}): ${r.items.length} soru öğrenme çıktılarına bağlandı (${n} kitapçık sorusu işaretlendi).`, 5000);
     },
   });
 
   // Gemini çalışırken pencere kapanmasın
   const busy = parse.isPending || outcome.isPending || aiPairs.isPending;
+  const aiPairSec = useElapsed(aiPairs.isPending);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
     window.addEventListener("keydown", onKey);
@@ -354,13 +358,14 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                           {parsed.suggestions.length > 0 && <button className="btn-outline btn-sm" onClick={applySuggestions}>Önerileri uygula</button>}
                           {parsed.geminiConfigured && (
                             <button className="btn-outline btn-sm" disabled={aiPairs.isPending} onClick={() => aiPairs.mutate()}>
-                              {aiPairs.isPending ? "Gemini bakıyor…" : "Yapay zekâ ile dene"}
+                              {aiPairs.isPending ? `Gemini bakıyor… ${formatElapsed(aiPairSec)}` : "Yapay zekâ ile dene"}
                             </button>
                           )}
                           {unresolved.length > 0 && <button className="btn-outline btn-sm" onClick={markRestIndependent}>Kalanları bağımsız say</button>}
                         </div>
                       </div>
                       <ErrorBox error={aiPairs.error} />
+                      {aiPairInfo && !aiPairs.isPending && <AiModelNote what="Kitapçık eşleştirmesinde" model={aiPairInfo.model} notes={aiPairInfo.notes} />}
                       <div className="mt-3 space-y-4">
                         {others.map((b) => {
                           const list = unmatchedOf(b);
@@ -446,12 +451,9 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                       Gemini API anahtarı henüz tanımlı değil. Proje klasöründeki <code>.env</code> dosyasına <code>GEMINI_API_KEY=…</code> satırını ekleyip sistemi <code>guncelle.bat</code> ile yeniden başlatın.
                     </Alert>
                   )}
-                  {outcome.isPending && (
-                    <div className="flex items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
-                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-orange-300 border-t-orange-600" />
-                      Gemini soruları öğrenme çıktılarıyla eşleştiriyor… (soru sayısına göre 10–60 saniye)
-                    </div>
-                  )}
+                  <AiWaiting active={outcome.isPending}>
+                    Gemini soruları öğrenme çıktılarıyla eşleştiriyor… (genellikle 10–60 saniye)
+                  </AiWaiting>
                   <ErrorBox error={outcome.error} />
                 </>
               )}
@@ -462,6 +464,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                     <b>Eşleştirme başarılı.</b> {result.items.length} soru öğrenme çıktılarıyla eşleştirildi ve 5. adımdaki seçimlere işlendi.
                     Kontrol edip <b>Kaydet ve Analizi Gör</b> ile kaydedin.
                   </Alert>
+                  <AiModelNote what="Bu eşleştirmede" model={result.model} notes={result.notes} />
                   {result.warnings.map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
                   <div className="flex flex-wrap gap-2">
                     {outcomes.map((o) => (

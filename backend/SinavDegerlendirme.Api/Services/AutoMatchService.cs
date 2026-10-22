@@ -158,8 +158,8 @@ public class AutoMatchService
             },
         };
 
-        var node = await _gemini.GenerateJsonAsync(sb.ToString(), schema);
-        var arr = node as JsonArray ?? throw new ApiException(502, "Gemini beklenen listeyi döndürmedi.") { Code = "GEMINI_BAD_SHAPE", Detail = Clip(node.ToJsonString()) };
+        var ai = await _gemini.GenerateJsonAsync(sb.ToString(), schema, ExpectArray);
+        var arr = (JsonArray)ai.Json;
 
         var refNos = refB.Questions.Select(q => q.No).ToHashSet();
         var otherNos = others.ToDictionary(b => b.Key, b => b.Questions.Select(q => q.No).ToHashSet());
@@ -174,7 +174,7 @@ public class AutoMatchService
             if (!usedRef.Add((key.Value, r.Value)) || !usedOther.Add((key.Value, o.Value))) continue;
             pairs.Add(new AutoPairDto(key.Value, r.Value, o.Value, 0, "ai"));
         }
-        return new AutoAiPairResultDto(pairs);
+        return new AutoAiPairResultDto(pairs, ai.ModelName, ai.Notes);
     }
 
     // =====================================================================
@@ -245,9 +245,8 @@ public class AutoMatchService
 
         _log.LogInformation("Gemini ÖÇ eşleştirmesi: sınav {Exam}, {Q} soru, {O} çıktı, istem {Len} karakter",
             exam.Id, questions.Count, outcomes.Count, sb.Length);
-        var node = await _gemini.GenerateJsonAsync(sb.ToString(), schema);
-        var arr = node as JsonArray
-                  ?? throw new ApiException(502, "Gemini beklenen listeyi döndürmedi.") { Code = "GEMINI_BAD_SHAPE", Detail = Clip(node.ToJsonString()) };
+        var ai = await _gemini.GenerateJsonAsync(sb.ToString(), schema, ExpectArray);
+        var arr = (JsonArray)ai.Json;
 
         var byId = questions.ToDictionary(q => q.Id);
         var byCode = outcomes.ToDictionary(o => o.Code.Trim(), o => o, StringComparer.OrdinalIgnoreCase);
@@ -280,8 +279,12 @@ public class AutoMatchService
         if (unknownIds > 0 || duplicates > 0)
             _log.LogWarning("Gemini yanıtında {Unknown} bilinmeyen, {Dup} tekrar eden soru vardı.", unknownIds, duplicates);
 
-        return new AutoOutcomeResultDto(items.Values.OrderBy(i => i.MasterQuestionId).ToList(), warnings, _gemini.Model);
+        return new AutoOutcomeResultDto(items.Values.OrderBy(i => i.MasterQuestionId).ToList(), warnings, ai.ModelName, ai.Notes);
     }
+
+    /// <summary>Yanıt liste değilse hata; GeminiService bu durumda sıradaki modeli dener.</summary>
+    private static JsonNode ExpectArray(JsonNode node) =>
+        node as JsonArray ?? throw new ApiException(502, "Gemini beklenen listeyi döndürmedi.") { Code = "GEMINI_BAD_SHAPE", Detail = Clip(node.ToJsonString()) };
 
     private static string Text(AutoQuestionDto q) =>
         q.Options.Count == 0 ? q.Stem : q.Stem + " | " + string.Join(" | ", q.Options.Select((o, i) => $"{(char)('A' + i)}) {o}"));

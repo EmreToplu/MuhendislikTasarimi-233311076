@@ -190,13 +190,20 @@ export interface AutoOutcomeItem {
   confidence_reason: string;
   outcome_id: number;
 }
-export interface AutoAiPairs { pairs: AutoPair[] }
-export interface AutoOutcomeResult { items: AutoOutcomeItem[]; warnings: string[]; model: string }
+/** model: yanıtı veren Gemini modeli; notes: kota/yoğunluk nedeniyle yapılan yeniden denemeler ve model geçişleri. */
+export interface AutoAiPairs { pairs: AutoPair[]; model: string; notes: string[] }
+export interface AutoOutcomeResult { items: AutoOutcomeItem[]; warnings: string[]; model: string; notes: string[] }
 
 export interface ScoreSummary { count: number; mean: number; median: number; stdDev: number; min: number; max: number }
 export interface HistogramBin { label: string; from: number; to: number; count: number }
 /** Kısa sınav analizi. stale: analizden sonra sınav verisi değişti; edited: öğretim üyesi düzenledi. */
-export interface ExamAnalysis { summary: string; action: string; generatedAt: string; stale: boolean; edited: boolean }
+export interface ExamAnalysis {
+  summary: string; action: string; generatedAt: string; stale: boolean; edited: boolean;
+  /** Analizi üreten model, ör. "Gemini 3.6 Flash" (eski analizlerde yok). */
+  model?: string | null;
+  /** Yalnızca yeni üretimde: yeniden denemeler / model geçişleri. */
+  notes?: string[] | null;
+}
 export interface QuestionStat {
   questionNo: number;
   correctAnswer: string;

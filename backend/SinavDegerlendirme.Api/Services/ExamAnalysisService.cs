@@ -50,19 +50,21 @@ public class ExamAnalysisService
             ["propertyOrdering"] = new JsonArray("genel_degerlendirme", "iyilestirme"),
         };
 
-        var node = await _gemini.GenerateJsonAsync(prompt, schema);
-        string? Get(string k) => (node[k] as JsonValue)?.TryGetValue<string>(out var v) == true ? v.Trim() : null;
-        var summary = Get("genel_degerlendirme");
-        var action = Get("iyilestirme");
-        if (string.IsNullOrWhiteSpace(summary) || string.IsNullOrWhiteSpace(action))
-            throw new ApiException(502, "Gemini analiz metnini eksik döndürdü. Tekrar deneyin.") { Code = "GEMINI_BAD_SHAPE", Detail = node.ToJsonString() };
+        static string? Get(JsonNode node, string k) => (node[k] as JsonValue)?.TryGetValue<string>(out var v) == true ? v.Trim() : null;
+        var ai = await _gemini.GenerateJsonAsync(prompt, schema, node =>
+            string.IsNullOrWhiteSpace(Get(node, "genel_degerlendirme")) || string.IsNullOrWhiteSpace(Get(node, "iyilestirme"))
+                ? throw new ApiException(502, "Gemini analiz metnini eksik döndürdü. Tekrar deneyin.") { Code = "GEMINI_BAD_SHAPE", Detail = node.ToJsonString() }
+                : node);
+        var summary = Get(ai.Json, "genel_degerlendirme")!;
+        var action = Get(ai.Json, "iyilestirme")!;
 
         exam.AiSummary = Clip(summary);
         exam.AiAction = Clip(action);
         exam.AiGeneratedAt = DateTime.UtcNow;
         exam.AiEdited = false;
+        exam.AiModel = ai.ModelName;
         await _db.SaveChangesAsync();
-        return ReportService.AnalysisOf(exam)!;
+        return ReportService.AnalysisOf(exam)! with { Notes = ai.Notes };
     }
 
     public async Task<ExamAnalysisDto> SaveAsync(Exam exam, SaveExamAnalysisRequest req)

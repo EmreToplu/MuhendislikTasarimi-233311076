@@ -232,7 +232,7 @@ public class GeminiServiceTests
         var h = new FakeHandler(_ => new HttpResponseMessage((System.Net.HttpStatusCode)status)
             { Content = new StringContent(body, Encoding.UTF8, "application/json") });
         var svc = new SinavDegerlendirme.Api.Services.GeminiService(new HttpClient(h),
-            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = key },
+            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = key, FallbackModels = "", RetryDelaySeconds = 0 },
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SinavDegerlendirme.Api.Services.GeminiService>.Instance);
         return (svc, h);
     }
@@ -249,7 +249,10 @@ public class GeminiServiceTests
     public async Task Basarili_yanit_json_olarak_doner_ve_istek_dogru_kurulur()
     {
         var (svc, h) = Make(200, """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"[{\"master_question_id\":1}]"}]}}]}""");
-        var node = await svc.GenerateJsonAsync("istem", Schema);
+        var res = await svc.GenerateJsonAsync("istem", Schema);
+        Assert.Equal("Gemini 3.8 Flash", res.ModelName);
+        Assert.Empty(res.Notes);
+        var node = res.Json;
         Assert.Equal(1, node[0]!["master_question_id"]!.GetValue<int>());
         Assert.Contains("gemini-3.8-flash:generateContent", h.Last!.RequestUri!.ToString());
         Assert.Contains("\"thinkingLevel\":\"low\"", h.LastBody);
@@ -272,7 +275,7 @@ public class GeminiServiceTests
                 : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"[]"}]}}]}""") };
         });
         var svc = new SinavDegerlendirme.Api.Services.GeminiService(new HttpClient(h),
-            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = "k" },
+            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = "k", FallbackModels = "", RetryDelaySeconds = 0 },
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SinavDegerlendirme.Api.Services.GeminiService>.Instance);
         var schema = new System.Text.Json.Nodes.JsonObject { ["type"] = "ARRAY", ["items"] = new System.Text.Json.Nodes.JsonObject { ["type"] = "OBJECT", ["propertyOrdering"] = new System.Text.Json.Nodes.JsonArray("a") } };
         var node = await svc.GenerateJsonAsync("x", schema);
@@ -310,6 +313,95 @@ public class GeminiServiceTests
         Assert.Equal("GEMINI_BAD_JSON", (await Fails(200, """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"bu json değil"}]}}]}""")).Code);
     [Fact] public async Task Engellenen_istek() => Assert.Equal("GEMINI_BLOCKED", (await Fails(200, """{"promptFeedback":{"blockReason":"SAFETY"}}""")).Code);
     [Fact] public async Task Bos_yanit() => Assert.Equal("GEMINI_EMPTY", (await Fails(200, """{"candidates":[]}""")).Code);
+
+    // ---------------- Model sırası ----------------
+    private const string Ok = """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"[]"}]}}]}""";
+    private const string DailyQuota = """{"error":{"code":429,"message":"You exceeded your current quota. Please retry in 19h43m54.8s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"71034s"}]}}""";
+
+    /// <summary>Model adına göre (URL'den) yanıt veren sahte sunucu; çağrılan modelleri sırasıyla kaydeder.</summary>
+    private static (SinavDegerlendirme.Api.Services.GeminiService, List<string>) Chain(Func<string, int, (int, string)> f, string fallbacks = "m2,m3")
+    {
+        var calls = new List<string>();
+        var h = new FakeHandler(r =>
+        {
+            var model = System.Text.RegularExpressions.Regex.Match(r.RequestUri!.ToString(), @"models/([^:]+):").Groups[1].Value;
+            calls.Add(model);
+            var (st, body) = f(model, calls.Count(c => c == model));
+            return new HttpResponseMessage((System.Net.HttpStatusCode)st) { Content = new StringContent(body) };
+        });
+        var svc = new SinavDegerlendirme.Api.Services.GeminiService(new HttpClient(h),
+            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = "k", Model = "m1", FallbackModels = fallbacks, RetryDelaySeconds = 0 },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SinavDegerlendirme.Api.Services.GeminiService>.Instance);
+        return (svc, calls);
+    }
+
+    [Fact]
+    public async Task Kota_dolunca_beklemeden_siradaki_modele_gecilir()
+    {
+        var (svc, calls) = Chain((m, _) => m == "m1" ? (429, DailyQuota) : (200, Ok));
+        var res = await svc.GenerateJsonAsync("x", Schema);
+        Assert.Equal(new[] { "m1", "m2" }, calls);
+        Assert.Equal("m2", res.Model);
+        Assert.Contains(res.Notes, n => n.Contains("M1 günlük ücretsiz hakkı dolmuş") && n.Contains("sıradaki modele"));
+    }
+
+    [Fact]
+    public async Task Yogunlukta_bir_kez_yeniden_denenir_sonra_yedege_gecilir()
+    {
+        var (svc, calls) = Chain((m, _) => m == "m3" ? (200, Ok) : (503, """{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}"""));
+        var res = await svc.GenerateJsonAsync("x", Schema);
+        Assert.Equal(new[] { "m1", "m1", "m2", "m2", "m3" }, calls);
+        Assert.Equal("m3", res.Model);
+        Assert.Equal(4, res.Notes.Count);
+        Assert.Contains("yeniden denendi", res.Notes[0]);
+    }
+
+    [Fact]
+    public async Task Yeniden_denemede_basarili_olursa_ayni_model_kullanilir()
+    {
+        var (svc, calls) = Chain((m, n) => n == 1 ? (503, "busy") : (200, Ok));
+        var res = await svc.GenerateJsonAsync("x", Schema);
+        Assert.Equal(new[] { "m1", "m1" }, calls);
+        Assert.Equal("m1", res.Model);
+    }
+
+    [Fact]
+    public async Task Gecersiz_anahtarda_diger_modeller_denenmez()
+    {
+        var (svc, calls) = Chain((_, _) => (400, """{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"""));
+        var ex = await Assert.ThrowsAsync<SinavDegerlendirme.Api.Services.ApiException>(() => svc.GenerateJsonAsync("x", Schema));
+        Assert.Equal("GEMINI_KEY_INVALID", ex.Code);
+        Assert.Equal(new[] { "m1" }, calls);
+    }
+
+    [Fact]
+    public async Task Tum_modellerin_kotasi_dolunca_yenilenme_zamani_soylenir()
+    {
+        var (svc, calls) = Chain((_, _) => (429, DailyQuota));
+        var ex = await Assert.ThrowsAsync<SinavDegerlendirme.Api.Services.ApiException>(() => svc.GenerateJsonAsync("x", Schema));
+        Assert.Equal(new[] { "m1", "m2", "m3" }, calls);
+        Assert.Equal("GEMINI_QUOTA", ex.Code);
+        Assert.Equal(71034, ex.RetryAfterSeconds);
+        Assert.Contains("Tüm modellerin (M1, M2, M3) ücretsiz kullanım hakkı doldu", ex.Message);
+        Assert.Contains("19 saat 43 dakika", ex.Message);
+    }
+
+    [Fact]
+    public async Task Bicimi_hatali_yanitta_siradaki_model_denenir()
+    {
+        var (svc, calls) = Chain((m, _) => (200, m == "m1"
+            ? """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"{}"}]}}]}""" : Ok));
+        var res = await svc.GenerateJsonAsync("x", Schema, n => n as System.Text.Json.Nodes.JsonArray
+            ?? throw new SinavDegerlendirme.Api.Services.ApiException(502, "liste değil") { Code = "GEMINI_BAD_SHAPE" });
+        Assert.Equal(new[] { "m1", "m2" }, calls);
+        Assert.Equal("m2", res.Model);
+    }
+
+    [Fact]
+    public void Model_adi_okunur_bicimde()
+    {
+        Assert.Equal("Gemini 3.5 Flash Lite", SinavDegerlendirme.Api.Services.GeminiService.DisplayName("gemini-3.5-flash-lite"));
+    }
 }
 
 public class CombinedStatsTests

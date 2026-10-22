@@ -11,6 +11,8 @@ public class ApiException : Exception
     public string? Code { get; init; }
     /// <summary>Teknik ayrıntı (sunucudan dönen ham hata vb.). Arayüzde "Teknik ayrıntı" altında gösterilir.</summary>
     public string? Detail { get; init; }
+    /// <summary>Karşı sunucunun bildirdiği yeniden deneme süresi (sn), varsa (ör. Gemini kota hatası).</summary>
+    public int? RetryAfterSeconds { get; init; }
     public ApiException(int statusCode, string message) : base(message) => StatusCode = statusCode;
 
     public static ApiException BadRequest(string m) => new(400, m);

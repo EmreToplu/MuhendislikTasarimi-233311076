@@ -29,6 +29,8 @@ services:
       # Gemini API anahtarı: proje klasöründeki .env dosyasına GEMINI_API_KEY=... yazın
       Gemini__ApiKey: ${GEMINI_API_KEY:-}
       Gemini__Model: ${GEMINI_MODEL:-gemini-3.8-flash}
+      # Ana model kotası dolar / yanıt veremezse sırayla denenen yedek modeller
+      Gemini__FallbackModels: ${GEMINI_FALLBACK_MODELS:-gemini-3.6-flash,gemini-3.5-flash-lite}
 
   web:
     build: ./frontend

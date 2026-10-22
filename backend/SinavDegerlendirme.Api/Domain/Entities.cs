@@ -128,6 +128,8 @@ public class Exam
     /// <summary>Analizin oluşturulduğu an. Sınav sonradan değişirse (UpdatedAt daha yeni) arayüz "güncel değil" uyarısı verir.</summary>
     public DateTime? AiGeneratedAt { get; set; }
     public bool AiEdited { get; set; }
+    /// <summary>Analizi üreten model (ör. "Gemini 3.6 Flash").</summary>
+    public string? AiModel { get; set; }
 
     public Dictionary<string, Dictionary<int, int>> GetBookletLinks()
     {
