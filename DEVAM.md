@@ -141,6 +141,8 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 
 25. **Excel çıktı tablosu genişliği metne göre (22.10.2026):** Öğrenim çıktıları tablosu artık en uzun gösterilen açıklamanın (en fazla eski sınır kadar karakter, uzunsa "...") sığacağı sütunda biter (Calibri 10 ≈ 1,5 karakter/sütun birimi, en az 40 karakterlik genişlik); boşalan alan "Sınavın değerlendirmesi" kutusuna verilir (arada bir sütun boşluk). Kutu yükseklik tahmini Calibri 9 ≈ 1,6 karakter/birim ile sıkılaştırıldı. Kısa/uzun açıklama ve kısa/çok uzun analiz metniyle PDF'e çevrilip denendi; Analiz sayfası 2 sayfada kalıyor.
 
+26. **Excel ince ayar (22.10.2026):** Gerçek Excel metni LibreOffice'ten geniş çizdiği için bazı çıktı açıklamaları sağ kenarda kesiliyordu: tablo genişliği artık Calibri 10 ≈ 1,3 karakter/birim ile hesaplanır ve sağda en az 3 karakter boşluk bırakılır; değerlendirme kutusu satır tahmini 1,45 karakter/birim. "Sınavın değerlendirmesi" metninde her paragrafın başında paragraf girintisi (5 bölünmez boşluk). Not: doğrulama LibreOffice ile yapılıyor; Excel'de metin biraz daha geniş görünür, kalibrasyon kullanıcının Excel ekran görüntüsüne göre.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.

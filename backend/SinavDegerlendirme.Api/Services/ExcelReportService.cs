@@ -353,23 +353,29 @@ public class ExcelReportService
         int ocTop = top + 1 + Math.Max(sinav.Length, Ranges.Length) + 1;
         int evalFrom = last - 6;
         int ocRows = Math.Max(c.Outcomes.Count, 1);
+        // Her paragrafın başında paragraf girintisi (bölünmez boşluk: Excel baştaki boşlukları silmesin)
+        const string Indent = "\u00A0\u00A0\u00A0\u00A0\u00A0";
         var analysisText = string.IsNullOrWhiteSpace(c.Exam.AiSummary) ? null
-            : string.Join("\n", new[] { c.Exam.AiSummary, c.Exam.AiAction }.Where(t => !string.IsNullOrWhiteSpace(t)));
+            : string.Join("\n", new[] { c.Exam.AiSummary, c.Exam.AiAction }
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .SelectMany(t => t!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .Select(p => Indent + p));
 
-        // Değerlendirme metni kesilmez. Satır sayısı kelime kaydırmasıyla tahmin edilir
-        // (Calibri 9 ≈ 1,6 karakter / sütun genişlik birimi, satır ≈ 12 pt).
+        // Değerlendirme metni kesilmez. Satır sayısı kelime kaydırmasıyla tahmin edilir. Gerçek Excel metni
+        // LibreOffice'ten geniş çizdiği için ihtiyatlı: Calibri 9 ≈ 1,45 karakter / sütun genişlik birimi, satır ≈ 12 pt.
         double ColsWidth(int from, int to) => Enumerable.Range(from, to - from + 1).Sum(col => ws.Column(col).Width);
         int LinesFor(int from, int to) => analysisText == null ? 0
-            : analysisText.Split('\n').Sum(p => WrappedLines(p, Math.Max(20, (int)(ColsWidth(from, to) * 1.6)))) + 1;
+            : analysisText.Split('\n').Sum(p => WrappedLines(p, Math.Max(20, (int)(ColsWidth(from, to) * 1.45)))) + 1;
         // Metin sağdaki dar kutuya sığmayacak kadar uzunsa kutu, çıktı tablosunun altına tam genişlikte yerleşir.
         // Çıktı açıklamaları en fazla maxChars karakter gösterilir (uzunsa "..." ile kesilir). Tablo, en uzun gösterilen
         // açıklamanın sığacağı sütuna kadar uzar; boşta kalan alan değerlendirme kutusuna verilir.
-        // (Calibri 10 ölçümü: ≈ 1,5 karakter / sütun genişlik birimi; maxChars eski sabit genişliğe göre ≈ 1,15 ile tutucu.)
+        // Gerçek Excel'de Calibri 10 ≈ 1,3 karakter / sütun genişlik birimi (büyük harf, "M" gibi geniş karakterler dahil);
+        // metnin sağında en az 3 karakterlik boşluk bırakılır. maxChars eski sabit genişliğe göre ≈ 1,15 ile tutucu.
         int maxChars = Math.Max(10, (int)(ColsWidth(2, evalFrom - 2) * 1.15));
         int longest = Math.Max(40, c.Outcomes.Count == 0 ? 0 : c.Outcomes.Max(o => Math.Min(o.Description.Length, maxChars) + (o.Description.Length > maxChars ? 3 : 0)));
         int narrowLast = evalFrom - 2;
         for (int col = 3; col < evalFrom - 2; col++)
-            if (ColsWidth(2, col) * 1.5 >= longest + 2) { narrowLast = col; break; }
+            if (ColsWidth(2, col) * 1.3 >= longest + 3) { narrowLast = col; break; }
         int narrowEvalFrom = Math.Min(narrowLast + 2, last - 3);   // tablo ile kutu arasında bir sütun boşluk
 
         bool wide = analysisText != null && LinesFor(narrowEvalFrom, last) * 12.0 > Math.Max(ocRows * 18.0, 15 * 12.0);
