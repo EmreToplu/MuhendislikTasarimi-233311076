@@ -8,6 +8,9 @@ services:
       POSTGRES_DB: sinav_degerlendirme
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    # Veritabanını DBeaver / pgAdmin ile görmek için: localhost:5433 (yalnızca bu bilgisayardan erişilebilir)
+    ports:
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
