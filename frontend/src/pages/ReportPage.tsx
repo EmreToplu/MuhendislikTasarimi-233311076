@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
@@ -375,7 +375,6 @@ const COLORS = ["#f97316", "#0ea5e9", "#8b5cf6", "#10b981", "#e11d48"];
 function StudentCompare({ students, selected, onChange, mc }: {
   students: ReportStudent[]; selected: string[]; onChange: (v: string[]) => void; mc: boolean;
 }) {
-  const [pick, setPick] = useState("");
   const chosen = selected.map((no) => students.find((s) => s.studentNo === no)!).filter(Boolean);
   const available = students.filter((s) => !selected.includes(s.studentNo));
   const questionCount = Math.max(0, ...chosen.map((s) => s.answers.length));
@@ -383,7 +382,6 @@ function StudentCompare({ students, selected, onChange, mc }: {
   const add = (no: string) => {
     if (!no || selected.includes(no) || selected.length >= 5) return;
     onChange([...selected, no]);
-    setPick("");
   };
 
   return (
@@ -393,13 +391,8 @@ function StudentCompare({ students, selected, onChange, mc }: {
           <h2>Öğrenci bazında inceleme</h2>
           <p className="text-xs text-stone-500">Bir veya birden fazla öğrenci ekleyerek cevaplarını yan yana karşılaştırın (en fazla 5).</p>
         </div>
-        <div className="no-print flex gap-2">
-          <select className="input w-72" value={pick} onChange={(e) => add(e.target.value)} disabled={selected.length >= 5}>
-            <option value="">{selected.length >= 5 ? "En fazla 5 öğrenci" : "+ Öğrenci ekle…"}</option>
-            {available.map((x) => (
-              <option key={x.studentNo} value={x.studentNo}>{x.studentNo} · {x.fullName} — {x.absent ? "Girmedi" : fmt(x.finalScore)}</option>
-            ))}
-          </select>
+        <div className="no-print">
+          <StudentPicker students={available} disabled={selected.length >= 5} onPick={add} />
         </div>
       </div>
 
@@ -427,6 +420,117 @@ function StudentCompare({ students, selected, onChange, mc }: {
         </>
       )}
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ öğrenci seçici (arama + kitapçık grupları)
+
+/** Türkçe karakterleri sadeleştirip küçük harfe çevirir: "IŞIK" ~ "isik". */
+const foldTr = (t: string) =>
+  t.toLocaleLowerCase("tr").replace(/[ıİ]/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c");
+
+function StudentPicker({ students, disabled, onPick }: { students: ReportStudent[]; disabled: boolean; onPick: (no: string) => void }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+
+  // Kitapçığa göre gruplar (A, B, … sırasıyla), her grupta öğrenci numarasına göre; sınava girmeyenler en sonda
+  const groups = useMemo(() => {
+    const needle = foldTr(q.trim());
+    const hits = students.filter((s) => !needle || s.studentNo.includes(needle) || foldTr(s.fullName).includes(needle));
+    const by = new Map<string, ReportStudent[]>();
+    for (const s of hits) {
+      const key = s.absent ? "~girmedi" : s.booklet || "";
+      (by.get(key) ?? by.set(key, []).get(key)!).push(s);
+    }
+    return [...by.entries()]
+      .sort(([a], [b]) => (a === "~girmedi" ? 1 : 0) - (b === "~girmedi" ? 1 : 0) || a.localeCompare(b))
+      .map(([key, items]) => ({
+        key,
+        title: key === "~girmedi" ? "Sınava girmeyenler" : key ? `${key} kitapçığı` : "Öğrenciler",
+        items: items.sort((a, b) => a.studentNo.localeCompare(b.studentNo)),
+      }));
+  }, [students, q]);
+  const flat = groups.flatMap((g) => g.items);
+  const showHeaders = groups.length > 1 || groups.some((g) => g.key !== "");
+
+  useEffect(() => setActive(0), [q]);
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>(`[data-idx="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  const pick = (s?: ReportStudent) => {
+    if (!s) return;
+    onPick(s.studentNo);
+    setQ("");
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive((i) => Math.min(i + 1, flat.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (open) pick(flat[active]); }
+    else if (e.key === "Escape") setOpen(false);
+  };
+
+  let idx = -1;
+  return (
+    <div ref={box} className="relative w-full sm:w-80">
+      <div className={`flex items-center gap-2 rounded-xl border bg-white px-3 py-2 transition ${
+        open ? "border-orange-300 ring-2 ring-orange-100" : "border-stone-200 hover:border-stone-300"} ${disabled ? "opacity-60" : ""}`}>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4 shrink-0 text-stone-400" aria-hidden>
+          <circle cx="9" cy="9" r="5.5" /><path d="m13.5 13.5 3 3" strokeLinecap="round" />
+        </svg>
+        <input
+          className="min-w-0 flex-1 bg-transparent text-sm text-stone-800 outline-none placeholder:text-stone-400"
+          placeholder={disabled ? "En fazla 5 öğrenci seçilebilir" : "Öğrenci ekle: numara ya da ad ara…"}
+          value={q} disabled={disabled}
+          onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+          onFocus={() => setOpen(true)} onKeyDown={onKey}
+          role="combobox" aria-expanded={open} aria-controls="student-picker-list" aria-autocomplete="list"
+        />
+        {q && <button className="rounded p-0.5 text-stone-400 hover:text-stone-700" aria-label="Aramayı temizle" onClick={() => setQ("")}>✕</button>}
+      </div>
+
+      {open && !disabled && (
+        <div ref={list} id="student-picker-list" role="listbox"
+          className="absolute right-0 z-30 mt-1.5 max-h-80 w-full overflow-y-auto rounded-xl border border-stone-200 bg-white py-1 shadow-xl shadow-stone-900/10">
+          {flat.length === 0 && <div className="px-4 py-6 text-center text-sm text-stone-400">“{q}” ile eşleşen öğrenci yok.</div>}
+          {groups.map((g) => (
+            <div key={g.key} role="group" aria-label={g.title}>
+              {showHeaders && (
+                <div className="sticky top-0 z-10 flex items-center justify-between border-y border-stone-100 bg-stone-50/95 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-500 backdrop-blur first:border-t-0">
+                  <span>{g.title}</span>
+                  <span className="font-normal normal-case tracking-normal text-stone-400">{g.items.length} öğrenci</span>
+                </div>
+              )}
+              {g.items.map((s) => {
+                const i = ++idx;
+                const on = i === active;
+                return (
+                  <button key={s.studentNo} type="button" role="option" aria-selected={on} data-idx={i}
+                    onMouseEnter={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(s)}
+                    className={`flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition ${on ? "bg-orange-50" : ""}`}>
+                    <span className="font-mono text-xs tabular-nums text-stone-500">{s.studentNo}</span>
+                    <span className="min-w-0 flex-1 truncate text-stone-800">{s.fullName}</span>
+                    <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums ${
+                      s.absent ? "bg-stone-100 text-stone-500" : s.finalScore < 50 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>
+                      {s.absent ? "G" : fmt(s.finalScore)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

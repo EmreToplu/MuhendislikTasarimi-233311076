@@ -16,7 +16,8 @@ namespace SinavDegerlendirme.Api.Services;
 /// </summary>
 public class ExamAnalysisService
 {
-    public const int MaxChars = 600;
+    /// <summary>Yalnızca aşırı uzun (bozuk) yanıtlara karşı güvenlik sınırı; normal metin kesilmez.</summary>
+    public const int MaxChars = 2000;
     private static readonly CultureInfo Tr = new("tr-TR");
 
     private readonly AppDbContext _db;
@@ -69,7 +70,7 @@ public class ExamAnalysisService
         var summary = (req.Summary ?? "").Trim();
         var action = (req.Action ?? "").Trim();
         if (summary.Length == 0) throw ApiException.BadRequest("Genel değerlendirme boş olamaz.");
-        if (summary.Length > MaxChars * 2 || action.Length > MaxChars * 2) throw ApiException.BadRequest("Metin çok uzun; kısa ve öz tutun.");
+        if (summary.Length > MaxChars || action.Length > MaxChars) throw ApiException.BadRequest("Metin çok uzun; kısa ve öz tutun.");
         exam.AiSummary = summary;
         exam.AiAction = action;
         exam.AiGeneratedAt ??= DateTime.UtcNow;
@@ -79,7 +80,7 @@ public class ExamAnalysisService
         return ReportService.AnalysisOf(exam)!;
     }
 
-    private static string Clip(string s) => s.Length <= MaxChars ? s : s[..MaxChars].TrimEnd() + "…";
+    private static string Clip(string s) => s.Length <= MaxChars ? s : s[..MaxChars].TrimEnd();
     private static string F(double v) => v.ToString("0.#", Tr);
 
     /// <summary>İstem: özet istatistikler + soru bazlı oranlar/çeldiriciler + en düşük sorular ve ilişkili öğrenme çıktıları.</summary>

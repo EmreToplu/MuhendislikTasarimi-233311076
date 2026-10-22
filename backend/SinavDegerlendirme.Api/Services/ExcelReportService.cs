@@ -352,11 +352,23 @@ public class ExcelReportService
         // ---------- Öğrenim çıktıları + Sınavın değerlendirmesi
         int ocTop = top + 1 + Math.Max(sinav.Length, Ranges.Length) + 1;
         int evalFrom = last - 6;
-        Band(ws.Cells[ocTop, 1, ocTop, evalFrom - 2], "ÖĞRENİM ÇIKTILARI");
-        Band(ws.Cells[ocTop, evalFrom, ocTop, last], "SINAVIN DEĞERLENDİRMESİ");
         int ocRows = Math.Max(c.Outcomes.Count, 1);
+        var analysisText = string.IsNullOrWhiteSpace(c.Exam.AiSummary) ? null
+            : string.Join("\n", new[] { c.Exam.AiSummary, c.Exam.AiAction }.Where(t => !string.IsNullOrWhiteSpace(t)));
+
+        // Değerlendirme metni kesilmez. Satır sayısı kelime kaydırmasıyla tahmin edilir
+        // (Calibri 9 ≈ 1,45 karakter / sütun genişlik birimi, satır ≈ 12 pt).
+        double ColsWidth(int from, int to) => Enumerable.Range(from, to - from + 1).Sum(col => ws.Column(col).Width);
+        int LinesFor(int from, int to) => analysisText == null ? 0
+            : analysisText.Split('\n').Sum(p => WrappedLines(p, Math.Max(20, (int)(ColsWidth(from, to) * 1.45)))) + 1;
+        // Metin sağdaki dar kutuya sığmayacak kadar uzunsa kutu, çıktı tablosunun altına tam genişlikte yerleşir.
+        bool wide = analysisText != null && LinesFor(evalFrom, last) * 12.0 > Math.Max(ocRows * 18.0, 15 * 12.0);
+        int ocLast = wide ? last : evalFrom - 2;
+
+        Band(ws.Cells[ocTop, 1, ocTop, ocLast], "ÖĞRENİM ÇIKTILARI");
+        if (!wide) Band(ws.Cells[ocTop, evalFrom, ocTop, last], "SINAVIN DEĞERLENDİRMESİ");
         // Açıklama sütununa sığacak yaklaşık karakter sayısı (Calibri 10: ~1,15 karakter / sütun genişlik birimi)
-        double descWidth = Enumerable.Range(2, evalFrom - 3).Sum(col => ws.Column(col).Width);
+        double descWidth = ColsWidth(2, ocLast);
         int maxChars = Math.Max(10, (int)(descWidth * 1.15));
         for (int i = 0; i < ocRows; i++)
         {
@@ -364,39 +376,52 @@ public class ExcelReportService
             var o = i < c.Outcomes.Count ? c.Outcomes[i] : null;
             ws.Cells[r, 1].Value = o == null ? "" : $"{i + 1}. {o.Code}";
             ws.Cells[r, 1].Style.Font.Bold = true;
-            var d = ws.Cells[r, 2, r, evalFrom - 2];
+            var d = ws.Cells[r, 2, r, ocLast];
             d.Merge = true;
             if (o == null) SetOrMissing(d, "", "Bu ders için öğrenim çıktısı girilmemiş");
             else d.Value = Ellipsis(o.Description, maxChars);
             d.Style.WrapText = false;
-            Box(ws.Cells[r, 1, r, evalFrom - 2]);
-            if (i % 2 == 1) Fill(ws.Cells[r, 1, r, evalFrom - 2], Zebra);
+            Box(ws.Cells[r, 1, r, ocLast]);
+            if (i % 2 == 1) Fill(ws.Cells[r, 1, r, ocLast], Zebra);
             ws.Row(r).Height = 18;
         }
-        var ev = ws.Cells[ocTop + 1, evalFrom, ocTop + ocRows, last];
+
+        // Değerlendirme kutusunun konumu: dar düzende çıktı tablosunun sağında (gerekirse aşağı uzar),
+        // geniş düzende çıktı tablosunun altında tam genişlikte.
+        int evTop, evFrom;
+        if (wide)
+        {
+            int bandRow = ocTop + ocRows + 2;
+            ws.Row(bandRow - 1).Height = 8;
+            Band(ws.Cells[bandRow, 1, bandRow, last], "SINAVIN DEĞERLENDİRMESİ");
+            evTop = bandRow + 1;
+            evFrom = 1;
+        }
+        else
+        {
+            evTop = ocTop + 1;
+            evFrom = evalFrom;
+        }
+        int evRowsBase = wide ? 0 : ocRows;
+        int evExtra = 0;
+        if (analysisText != null)
+        {
+            double need = LinesFor(evFrom, last) * 12.0 + 4, have = evRowsBase * 18.0;
+            if (need > have) evExtra = (int)Math.Ceiling((need - have) / 18.0);
+            for (int i = 0; i < evExtra; i++) ws.Row(evTop + evRowsBase + i).Height = 18;
+        }
+        int evBottom = evTop + Math.Max(1, evRowsBase + evExtra) - 1;
+        var ev = ws.Cells[evTop, evFrom, evBottom, last];
         ev.Merge = true;
         ev.Style.WrapText = true;
         ev.Style.Font.Size = 9;
         Box(ev, ExcelBorderStyle.Thin);
-        var analysisText = string.IsNullOrWhiteSpace(c.Exam.AiSummary) ? null
-            : string.Join("\n", new[] { c.Exam.AiSummary, c.Exam.AiAction }.Where(t => !string.IsNullOrWhiteSpace(t)));
         if (analysisText != null)
         {
             // Sonuç raporundaki "Sınav analizi" metni (yapay zekâ / öğretim üyesi)
             ev.Value = analysisText;
             ev.Style.HorizontalAlignment = ExcelHorizontalAlignment.Left;
             ev.Style.VerticalAlignment = ExcelVerticalAlignment.Top;
-            // Metin sığsın diye satırları gerekirse yükselt (Calibri 9: ~1,3 karakter / sütun genişlik birimi, satır ~12 pt)
-            double evWidth = Enumerable.Range(evalFrom, last - evalFrom + 1).Sum(col => ws.Column(col).Width);
-            int perLine = Math.Max(20, (int)(evWidth * 1.45));
-            int lines = analysisText.Split('\n').Sum(p => (int)Math.Ceiling(Math.Max(1, p.Length) / (double)perLine));
-            double need = lines * 11.5 + 6, have = ocRows * 18.0;
-            if (need > have)
-                for (int i = 0; i < ocRows; i++)
-                {
-                    ws.Row(ocTop + 1 + i).Height = Math.Ceiling(need / ocRows);
-                    ws.Cells[ocTop + 1 + i, 1, ocTop + 1 + i, evalFrom - 2].Style.VerticalAlignment = ExcelVerticalAlignment.Center;
-                }
         }
         else
         {
@@ -408,10 +433,11 @@ public class ExcelReportService
             ev.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
             ev.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
         }
+        int sectionEnd = Math.Max(ocTop + ocRows, evBottom);
 
         // ---------- Soruların öğrenim çıktıları ile ilişkilendirilmesi
         // 2. sayfa: kendi başlık bloğu (Sayfa No 2 / 2), ardından soru tablosu, istatistikler ve grafikler
-        int p2 = ocTop + ocRows + 2;
+        int p2 = sectionEnd + 2;
         ws.Row(p2 - 1).PageBreak = true;
         Header(ws, c, last, 2, AnalysisPages, p2);
         int mTop = p2 + HeaderRows + 1;
@@ -737,6 +763,20 @@ public class ExcelReportService
         cell.Style.Font.Italic = true;
         cell.Style.Font.Size = 9;
         cell.Style.Font.Color.SetColor(Muted);
+    }
+
+    /// <summary>Metnin kelime kaydırmasıyla kaç satır tutacağı (bir satıra en fazla perLine karakter).</summary>
+    internal static int WrappedLines(string text, int perLine)
+    {
+        int lines = 1, len = 0;
+        foreach (var w in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int wl = Math.Min(w.Length, perLine);
+            if (len == 0) len = wl;
+            else if (len + 1 + wl <= perLine) len += 1 + wl;
+            else { lines++; len = wl; }
+        }
+        return lines;
     }
 
     private static string Ellipsis(string s, int max)
