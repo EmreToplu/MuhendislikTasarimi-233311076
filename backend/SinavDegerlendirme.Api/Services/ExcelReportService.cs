@@ -294,6 +294,14 @@ public class ExcelReportService
             ("Öğretim Elemanı", Up(c.Instructor)),
             ("Öğrenci Sayısı", rep.Students.Count.ToString()),
         };
+
+        // 1. sütun, içindeki en uzun yazıya (ders etiketleri, çıktı kodları, 2. sayfa satır başlıkları) sağda
+        // 3 karakter boşluk kalacak kadar geniş. Kalın Calibri 10 gerçek Excel'de ≈ 1,05 karakter / genişlik birimi (ihtiyatlı);
+        // logo (78 px) için en az 14.
+        var col1Texts = ders.Select(d => d.Item1 + ":")
+            .Concat(c.Outcomes.Select((o, i) => OutcomeLabel(i, o)))
+            .Concat(new[] { "SORU NO", "SORUNUN", "Puanı", "Sınıf Ortalaması", "Zorluk Derecesi *" });
+        ws.Column(1).Width = Math.Max(14, Math.Ceiling((col1Texts.Max(t => t.Length) + 3) / 1.05));
         for (int i = 0; i < ders.Length; i++)
         {
             int r = top + 1 + i;
@@ -388,7 +396,7 @@ public class ExcelReportService
         {
             int r = ocTop + 1 + i;
             var o = i < c.Outcomes.Count ? c.Outcomes[i] : null;
-            ws.Cells[r, 1].Value = o == null ? "" : $"{i + 1}. {o.Code}";
+            ws.Cells[r, 1].Value = o == null ? "" : OutcomeLabel(i, o);
             ws.Cells[r, 1].Style.Font.Bold = true;
             var d = ws.Cells[r, 2, r, ocLast];
             d.Merge = true;
@@ -465,7 +473,7 @@ public class ExcelReportService
         {
             int r = mTop + 2 + i;
             var o = i < c.Outcomes.Count ? c.Outcomes[i] : null;
-            ws.Cells[r, 1].Value = o == null ? "—" : $"Öğrenim Çıktısı - {i + 1} ({o.Code})";
+            ws.Cells[r, 1].Value = o == null ? "—" : OutcomeLabel(i, o);
             ws.Cells[r, 1].Style.Font.Bold = true;
             if (o != null && c.OutcomeQuestions.TryGetValue(o.Id, out var qs))
                 foreach (var qn in qs.Where(x => x <= q))
@@ -778,6 +786,9 @@ public class ExcelReportService
         cell.Style.Font.Size = 9;
         cell.Style.Font.Color.SetColor(Muted);
     }
+
+    /// <summary>Çıktı satır etiketi (1. ve 2. sayfada aynı): "1. D.Ö.Ç.1".</summary>
+    private static string OutcomeLabel(int i, LearningOutcome o) => $"{i + 1}. {o.Code}";
 
     /// <summary>Metnin kelime kaydırmasıyla kaç satır tutacağı (bir satıra en fazla perLine karakter).</summary>
     internal static int WrappedLines(string text, int perLine)
