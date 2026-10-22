@@ -139,6 +139,8 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Analiz metni artık kesilmez (sunucudaki 600 karakter sınırı kaldırıldı; yalnızca 2000 karakterlik güvenlik sınırı). Excel'de "Sınavın değerlendirmesi" kutusu metne göre aşağı doğru ek satırlarla uzar (çıktı tablosu satırları değişmez); satır sayısı kelime kaydırmasıyla tahmin edilir (`ExcelReportService.WrappedLines`). Metin sağdaki dar kutuya sığmayacak kadar uzunsa (≈15 satırdan fazla) kutu, çıktı tablosunun altına tam genişlikte yerleşir; sayfa düzeni (Analiz 2 sayfa) korunur.
    - Rapor sayfası "Öğrenci bazında inceleme": yerel `<select>` yerine arama kutulu açılır liste (`StudentPicker`). Numara ya da ada göre arar (Türkçe karakter duyarsız: "ayse" → AYŞE). Liste kitapçığa göre gruplu, seçilemeyen "A KİTAPÇIĞI · 13 öğrenci" başlıkları (kitapçık sayısına göre otomatik), her grupta puana göre azalan sıralı (eşitlikte numara; kullanıcı 22.10.2026'da numara sırası yerine bunu istedi), en sonda "Sınava girmeyenler"; puan rozeti (50 altı kırmızı, girmeyen "G"). Klavye: ↑/↓, Enter, Esc. Tek kitapçıkta başlık gösterilmez.
 
+25. **Excel çıktı tablosu genişliği metne göre (22.10.2026):** Öğrenim çıktıları tablosu artık en uzun gösterilen açıklamanın (en fazla eski sınır kadar karakter, uzunsa "...") sığacağı sütunda biter (Calibri 10 ≈ 1,5 karakter/sütun birimi, en az 40 karakterlik genişlik); boşalan alan "Sınavın değerlendirmesi" kutusuna verilir (arada bir sütun boşluk). Kutu yükseklik tahmini Calibri 9 ≈ 1,6 karakter/birim ile sıkılaştırıldı. Kısa/uzun açıklama ve kısa/çok uzun analiz metniyle PDF'e çevrilip denendi; Analiz sayfası 2 sayfada kalıyor.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.

@@ -357,19 +357,27 @@ public class ExcelReportService
             : string.Join("\n", new[] { c.Exam.AiSummary, c.Exam.AiAction }.Where(t => !string.IsNullOrWhiteSpace(t)));
 
         // Değerlendirme metni kesilmez. Satır sayısı kelime kaydırmasıyla tahmin edilir
-        // (Calibri 9 ≈ 1,45 karakter / sütun genişlik birimi, satır ≈ 12 pt).
+        // (Calibri 9 ≈ 1,6 karakter / sütun genişlik birimi, satır ≈ 12 pt).
         double ColsWidth(int from, int to) => Enumerable.Range(from, to - from + 1).Sum(col => ws.Column(col).Width);
         int LinesFor(int from, int to) => analysisText == null ? 0
-            : analysisText.Split('\n').Sum(p => WrappedLines(p, Math.Max(20, (int)(ColsWidth(from, to) * 1.45)))) + 1;
+            : analysisText.Split('\n').Sum(p => WrappedLines(p, Math.Max(20, (int)(ColsWidth(from, to) * 1.6)))) + 1;
         // Metin sağdaki dar kutuya sığmayacak kadar uzunsa kutu, çıktı tablosunun altına tam genişlikte yerleşir.
-        bool wide = analysisText != null && LinesFor(evalFrom, last) * 12.0 > Math.Max(ocRows * 18.0, 15 * 12.0);
-        int ocLast = wide ? last : evalFrom - 2;
+        // Çıktı açıklamaları en fazla maxChars karakter gösterilir (uzunsa "..." ile kesilir). Tablo, en uzun gösterilen
+        // açıklamanın sığacağı sütuna kadar uzar; boşta kalan alan değerlendirme kutusuna verilir.
+        // (Calibri 10 ölçümü: ≈ 1,5 karakter / sütun genişlik birimi; maxChars eski sabit genişliğe göre ≈ 1,15 ile tutucu.)
+        int maxChars = Math.Max(10, (int)(ColsWidth(2, evalFrom - 2) * 1.15));
+        int longest = Math.Max(40, c.Outcomes.Count == 0 ? 0 : c.Outcomes.Max(o => Math.Min(o.Description.Length, maxChars) + (o.Description.Length > maxChars ? 3 : 0)));
+        int narrowLast = evalFrom - 2;
+        for (int col = 3; col < evalFrom - 2; col++)
+            if (ColsWidth(2, col) * 1.5 >= longest + 2) { narrowLast = col; break; }
+        int narrowEvalFrom = Math.Min(narrowLast + 2, last - 3);   // tablo ile kutu arasında bir sütun boşluk
+
+        bool wide = analysisText != null && LinesFor(narrowEvalFrom, last) * 12.0 > Math.Max(ocRows * 18.0, 15 * 12.0);
+        int ocLast = wide ? last : narrowLast;
+        evalFrom = wide ? evalFrom : narrowEvalFrom;
 
         Band(ws.Cells[ocTop, 1, ocTop, ocLast], "ÖĞRENİM ÇIKTILARI");
         if (!wide) Band(ws.Cells[ocTop, evalFrom, ocTop, last], "SINAVIN DEĞERLENDİRMESİ");
-        // Açıklama sütununa sığacak yaklaşık karakter sayısı (Calibri 10: ~1,15 karakter / sütun genişlik birimi)
-        double descWidth = ColsWidth(2, ocLast);
-        int maxChars = Math.Max(10, (int)(descWidth * 1.15));
         for (int i = 0; i < ocRows; i++)
         {
             int r = ocTop + 1 + i;
