@@ -40,14 +40,16 @@ public class CoursesController : ControllerBase
     public async Task<List<string>> Years()
     {
         EnsureNotPureAdmin();
-        var years = await _db.Courses.Select(c => c.AcademicYear).Distinct().ToListAsync();
+        var me = User.UserId();
+        var years = await _db.Courses.Where(c => c.Instructors.Any(i => i.UserId == me))
+            .Select(c => c.AcademicYear).Distinct().ToListAsync();
         years.Add(CurrentAcademicYear());
         return years.Distinct().OrderByDescending(y => y).ToList();
     }
 
-    /// <summary>Panodaki dersler. all=true yalnızca Admin + Öğretim Üyesi için tüm dersleri getirir.</summary>
+    /// <summary>Panodaki dersler: yalnızca kullanıcının eğitmeni olduğu dersler (rolü ne olursa olsun).</summary>
     [HttpGet]
-    public async Task<List<CourseDto>> List([FromQuery] string? year, [FromQuery] bool all = false)
+    public async Task<List<CourseDto>> List([FromQuery] string? year)
     {
         EnsureNotPureAdmin();
         var userId = User.UserId();
@@ -56,10 +58,7 @@ public class CoursesController : ControllerBase
         IQueryable<Course> q = _db.Courses
             .Include(c => c.Instructors).ThenInclude(i => i.User)
             .Include(c => c.Exams).ThenInclude(e => e.Results)
-            .Where(c => c.AcademicYear == year);
-
-        if (!(all && User.Role() == UserRole.AdminInstructor))
-            q = q.Where(c => c.Instructors.Any(i => i.UserId == userId));
+            .Where(c => c.AcademicYear == year && c.Instructors.Any(i => i.UserId == userId));
 
         var courses = await q.OrderBy(c => c.Code).ToListAsync();
         return courses.Select(c => ToDto(c, userId)).ToList();

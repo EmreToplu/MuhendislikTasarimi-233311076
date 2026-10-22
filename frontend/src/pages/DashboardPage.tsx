@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Course } from "../api/types";
 import { CourseFormModal } from "../components/CourseFormModal";
-import { useAuth } from "../auth/AuthContext";
 import { ErrorText, PageHeader, Spinner } from "../components/ui";
 import type { Semester } from "../api/types";
 import { currentAcademicYear, examTypeLabel, semesterLabel } from "../lib/labels";
@@ -22,9 +21,7 @@ const readSem = (): Semester | "all" => {
 
 /** Ders Panosu: seçilen akademik yıla ait dersler kart hâlinde. */
 export default function DashboardPage() {
-  const { user } = useAuth();
   const [year, setYear] = useState(currentAcademicYear());
-  const [all, setAll] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   // Dönem filtresi (Tümü / Güz / Bahar / Yaz); tarayıcıda hatırlanır
   const [sem, setSemState] = useState<Semester | "all">(readSem);
@@ -39,8 +36,8 @@ export default function DashboardPage() {
 
   const years = useQuery({ queryKey: ["years"], queryFn: () => api.get<string[]>("/courses/years") });
   const courses = useQuery({
-    queryKey: ["courses", year, all],
-    queryFn: () => api.get<Course[]>(`/courses?year=${encodeURIComponent(year)}&all=${all}`),
+    queryKey: ["courses", year],
+    queryFn: () => api.get<Course[]>(`/courses?year=${encodeURIComponent(year)}`),
   });
 
   const filtered = (courses.data ?? [])
@@ -59,12 +56,6 @@ export default function DashboardPage() {
                 <option key={y} value={y}>{y} Akademik Yılı</option>
               ))}
             </select>
-            {user?.role === "AdminInstructor" && (
-              <label className="flex items-center gap-2 rounded-lg border border-stone-300 bg-white px-3 text-sm">
-                <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-                Tüm dersler
-              </label>
-            )}
             <button className="btn-gold" onClick={() => setNewOpen(true)}>+ Yeni Ders Ekle</button>
           </>
         }

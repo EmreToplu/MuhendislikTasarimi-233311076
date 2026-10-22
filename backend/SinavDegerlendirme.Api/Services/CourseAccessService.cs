@@ -7,8 +7,8 @@ namespace SinavDegerlendirme.Api.Services;
 
 /// <summary>
 /// Ders erişim kuralı — sınav ve notla ilgili her işlemde aynı şekilde uygulanır:
-///  - Öğretim Üyesi: yalnızca eğitmen olarak tanımlı olduğu derslere erişir.
-///  - Admin + Öğretim Üyesi: tüm derslere erişir.
+///  - Öğretim Üyesi ve Admin + Öğretim Üyesi: yalnızca eğitmen olarak tanımlı olduğu derslere erişir
+///    (Admin + Öğretim Üyesi'nin tüm derslere erişimi 22.10.2026'da kaldırıldı).
 ///  - Admin: ders işlemi yapmaz (yalnızca yönetim paneli).
 /// </summary>
 public class CourseAccessService
@@ -20,8 +20,8 @@ public class CourseAccessService
     {
         return user.Role() switch
         {
-            UserRole.AdminInstructor => await _db.Courses.AnyAsync(c => c.Id == courseId),
-            UserRole.Instructor => await _db.CourseInstructors.AnyAsync(ci => ci.CourseId == courseId && ci.UserId == user.UserId()),
+            UserRole.AdminInstructor or UserRole.Instructor =>
+                await _db.CourseInstructors.AnyAsync(ci => ci.CourseId == courseId && ci.UserId == user.UserId()),
             _ => false
         };
     }

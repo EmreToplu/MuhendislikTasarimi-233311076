@@ -34,7 +34,7 @@ Listedeki teknolojilerin hepsi uygun ve birbirini tamamlıyor; gereksiz olan yok
 | Rol | Kendi dersi | Diğer dersler | Yönetim paneli |
 |---|---|---|---|
 | **Admin** | Yok (ders panosu hiç görünmez) | — | Tümü (4 sekme) — giriş yapınca doğrudan yönetim paneline gider |
-| **Admin + Öğretim Üyesi** | Var | Yönetebilir (panoda "Tüm dersler" seçeneği) | Tümü (4 sekme) |
+| **Admin + Öğretim Üyesi** | Var | Erişemez (22.10.2026: "Tüm dersler" kaldırıldı) | Tümü (4 sekme) |
 | **Öğretim Üyesi** | Var | Erişemez | Yok |
 
 **Ders erişim kuralı (her yerde aynı):** Öğretim üyesi bir derse yalnızca `CourseInstructor` tablosunda o dersin eğitmeni olarak kayıtlıysa erişir. Bu kontrol backend'de **tek bir yetki servisi** (`ICourseAccessService.EnsureCanAccess(courseId)`) ile yapılır ve sınav/not ile ilgili tüm endpoint'ler bunu çağırır. Frontend'deki gizleme sadece kolaylıktır; asıl güvenlik backend'dedir.

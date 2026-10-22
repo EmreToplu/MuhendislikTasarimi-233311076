@@ -20,7 +20,7 @@ Tarayıcı ──► Nginx (web, :8080) ──/api──► ASP.NET Core 8 API (
 | Arayüz | React 18 + TypeScript, Vite 5, Tailwind 3.4 (beyaz + turuncu tema), TanStack Query 5, React Router 6, Recharts (animasyon kapalı) |
 | Dağıtım | Docker Compose (db, api, web), Nginx `/api` proxy, GitHub Actions CI (test + build + docker) |
 
-**Roller:** Admin (yalnızca yönetim paneli) · AdminInstructor (tüm dersler + panel) · Instructor (kendi dersleri).
+**Roller:** Admin (yalnızca yönetim paneli) · AdminInstructor (kendi dersleri + panel; başka derslere erişemez) · Instructor (kendi dersleri).
 **Kimlik:** JWT (`nameid`, `role`, `mcp` = şifre değiştirmeli). `MustChangePasswordMiddleware`, girişte hız sınırı (20/dk).
 **Şifre kuralı:** e-posta @ öncesi + personel no + `*` (ilk şifre ve sıfırlama).
 
@@ -150,6 +150,8 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 29. **Akademik yıl seçilebilir + ders panosunda dönem filtresi (22.10.2026):**
    - Ders ekle/düzenle penceresinde "Akademik yıl" artık salt okunur değil: içinde bulunulan yılın 6 yıl öncesinden 1 yıl sonrasına seçim listesi (`CourseFormModal → yearOptions`). Sunucu biçimi doğrular (`CoursesController.NormalizeYear`: "2026-2027", ikinci yıl = birinci + 1); düzenlemede de yıl değiştirilebilir. Yeni ders başka yıl/dönemdeyse pano o yıla ve döneme geçer (`onSaved`).
    - Ders panosunda "Dönem: Tümü · Güz · Bahar · Yaz" sekmeleri (ders sayılarıyla); seçim tarayıcıda hatırlanır (`sd_dashboard_semester`). Kartlar döneme, sonra ders koduna göre sıralı. Seçili dönemde ders yoksa "Tüm dönemleri göster" düğmesi.
+
+30. **"Tüm dersler" kaldırıldı (22.10.2026):** Admin + Öğretim Üyesi rolünün panodaki "Tüm dersler" kutusu ve sunucudaki tüm derslere erişim yetkisi kaldırıldı. `CourseAccessService.CanAccessAsync`: Instructor ve AdminInstructor yalnızca `CourseInstructors`'ta eğitmeni olduğu derslere erişir (ders, sınav, rapor, dönem, Excel — hepsi bu servisten geçer). `GET /api/courses` artık `all` parametresi almaz; `GET /api/courses/years` yalnızca kullanıcının derslerinin yıllarını döner. API ile doğrulandı: AdminInstructor başka derse 403 alıyor. Yönetim panelindeki ders atama (admin) değişmedi.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

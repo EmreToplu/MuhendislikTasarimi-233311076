@@ -7,7 +7,7 @@ namespace SinavDegerlendirme.Api.Domain;
 public enum UserRole
 {
     Admin = 0,            // Sadece yönetim paneli, kendi dersi yok
-    AdminInstructor = 1,  // Yönetim paneli + kendi dersleri + diğer dersler
+    AdminInstructor = 1,  // Yönetim paneli + kendi dersleri (başka derslere erişemez)
     Instructor = 2        // Sadece kendi dersleri
 }
 
