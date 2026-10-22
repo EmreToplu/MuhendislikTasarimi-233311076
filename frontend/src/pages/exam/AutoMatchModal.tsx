@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { api, ApiError } from "../../api/client";
+import { api } from "../../api/client";
 import type { AutoAiPairs, AutoBooklet, AutoOutcomeItem, AutoOutcomeResult, AutoPair, AutoParseResult, Exam, MasterQuestion, Outcome } from "../../api/types";
 import { useToast } from "../../components/feedback";
-import { Alert } from "../../components/ui";
+import { Alert, ErrorDetails as ErrorBox } from "../../components/ui";
 
 /**
  * "Sınav ile Otomatik Eşleştir" penceresi — 3 adım:
@@ -562,27 +562,6 @@ function MethodBadge({ p }: { p: AutoPair }) {
   };
   const [t, c] = m[p.method];
   return <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${c}`}>{t}</span>;
-}
-
-/** Hata mesajı + kod + açılır teknik ayrıntı (hataların yakalanabilmesi için). */
-function ErrorBox({ error }: { error: unknown }) {
-  const [open, setOpen] = useState(false);
-  if (!error) return null;
-  const e = error instanceof ApiError ? error : null;
-  const msg = error instanceof Error ? error.message : String(error);
-  return (
-    <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
-      <div className="font-medium">{msg}</div>
-      {(e?.code || e?.detail || e?.status) && (
-        <div className="mt-1 text-xs text-red-700/80">
-          {e?.code && <span className="mr-2 rounded bg-white/70 px-1.5 py-0.5 font-mono">{e.code}</span>}
-          {e?.status ? <span className="mr-2">HTTP {e.status}</span> : null}
-          {e?.detail && <button className="underline" onClick={() => setOpen((o) => !o)}>{open ? "Teknik ayrıntıyı gizle" : "Teknik ayrıntı"}</button>}
-        </div>
-      )}
-      {open && e?.detail && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-white/70 p-2 font-mono text-[11px] text-red-900">{e.detail}</pre>}
-    </div>
-  );
 }
 
 function DocIcon() {

@@ -356,3 +356,29 @@ public class CombinedStatsTests
         Assert.Contains(notes, n => n.Contains("B kitapçığındaki 1. soru yalnızca o kitapçıkta"));
     }
 }
+
+public class ExamAnalysisPromptTests
+{
+    [Fact]
+    public void Istem_celdirici_ve_en_dusuk_sorulari_icerir()
+    {
+        var course = new SinavDegerlendirme.Api.Domain.Course { Code = "BIL101", Name = "Programlama" };
+        var exam = new SinavDegerlendirme.Api.Domain.Exam { Course = course, Type = SinavDegerlendirme.Api.Domain.ExamType.Vize };
+        SinavDegerlendirme.Api.Dtos.QuestionStatDto Q(int no, double rate, Dictionary<string, int> ch) => new(no, "A", rate, ch, 5, rate / 20);
+        var bk = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 10, new()
+        {
+            Q(1, 30, new() { ["A"] = 3, ["B"] = 6, ["Boş"] = 1 }),   // çeldirici: B %60 > %30
+            Q(2, 70, new() { ["A"] = 7, ["C"] = 3 }),                // çeldirici değil
+            Q(3, 90, new() { ["A"] = 9, ["D"] = 1 }),
+            Q(4, 80, new() { ["A"] = 8, ["D"] = 2 }),
+            Q(5, 60, new() { ["A"] = 6, ["E"] = 4 }),
+        });
+        var outcomes = new List<SinavDegerlendirme.Api.Dtos.OutcomeStatDto> { new("ÖÇ1", "Döngüleri kullanır", new[] { 1 }, 30, new()) };
+        var report = new SinavDegerlendirme.Api.Dtos.ReportDto(null!, new(10, 60, 60, 10, 40, 90), 0, new(), new() { bk }, outcomes, new(), "ABCDE");
+        var p = SinavDegerlendirme.Api.Services.ExamAnalysisService.BuildPrompt(exam, report);
+        Assert.Contains("S1: %30 doğru (doğru şık A), en çok seçilen yanlış şık B %60 (doğru şıktan fazla seçilmiş)", p);
+        Assert.DoesNotContain("S2: %70 doğru (doğru şık A), en çok seçilen yanlış şık C %30 (doğru", p);
+        Assert.Contains("S1 (%30) → ÖÇ1: Döngüleri kullanır", p);
+        Assert.Contains("ders içi performans çalışmalarına", p);
+    }
+}

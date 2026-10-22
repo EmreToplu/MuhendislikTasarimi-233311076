@@ -17,9 +17,12 @@ public class ReportsController : ControllerBase
     private readonly ReportService _reports;
     private readonly TermService _term;
     private readonly ExcelReportService _excel;
+    private readonly ExamAnalysisService _analysis;
 
-    public ReportsController(CourseAccessService access, ReportService reports, TermService term, ExcelReportService excel)
+    public ReportsController(CourseAccessService access, ReportService reports, TermService term, ExcelReportService excel,
+        ExamAnalysisService analysis)
     {
+        _analysis = analysis;
         _access = access;
         _reports = reports;
         _term = term;
@@ -29,6 +32,16 @@ public class ReportsController : ControllerBase
     [HttpGet("exams/{id:int}/report")]
     public async Task<ReportDto> Report(int id)
         => await _reports.BuildAsync(await _access.GetExamAsync(User, id, ExamService.IncludeAll));
+
+    /// <summary>Yapay zekâ ile kısa sınav analizi oluşturur ve kaydeder (tek Gemini isteği).</summary>
+    [HttpPost("exams/{id:int}/report/analysis")]
+    public async Task<ExamAnalysisDto> GenerateAnalysis(int id)
+        => await _analysis.GenerateAsync(await _access.GetExamAsync(User, id, ExamService.IncludeAll));
+
+    /// <summary>Öğretim üyesinin düzenlediği analiz metnini kaydeder.</summary>
+    [HttpPut("exams/{id:int}/report/analysis")]
+    public async Task<ExamAnalysisDto> SaveAnalysis(int id, SaveExamAnalysisRequest req)
+        => await _analysis.SaveAsync(await _access.GetExamAsync(User, id), req);
 
     /// <summary>Sınav Başarısı Analiz ve Değerlendirme Formu (Analiz, Liste, İOK Kağıt).</summary>
     [HttpGet("exams/{id:int}/report.xlsx")]

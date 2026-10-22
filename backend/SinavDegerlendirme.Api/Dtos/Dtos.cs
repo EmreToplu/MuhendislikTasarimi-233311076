@@ -105,7 +105,12 @@ public record ReportStudentDto(string StudentNo, string FullName, bool Absent, s
 /// </summary>
 public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, List<HistogramBin> Histogram,
     List<BookletStatsDto> Booklets, List<OutcomeStatDto> Outcomes, List<ReportStudentDto> Students,
-    string ChoiceLetters, BookletStatsDto? AllBooklets = null, List<string>? AllNotes = null, List<int>? AllMissing = null);
+    string ChoiceLetters, BookletStatsDto? AllBooklets = null, List<string>? AllNotes = null, List<int>? AllMissing = null,
+    ExamAnalysisDto? Analysis = null);
+
+/// <summary>Yapay zekâ sınav analizi. Stale: analizden sonra sınav verisi değişti. Edited: öğretim üyesi metni düzenledi.</summary>
+public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited);
+public record SaveExamAnalysisRequest(string Summary, string Action);
 
 // ---------------------------------------------------------------- Dönem
 public record GradeRangeDto(string Letter, int Min, int Max, string Description, double Coefficient);

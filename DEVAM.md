@@ -133,8 +133,9 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 
 22. **Rapor "Tümü": eşleşmeyen soru 0 + soru numaralı uyarı (22.10.2026):** İlk kitapçıkta olup karşılığı olan bir kitapçıkta karşılığı bulunmayan soru "Tümü"nde analiz edilmez: grafikte 0 ve gri, üzerine gelince "eşleştirilmedi" ipucu, şık dağılımı kartlarında gösterilmez; uyarı: "A kitapçığındaki 11. soru diğer kitapçıklarla eşleştirilmediği için bu grafikte 11. sorunun analizi yapılmamıştır." Yalnızca başka kitapçıkta olan sorular için ayrı not; karşılıkları hiç kayıtlı olmayan kitapçık için eski not (yeniden eşleştirip kaydetme yönlendirmesi). `ReportDto.AllNotes` (liste) + `AllMissing`. Toplam 73 test.
 
+23. **Sonuç raporunda "Sınav analizi" kutusu (22.10.2026):** Özet kutularının hemen altında. "Analiz oluştur" → tek Gemini isteği (`ExamAnalysisService`, `POST /api/exams/{id}/report/analysis`), JSON şema: `genel_degerlendirme` (1–2 cümle: genel performans, çeldiriciler) + `iyilestirme` (1–2 cümle: "en düşük oranda doğru cevaplanan X., Y. soruların yer aldığı … konuları derste tekrar edilecek ve ders içi performans çalışmalarına yer verilecektir"). İstem: özet istatistik, puan dağılımı, soru başına doğru oranı + en çok seçilen yanlış şık (doğru oranından fazlaysa "doğru şıktan fazla seçilmiş"), en düşük sorular ve ilgili ÖÇ açıklamaları, ÖÇ başarıları ("Tümü" varsa A sırasıyla; analiz edilmeyen sorular hariç). Sonuç sınava kaydedilir (`Exam.AiSummary/AiAction/AiGeneratedAt/AiEdited`, SchemaUpgrade), her açılışta istek atılmaz. "Düzenle" ile metin elle değiştirilebilir (`PUT …/report/analysis`). Sınav sonradan değişirse "güncel değil" uyarısı + "Yeniden oluştur". Yazdırmada görünür (analiz yoksa kutu basılmaz). **Excel "Sınavın değerlendirmesi" kutusu artık bu metinle dolar** (satır yüksekliği metne göre). Hata kutusu ortak bileşen: `ui.tsx → ErrorDetails`. Toplam 74 test.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
-- Excel'deki "Sınavın değerlendirmesi" kutusu için yapay zekâ analizi.
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.
 - Gerçek sınav tarihi alanı (Excel'de şimdilik "Sonra eklenecek").

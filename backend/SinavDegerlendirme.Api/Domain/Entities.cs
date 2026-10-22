@@ -121,6 +121,14 @@ public class Exam
     /// </summary>
     public string? BookletLinksJson { get; set; }
 
+    /// <summary>Yapay zekâ sınav analizi: genel değerlendirme (1–2 cümle). Öğretim üyesi düzenleyebilir; Excel'e de yazılır.</summary>
+    public string? AiSummary { get; set; }
+    /// <summary>Yapay zekâ sınav analizi: en düşük oranda cevaplanan sorulara göre iyileştirme (1–2 cümle).</summary>
+    public string? AiAction { get; set; }
+    /// <summary>Analizin oluşturulduğu an. Sınav sonradan değişirse (UpdatedAt daha yeni) arayüz "güncel değil" uyarısı verir.</summary>
+    public DateTime? AiGeneratedAt { get; set; }
+    public bool AiEdited { get; set; }
+
     public Dictionary<string, Dictionary<int, int>> GetBookletLinks()
     {
         if (string.IsNullOrWhiteSpace(BookletLinksJson)) return new();

@@ -375,16 +375,39 @@ public class ExcelReportService
         }
         var ev = ws.Cells[ocTop + 1, evalFrom, ocTop + ocRows, last];
         ev.Merge = true;
-        ev.Value = ocRows >= 3
-            ? "Bu bölüm ileride yapay zekâ destekli sınav değerlendirmesi ile otomatik olarak doldurulacaktır."
-            : "Sonra eklenecek (yapay zekâ değerlendirmesi)";
         ev.Style.WrapText = true;
-        ev.Style.Font.Italic = true;
         ev.Style.Font.Size = 9;
-        ev.Style.Font.Color.SetColor(Muted);
-        ev.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
-        ev.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
         Box(ev, ExcelBorderStyle.Thin);
+        var analysisText = string.IsNullOrWhiteSpace(c.Exam.AiSummary) ? null
+            : string.Join("\n", new[] { c.Exam.AiSummary, c.Exam.AiAction }.Where(t => !string.IsNullOrWhiteSpace(t)));
+        if (analysisText != null)
+        {
+            // Sonuç raporundaki "Sınav analizi" metni (yapay zekâ / öğretim üyesi)
+            ev.Value = analysisText;
+            ev.Style.HorizontalAlignment = ExcelHorizontalAlignment.Left;
+            ev.Style.VerticalAlignment = ExcelVerticalAlignment.Top;
+            // Metin sığsın diye satırları gerekirse yükselt (Calibri 9: ~1,3 karakter / sütun genişlik birimi, satır ~12 pt)
+            double evWidth = Enumerable.Range(evalFrom, last - evalFrom + 1).Sum(col => ws.Column(col).Width);
+            int perLine = Math.Max(20, (int)(evWidth * 1.45));
+            int lines = analysisText.Split('\n').Sum(p => (int)Math.Ceiling(Math.Max(1, p.Length) / (double)perLine));
+            double need = lines * 11.5 + 6, have = ocRows * 18.0;
+            if (need > have)
+                for (int i = 0; i < ocRows; i++)
+                {
+                    ws.Row(ocTop + 1 + i).Height = Math.Ceiling(need / ocRows);
+                    ws.Cells[ocTop + 1 + i, 1, ocTop + 1 + i, evalFrom - 2].Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+                }
+        }
+        else
+        {
+            ev.Value = ocRows >= 3
+                ? "Sonuç raporu sayfasında \"Sınav analizi\" oluşturulduğunda bu bölüm otomatik olarak doldurulur."
+                : "Sonra eklenecek (sınav analizi)";
+            ev.Style.Font.Italic = true;
+            ev.Style.Font.Color.SetColor(Muted);
+            ev.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            ev.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+        }
 
         // ---------- Soruların öğrenim çıktıları ile ilişkilendirilmesi
         // 2. sayfa: kendi başlık bloğu (Sayfa No 2 / 2), ardından soru tablosu, istatistikler ve grafikler

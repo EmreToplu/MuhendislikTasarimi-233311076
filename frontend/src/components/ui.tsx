@@ -1,5 +1,6 @@
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { ApiError } from "../api/client";
 
 /**
  * Sayfa yazdırılırken true döner. Grafikler (Recharts) ekran genişliğine göre çizildiği için
@@ -250,3 +251,25 @@ export function FileDrop({
     </label>
   );
 }
+
+/** Hata mesajı + kod + açılır teknik ayrıntı (hataların yakalanabilmesi için). */
+export function ErrorDetails({ error }: { error: unknown }) {
+  const [open, setOpen] = useState(false);
+  if (!error) return null;
+  const e = error instanceof ApiError ? error : null;
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+      <div className="font-medium">{msg}</div>
+      {(e?.code || e?.detail || e?.status) && (
+        <div className="mt-1 text-xs text-red-700/80">
+          {e?.code && <span className="mr-2 rounded bg-white/70 px-1.5 py-0.5 font-mono">{e.code}</span>}
+          {e?.status ? <span className="mr-2">HTTP {e.status}</span> : null}
+          {e?.detail && <button className="underline" onClick={() => setOpen((o) => !o)}>{open ? "Teknik ayrıntıyı gizle" : "Teknik ayrıntı"}</button>}
+        </div>
+      )}
+      {open && e?.detail && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-white/70 p-2 font-mono text-[11px] text-red-900">{e.detail}</pre>}
+    </div>
+  );
+}
+

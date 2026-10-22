@@ -195,6 +195,8 @@ export interface AutoOutcomeResult { items: AutoOutcomeItem[]; warnings: string[
 
 export interface ScoreSummary { count: number; mean: number; median: number; stdDev: number; min: number; max: number }
 export interface HistogramBin { label: string; from: number; to: number; count: number }
+/** Kısa sınav analizi. stale: analizden sonra sınav verisi değişti; edited: öğretim üyesi düzenledi. */
+export interface ExamAnalysis { summary: string; action: string; generatedAt: string; stale: boolean; edited: boolean }
 export interface QuestionStat {
   questionNo: number;
   correctAnswer: string;
@@ -233,6 +235,8 @@ export interface Report {
   allNotes?: string[] | null;
   /** "Tümü"nde analiz edilmeyen (0 gösterilen) ilk kitapçık soruları */
   allMissing?: number[] | null;
+  /** Yapay zekâ sınav analizi (oluşturulduysa) */
+  analysis?: ExamAnalysis | null;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

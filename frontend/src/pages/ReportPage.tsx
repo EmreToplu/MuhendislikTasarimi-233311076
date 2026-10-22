@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
 import { api, download } from "../api/client";
-import type { QuestionStat, Report, ReportStudent } from "../api/types";
+import type { ExamAnalysis, QuestionStat, Report, ReportStudent } from "../api/types";
 import { errorText, useToast } from "../components/feedback";
-import { ErrorText, Logo, Spinner, StatTile } from "../components/ui";
+import { ErrorDetails, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
 import { examTypeLabel, fmt, methodLabel } from "../lib/labels";
 
 const BAR = "#60a5fa";   // normal (gök mavisi)
@@ -93,6 +93,9 @@ export default function ReportPage() {
         <StatTile label="Min / Max" value={<>{fmt(s.min)}<span className="mx-1 text-stone-300">/</span>{fmt(s.max)}</>} />
       </div>
 
+      {/* Yapay zekâ ile kısa sınav analizi */}
+      <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} />
+
       {/* Grafikler yan yana */}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
         <section className="card p-5">
@@ -176,6 +179,117 @@ export default function ReportPage() {
 
       <StudentCompare students={r!.students} selected={compare} onChange={setCompare} mc={isMc} />
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ sınav analizi
+
+function AnalysisCard({ examId, analysis, canAnalyze }: { examId: number; analysis: ExamAnalysis | null; canAnalyze: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [summary, setSummary] = useState("");
+  const [action, setAction] = useState("");
+  const refresh = () => qc.invalidateQueries({ queryKey: ["report", String(examId)] });
+
+  const generate = useMutation({
+    mutationFn: () => api.post<ExamAnalysis>(`/exams/${examId}/report/analysis`),
+    onSuccess: async () => {
+      setEditing(false);
+      await refresh();
+      toast.success("Sınav analizi oluşturuldu.");
+    },
+  });
+  const save = useMutation({
+    mutationFn: () => api.put<ExamAnalysis>(`/exams/${examId}/report/analysis`, { summary, action }),
+    onSuccess: async () => {
+      setEditing(false);
+      await refresh();
+      toast.success("Analiz metni kaydedildi.");
+    },
+  });
+  const startEdit = () => {
+    setSummary(analysis?.summary ?? "");
+    setAction(analysis?.action ?? "");
+    setEditing(true);
+  };
+  const busy = generate.isPending || save.isPending;
+  const sparkle = (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-orange-500" aria-hidden>
+      <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+    </svg>
+  );
+
+  return (
+    <section className={`card p-5 print:p-3 ${analysis ? "" : "no-print"}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2>Sınav analizi</h2>
+          <p className="text-xs text-stone-500 print:hidden">
+            {analysis
+              ? <>Yapay zekâ ile oluşturuldu{analysis.edited && " · öğretim üyesi tarafından düzenlendi"} · {new Date(analysis.generatedAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })} · Excel raporuna da yazılır</>
+              : "Öğrencilerin genel performansı ve en düşük oranda cevaplanan sorulara göre kısa değerlendirme. Excel raporuna da yazılır."}
+          </p>
+        </div>
+        {!editing && (
+          <div className="no-print flex gap-2">
+            {analysis && <button className="btn-outline btn-sm" disabled={busy} onClick={startEdit}>Düzenle</button>}
+            <button className="btn-outline btn-sm gap-1.5" disabled={busy || !canAnalyze} onClick={() => generate.mutate()}
+              title={canAnalyze ? undefined : "Sınava giren öğrenci yok"}>
+              {sparkle}
+              {generate.isPending ? "Analiz ediliyor…" : analysis ? "Yeniden oluştur" : "Analiz oluştur"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {analysis?.stale && !editing && (
+        <p className="no-print mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Bu analizden sonra sınav verisi değişti. Güncel sonuçlara göre yorum için "Yeniden oluştur"u kullanın.
+        </p>
+      )}
+
+      {generate.isPending && (
+        <div className="mt-3 flex items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-orange-300 border-t-orange-600" />
+          Gemini sınav sonuçlarını yorumluyor…
+        </div>
+      )}
+      {generate.error && <div className="mt-3"><ErrorDetails error={generate.error} /></div>}
+
+      {editing ? (
+        <div className="mt-3 space-y-3">
+          <label className="block">
+            <span className="label">Genel değerlendirme</span>
+            <textarea className="input min-h-[4.5rem]" value={summary} onChange={(ev) => setSummary(ev.target.value)} />
+          </label>
+          <label className="block">
+            <span className="label">İyileştirme</span>
+            <textarea className="input min-h-[4.5rem]" value={action} onChange={(ev) => setAction(ev.target.value)} />
+          </label>
+          {save.error && <ErrorDetails error={save.error} />}
+          <div className="flex justify-end gap-2">
+            <button className="btn-outline btn-sm" disabled={busy} onClick={() => setEditing(false)}>Vazgeç</button>
+            <button className="btn-primary btn-sm" disabled={busy || !summary.trim()} onClick={() => save.mutate()}>Kaydet</button>
+          </div>
+        </div>
+      ) : analysis ? (
+        <div className="mt-3 grid gap-3 md:grid-cols-2 print:grid-cols-2 print:gap-2">
+          <div className="rounded-xl bg-stone-50 px-4 py-3 print:px-2 print:py-1.5">
+            <div className="text-xs font-semibold uppercase tracking-wide text-stone-500">Genel değerlendirme</div>
+            <p className="mt-1 text-sm leading-relaxed text-stone-800 print:text-[10px]">{analysis.summary}</p>
+          </div>
+          <div className="rounded-xl bg-orange-50/60 px-4 py-3 print:px-2 print:py-1.5">
+            <div className="text-xs font-semibold uppercase tracking-wide text-orange-700">İyileştirme</div>
+            <p className="mt-1 text-sm leading-relaxed text-stone-800 print:text-[10px]">{analysis.action}</p>
+          </div>
+        </div>
+      ) : (
+        !generate.isPending && !generate.error && (
+          <p className="no-print mt-3 text-sm text-stone-500">Henüz analiz oluşturulmadı. <b>Analiz oluştur</b> ile tek tıkla hazırlayın.</p>
+        )
+      )}
+    </section>
   );
 }
 

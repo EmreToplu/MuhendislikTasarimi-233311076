@@ -45,8 +45,13 @@ public class ReportService
             outcomeStats,
             students,
             exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "",
-            all, allNotes, allMissing);
+            all, allNotes, allMissing, AnalysisOf(exam));
     }
+
+    public static ExamAnalysisDto? AnalysisOf(Exam exam) =>
+        exam.AiGeneratedAt is { } at && !string.IsNullOrWhiteSpace(exam.AiSummary)
+            ? new ExamAnalysisDto(exam.AiSummary!, exam.AiAction ?? "", at, exam.UpdatedAt > at.AddSeconds(1), exam.AiEdited)
+            : null;
 
     /// <summary>
     /// "Tümü": ilk kitapçığın (A) soru sırasıyla tüm öğrenciler. Diğer kitapçıktaki karşılık soru, Sınav ile Otomatik
