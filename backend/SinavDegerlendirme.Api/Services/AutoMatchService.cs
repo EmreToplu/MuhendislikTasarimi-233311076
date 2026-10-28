@@ -212,15 +212,117 @@ public class AutoMatchService
             throw new ApiException(400, "Soruların hiçbiri bu sınavın kitapçıklarıyla eşleşmiyor. Kitapçık harflerini kontrol edin.") { Code = "NO_VALID_MAPPINGS" };
 
         var codes = outcomes.Select(o => o.Code).ToList();
+        var byId = questions.ToDictionary(q => q.Id);
+        var byCode = outcomes.ToDictionary(o => o.Code.Trim(), o => o, StringComparer.OrdinalIgnoreCase);
+        var schema = OutcomeSchema(codes);
+
+        // Çok soruda tek istek hem yavaşlar (zaman aşımı) hem de modeller listeyi yarıda bırakabilir:
+        // sorular parçalara bölünür ve parçalar aynı anda gönderilir. Eksik kalan sorular için bir kez daha istenir.
+        var started = DateTime.UtcNow;
+        var items = new Dictionary<int, AutoOutcomeItemDto>();
+        var badCodes = new List<string>();
+        var models = new List<string>();
+        var notes = new List<string>();
+        var errors = new List<ApiException>();
+        int unknownIds = 0, duplicates = 0;
+
+        async Task RunRound(List<MasterQuestionDto> qs, int budgetSeconds, bool fillRound)
+        {
+            var chunks = qs.Chunk(ChunkSize).ToList();
+            var tasks = chunks.Select(async (chunk, ci) =>
+            {
+                var label = chunks.Count > 1 || fillRound
+                    ? $"{(fillRound ? "Eksik sorular" : $"{ci + 1}. bölüm")} ({chunk.Length} soru)"
+                    : null;
+                var prompt = OutcomePrompt(exam, outcomes, chunk);
+                _log.LogInformation("Gemini ÖÇ eşleştirmesi: sınav {Exam}, {Part}, {Q} soru, {O} çıktı, istem {Len} karakter",
+                    exam.Id, label ?? "tek istek", chunk.Length, outcomes.Count, prompt.Length);
+                try
+                {
+                    var ids = chunk.Select(q => q.Id).ToHashSet();
+                    var ai = await _gemini.GenerateJsonAsync(prompt, schema, node => ExpectCoverage(node, ids), budgetSeconds: budgetSeconds);
+                    return (Label: label, Ai: ai, Error: (ApiException?)null);
+                }
+                catch (ApiException ex) { return (Label: label, Ai: (GeminiResult?)null, Error: ex); }
+            }).ToList();
+
+            foreach (var (label, ai, error) in await Task.WhenAll(tasks))
+            {
+                if (error != null)
+                {
+                    errors.Add(error);
+                    _log.LogWarning("Gemini ÖÇ eşleştirmesi {Part} başarısız: {Code} {Message} | {Detail}", label ?? "", error.Code, error.Message, error.Detail);
+                    continue;
+                }
+                models.Add(ai!.ModelName);
+                notes.AddRange(ai.Notes.Select(n => label == null ? n : $"{label}: {n}"));
+                foreach (var it in (JsonArray)ai.Json)
+                {
+                    var (id, found, reason, bad) = ReadItem(it, byCode);
+                    badCodes.AddRange(bad);
+                    if (id == null || !byId.TryGetValue(id.Value, out var q)) { unknownIds++; continue; }
+                    if (found.Count == 0) continue;
+                    if (items.ContainsKey(id.Value)) { duplicates++; continue; }
+                    items[id.Value] = new AutoOutcomeItemDto(id.Value, q.Mappings, found.Select(o => o.Code).ToList(), reason, found.Select(o => o.Id).ToList());
+                }
+            }
+        }
+
+        await RunRound(questions, 240, fillRound: false);
+
+        var missing = questions.Where(q => !items.ContainsKey(q.Id)).ToList();
+        var elapsed = (DateTime.UtcNow - started).TotalSeconds;
+        if (missing.Count > 0 && items.Count > 0 && elapsed < 150)
+        {
+            _log.LogInformation("Gemini {Missing} soruyu döndürmedi; yalnızca bu sorular için yeniden isteniyor", missing.Count);
+            await RunRound(missing, (int)Math.Max(60, 280 - elapsed), fillRound: true);
+            missing = questions.Where(q => !items.ContainsKey(q.Id)).ToList();
+        }
+
+        if (items.Count == 0)
+        {
+            var first = errors.FirstOrDefault();
+            if (first != null && errors.Count == 1) throw first;
+            if (first != null)
+                throw new ApiException(first.StatusCode, first.Message) { Code = first.Code, Detail = Clip(string.Join(" || ", errors.Select(e => $"{e.Code}: {e.Detail ?? e.Message}"))) };
+            throw new ApiException(502, "Gemini yanıtında kullanılabilir eşleşme yok.")
+            {
+                Code = "GEMINI_NO_RESULT",
+                Detail = Clip($"Geçersiz kodlar: {string.Join(", ", badCodes.Distinct())}; bilinmeyen soru: {unknownIds}."),
+            };
+        }
+
+        if (missing.Count > 0)
+        {
+            var nums = missing.Select(q => q.Mappings.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}-{kv.Value}").First());
+            warnings.Add($"{missing.Count} soru için Gemini sonuç döndürmedi ({string.Join(", ", nums.Take(12))}{(missing.Count > 12 ? "…" : "")}); bu soruları elle eşleştirin ya da tekrar deneyin.");
+            _log.LogWarning("Gemini ÖÇ eşleştirmesi: {Missing}/{Total} soru eksik kaldı", missing.Count, questions.Count);
+        }
+        if (errors.Count > 0)
+            warnings.Add($"Bazı bölümler için Gemini yanıt vermedi: {errors[0].Message}");
+        if (badCodes.Count > 0)
+            warnings.Add($"Gemini {badCodes.Count} yerde listede olmayan çıktı kodu döndürdü ({string.Join(", ", badCodes.Distinct().Take(5))}); bu kodlar atlandı.");
+        if (unknownIds > 0 || duplicates > 0)
+            _log.LogWarning("Gemini yanıtında {Unknown} bilinmeyen, {Dup} tekrar eden soru vardı.", unknownIds, duplicates);
+
+        var modelName = string.Join(", ", models.Distinct());
+        return new AutoOutcomeResultDto(items.Values.OrderBy(i => i.MasterQuestionId).ToList(), warnings, modelName, notes);
+    }
+
+    /// <summary>Tek istekte gönderilen en fazla soru sayısı (çok soruda istekler bölünür ve aynı anda gönderilir).</summary>
+    public const int ChunkSize = 35;
+
+    private static string OutcomePrompt(Exam exam, List<LearningOutcome> outcomes, IReadOnlyCollection<MasterQuestionDto> questions)
+    {
         var sb = new StringBuilder();
         sb.AppendLine("Sen bir üniversite ölçme-değerlendirme uzmanısın. Görev: her sınav sorusunu, dersin öğrenme çıktılarından (ÖÇ) gerçekten ölçtüğü TÜM çıktılarla eşleştir.");
         sb.AppendLine("Kurallar:");
-        sb.AppendLine("- Her soru için tam olarak bir sonuç döndür; master_question_id değerini aynen kullan.");
+        sb.AppendLine($"- Aşağıdaki {questions.Count} sorunun HER BİRİ için tam olarak bir sonuç döndür (toplam {questions.Count} öğe); hiçbir soruyu atlama. master_question_id değerini aynen kullan.");
         sb.AppendLine("- matched_lo_codes: sorunun ölçtüğü çıktıların listesi, en güçlü ilişkili olan önce. Soru tek bir konuyu ölçüyorsa tek kod yaz;");
         sb.AppendLine("  çözümü birden fazla çıktının bilgi/becerisini doğrudan gerektiriyorsa hepsini yaz (2, 3 ya da daha fazla olabilir).");
         sb.AppendLine("  Yalnızca uzaktan ilgili çıktıları EKLEME; her kod sorunun çözümünde gerçekten kullanılan bir kazanıma karşılık gelmeli. En az 1 kod zorunlu.");
         sb.AppendLine("- Kodlar yalnızca aşağıdaki listeden olabilir (yazımı birebir aynı), aynı kod bir soruda tekrar etmesin.");
-        sb.AppendLine("- confidence_reason Türkçe, en fazla 1 kısa cümle olsun; birden fazla çıktı seçtiysen her birinin neden gerektiğini kısaca belirt.");
+        sb.AppendLine("- confidence_reason Türkçe, en fazla 1 kısa cümle (15 kelimeyi geçmesin).");
         sb.AppendLine();
         sb.AppendLine($"### DERS: {exam.Course.Code} — {exam.Course.Name}");
         sb.AppendLine("### ÖĞRENME ÇIKTILARI");
@@ -228,78 +330,68 @@ public class AutoMatchService
         sb.AppendLine();
         sb.AppendLine($"### SORULAR ({questions.Count} adet)");
         foreach (var q in questions) sb.AppendLine($"[master_question_id={q.Id}] {Clip(q.Text)}");
+        return sb.ToString();
+    }
 
-        var schema = new JsonObject
+    private static JsonObject OutcomeSchema(List<string> codes) => new()
+    {
+        ["type"] = "ARRAY",
+        ["items"] = new JsonObject
         {
-            ["type"] = "ARRAY",
-            ["items"] = new JsonObject
+            ["type"] = "OBJECT",
+            ["properties"] = new JsonObject
             {
-                ["type"] = "OBJECT",
-                ["properties"] = new JsonObject
+                ["master_question_id"] = new JsonObject { ["type"] = "INTEGER" },
+                ["matched_lo_codes"] = new JsonObject
                 {
-                    ["master_question_id"] = new JsonObject { ["type"] = "INTEGER" },
-                    ["matched_lo_codes"] = new JsonObject
-                    {
-                        ["type"] = "ARRAY",
-                        ["items"] = new JsonObject { ["type"] = "STRING", ["enum"] = new JsonArray(codes.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()) },
-                        ["minItems"] = 1,
-                    },
-                    ["confidence_reason"] = new JsonObject { ["type"] = "STRING" },
+                    ["type"] = "ARRAY",
+                    ["items"] = new JsonObject { ["type"] = "STRING", ["enum"] = new JsonArray(codes.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()) },
+                    ["minItems"] = 1,
                 },
-                ["required"] = new JsonArray("master_question_id", "matched_lo_codes", "confidence_reason"),
-                ["propertyOrdering"] = new JsonArray("master_question_id", "matched_lo_codes", "confidence_reason"),
+                ["confidence_reason"] = new JsonObject { ["type"] = "STRING" },
             },
-        };
+            ["required"] = new JsonArray("master_question_id", "matched_lo_codes", "confidence_reason"),
+            ["propertyOrdering"] = new JsonArray("master_question_id", "matched_lo_codes", "confidence_reason"),
+        },
+    };
 
-        _log.LogInformation("Gemini ÖÇ eşleştirmesi: sınav {Exam}, {Q} soru, {O} çıktı, istem {Len} karakter",
-            exam.Id, questions.Count, outcomes.Count, sb.Length);
-        var ai = await _gemini.GenerateJsonAsync(sb.ToString(), schema, ExpectArray);
-        var arr = (JsonArray)ai.Json;
-
-        var byId = questions.ToDictionary(q => q.Id);
-        var byCode = outcomes.ToDictionary(o => o.Code.Trim(), o => o, StringComparer.OrdinalIgnoreCase);
-        var items = new Dictionary<int, AutoOutcomeItemDto>();
-        var badCodes = new List<string>();
-        int unknownIds = 0, duplicates = 0;
-        foreach (var it in arr)
+    /// <summary>Bir yanıt öğesini okur: soru kimliği, geçerli çıktılar, gerekçe, listede olmayan kodlar.</summary>
+    private static (int? Id, List<LearningOutcome> Found, string Reason, List<string> Bad) ReadItem(JsonNode? it, Dictionary<string, LearningOutcome> byCode)
+    {
+        var id = Int(it?["master_question_id"]);
+        // Liste beklenir; model tek metin döndürürse de kabul edilir
+        var rawCodes = it?["matched_lo_codes"] switch
         {
-            var id = Int(it?["master_question_id"]);
-            // Liste beklenir; model tek metin döndürürse de kabul edilir
-            var rawCodes = it?["matched_lo_codes"] switch
-            {
-                JsonArray a => a.Select(x => (x as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : null).ToList(),
-                JsonValue v when v.TryGetValue<string>(out var s) => new List<string?> { s.Trim() },
-                _ => (it?["matched_lo_code"] as JsonValue)?.TryGetValue<string>(out var s1) == true ? new List<string?> { s1.Trim() } : new List<string?>(),
-            };
-            var reason = (it?["confidence_reason"] as JsonValue)?.TryGetValue<string>(out var r) == true ? r.Trim() : "";
-            if (id == null || !byId.TryGetValue(id.Value, out var q)) { unknownIds++; continue; }
-            var found = new List<LearningOutcome>();
-            foreach (var code in rawCodes)
-            {
-                if (code == null || !byCode.TryGetValue(code, out var oc)) { badCodes.Add(code ?? "(boş)"); continue; }
-                if (!found.Contains(oc)) found.Add(oc);
-            }
-            if (found.Count == 0) continue;
-            if (items.ContainsKey(id.Value)) { duplicates++; continue; }
-            items[id.Value] = new AutoOutcomeItemDto(id.Value, q.Mappings, found.Select(o => o.Code).ToList(), reason, found.Select(o => o.Id).ToList());
+            JsonArray a => a.Select(x => (x as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : null).ToList(),
+            JsonValue v when v.TryGetValue<string>(out var s) => new List<string?> { s.Trim() },
+            _ => (it?["matched_lo_code"] as JsonValue)?.TryGetValue<string>(out var s1) == true ? new List<string?> { s1.Trim() } : new List<string?>(),
+        };
+        var reason = (it?["confidence_reason"] as JsonValue)?.TryGetValue<string>(out var r) == true ? r.Trim() : "";
+        var found = new List<LearningOutcome>();
+        var bad = new List<string>();
+        foreach (var code in rawCodes)
+        {
+            if (code == null || !byCode.TryGetValue(code, out var oc)) { bad.Add(code ?? "(boş)"); continue; }
+            if (!found.Contains(oc)) found.Add(oc);
         }
+        return (id, found, reason, bad);
+    }
 
-        if (items.Count == 0)
-            throw new ApiException(502, "Gemini yanıtında kullanılabilir eşleşme yok.")
+    /// <summary>
+    /// Yanıt liste olmalı ve istenen soruların en az yarısını kapsamalı; değilse (ör. model listeyi yarıda kesti)
+    /// GeminiService sıradaki modeli dener. Yarıdan fazlası gelirse eksikler ayrıca istenir.
+    /// </summary>
+    public static JsonNode ExpectCoverage(JsonNode node, IReadOnlySet<int> ids)
+    {
+        var arr = ExpectArray(node) as JsonArray;
+        var got = arr!.Select(it => Int(it?["master_question_id"])).Where(i => i != null && ids.Contains(i.Value)).Distinct().Count();
+        if (got * 2 < ids.Count)
+            throw new ApiException(502, $"Gemini {ids.Count} sorudan yalnızca {got} tanesini döndürdü.")
             {
-                Code = "GEMINI_NO_RESULT",
-                Detail = Clip($"Geçersiz kodlar: {string.Join(", ", badCodes.Distinct())}; bilinmeyen soru: {unknownIds}. Yanıt: {arr.ToJsonString()}"),
+                Code = "GEMINI_INCOMPLETE",
+                Detail = Clip($"{got}/{ids.Count} soru döndü. Yanıt: {arr.ToJsonString()}"),
             };
-
-        var missingIds = questions.Where(q => !items.ContainsKey(q.Id)).Select(q => q.Id).ToList();
-        if (missingIds.Count > 0)
-            warnings.Add($"{missingIds.Count} soru için Gemini sonuç döndürmedi; bu soruları elle eşleştirin.");
-        if (badCodes.Count > 0)
-            warnings.Add($"Gemini {badCodes.Count} soruda listede olmayan çıktı kodu döndürdü ({string.Join(", ", badCodes.Distinct().Take(5))}); bu kodlar atlandı.");
-        if (unknownIds > 0 || duplicates > 0)
-            _log.LogWarning("Gemini yanıtında {Unknown} bilinmeyen, {Dup} tekrar eden soru vardı.", unknownIds, duplicates);
-
-        return new AutoOutcomeResultDto(items.Values.OrderBy(i => i.MasterQuestionId).ToList(), warnings, ai.ModelName, ai.Notes);
+        return arr;
     }
 
     /// <summary>Yanıt liste değilse hata; GeminiService bu durumda sıradaki modeli dener.</summary>

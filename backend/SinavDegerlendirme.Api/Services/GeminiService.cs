@@ -20,7 +20,7 @@ public class GeminiOptions
     /// <summary>Yedek modeller, sırasıyla, virgülle ayrılmış (.env → GEMINI_FALLBACK_MODELS).</summary>
     public string FallbackModels { get; set; } = "gemini-3.6-flash,gemini-3.5-flash-lite";
     /// <summary>Tek bir denemenin en uzun süresi.</summary>
-    public int TimeoutSeconds { get; set; } = 60;
+    public int TimeoutSeconds { get; set; } = 90;
     /// <summary>Yoğunluk / zaman aşımında aynı modeli yeniden denemeden önce bekleme.</summary>
     public int RetryDelaySeconds { get; set; } = 8;
     /// <summary>Tüm denemelerin toplam süre sınırı (Nginx 300 sn'de keser).</summary>
@@ -50,7 +50,7 @@ public class GeminiService
         _http = http;
         _opt = opt;
         _log = log;
-        _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, opt.TimeoutSeconds));
+        _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, opt.TimeoutSeconds) + 10); // asıl sınır deneme başına CancelAfter ile
     }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_opt.ApiKey);
@@ -73,7 +73,8 @@ public class GeminiService
 
     private static Next Classify(string? code) => code switch
     {
-        "GEMINI_SERVER" or "GEMINI_TIMEOUT" or "GEMINI_NETWORK" or "GEMINI_EMPTY" => Next.Retry,
+        // Zaman aşımında aynı model yine yavaş kalacağından beklemeden sıradaki modele geçilir
+        "GEMINI_SERVER" or "GEMINI_NETWORK" or "GEMINI_EMPTY" => Next.Retry,
         "GEMINI_KEY_INVALID" or "GEMINI_KEY_MISSING" => Next.Stop,
         _ => Next.NextModel,   // kota, model yok, geçersiz istek, yarım/bozuk yanıt, filtre…
     };
@@ -90,6 +91,7 @@ public class GeminiService
         "GEMINI_MODEL_NOT_FOUND" => "bu model kullanılamıyor",
         "GEMINI_TRUNCATED" => "yanıtı yarım kaldı",
         "GEMINI_BAD_JSON" or "GEMINI_BAD_RESPONSE" or "GEMINI_BAD_SHAPE" => "geçersiz yanıt verdi",
+        "GEMINI_INCOMPLETE" => "soruların çoğunu döndürmedi",
         "GEMINI_EMPTY" => "boş yanıt verdi",
         "GEMINI_BLOCKED" => "isteği filtreye takıldı",
         _ => ex.Message,
@@ -101,7 +103,7 @@ public class GeminiService
     /// <paramref name="validate"/> verilirse yanıt ona da uymalıdır (uymazsa sıradaki model denenir).
     /// </summary>
     public async Task<GeminiResult> GenerateJsonAsync(string prompt, JsonObject responseSchema,
-        Func<JsonNode, JsonNode>? validate = null, CancellationToken ct = default)
+        Func<JsonNode, JsonNode>? validate = null, CancellationToken ct = default, int? budgetSeconds = null)
     {
         if (!IsConfigured)
             throw Fail(503, "GEMINI_KEY_MISSING",
@@ -111,7 +113,8 @@ public class GeminiService
         var started = DateTime.UtcNow;
         var notes = new List<string>();
         var failures = new List<(string Model, ApiException Ex)>();
-        double Left() => _opt.TotalBudgetSeconds - (DateTime.UtcNow - started).TotalSeconds;
+        var budget = Math.Min(budgetSeconds ?? _opt.TotalBudgetSeconds, _opt.TotalBudgetSeconds);
+        double Left() => budget - (DateTime.UtcNow - started).TotalSeconds;
 
         foreach (var model in models)
         {
@@ -120,7 +123,9 @@ public class GeminiService
                 if (Left() < 10) break;
                 try
                 {
-                    var json = await TryModelAsync(model, prompt, responseSchema, ct);
+                    // Deneme süresi, kalan toplam süreyi aşmasın
+                    var limit = TimeSpan.FromSeconds(Math.Max(10, Math.Min(_opt.TimeoutSeconds, Left())));
+                    var json = await TryModelAsync(model, prompt, responseSchema, limit, ct);
                     if (validate != null) json = validate(json);
                     if (failures.Count > 0)
                         _log.LogInformation("Gemini: {Model} ile yanıt alındı ({Count} başarısız denemeden sonra)", model, failures.Count);
@@ -142,7 +147,7 @@ public class GeminiService
                     var isLast = model == models[^1];
                     var why = attempt == 1 && next == Next.Retry ? "yeniden denemede de yanıt vermedi" : Reason(ex);
                     notes.Add($"{name} {why}" + (isLast ? "." : attempt == 1 ? "; yedek modele geçildi." : "; sıradaki modele geçildi."));
-                    _log.LogWarning("Gemini {Model}: {Code}; sıradaki modele geçiliyor", model, ex.Code);
+                    _log.LogWarning("Gemini {Model}: {Code}; sıradaki modele geçiliyor | {Detail}", model, ex.Code, Trim(ex.Detail ?? ex.Message));
                     break;
                 }
             }
@@ -197,14 +202,14 @@ public class GeminiService
     }
 
     /// <summary>Tek modelle istek; Google bir alanı reddederse (400) daha sade biçimlerle en fazla 2 kez yeniden dener.</summary>
-    private async Task<JsonNode> TryModelAsync(string model, string prompt, JsonObject schema, CancellationToken ct)
+    private async Task<JsonNode> TryModelAsync(string model, string prompt, JsonObject schema, TimeSpan limit, CancellationToken ct)
     {
         HttpResponseMessage? res = null;
         string raw = "";
         for (int variant = 0; variant < 3; variant++)
         {
             res?.Dispose();
-            (res, raw) = await SendAsync(model, prompt, schema, variant, ct);
+            (res, raw) = await SendAsync(model, prompt, schema, variant, limit, ct);
             if ((int)res.StatusCode != 400 || IsKeyError(raw) || variant == 2) break;
             _log.LogWarning("Gemini {Model} isteği biçim {Variant} ile reddedildi, sade biçimle yeniden deneniyor: {Raw}", model, variant, Trim(raw));
         }
@@ -317,7 +322,7 @@ public class GeminiService
         return n;
     }
 
-    private async Task<(HttpResponseMessage Res, string Raw)> SendAsync(string model, string prompt, JsonObject schema, int variant, CancellationToken ct)
+    private async Task<(HttpResponseMessage Res, string Raw)> SendAsync(string model, string prompt, JsonObject schema, int variant, TimeSpan limit, CancellationToken ct)
     {
         var url = $"{_opt.Endpoint.TrimEnd('/')}/models/{Uri.EscapeDataString(model)}:generateContent";
         using var req = new HttpRequestMessage(HttpMethod.Post, url)
@@ -327,22 +332,25 @@ public class GeminiService
         req.Headers.Add("x-goog-api-key", _opt.ApiKey.Trim());
 
         HttpResponseMessage res;
+        string raw;
         var started = DateTime.UtcNow;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(limit);
         try
         {
-            res = await _http.SendAsync(req, ct);
+            res = await _http.SendAsync(req, cts.Token);
+            raw = await res.Content.ReadAsStringAsync(cts.Token);
         }
-        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
             throw Fail(504, "GEMINI_TIMEOUT",
-                $"Gemini {_opt.TimeoutSeconds} saniye içinde yanıt vermedi. Biraz sonra tekrar deneyin.", ex.Message);
+                $"Gemini {(int)limit.TotalSeconds} saniye içinde yanıt vermedi. Biraz sonra tekrar deneyin.", ex.Message);
         }
         catch (HttpRequestException ex)
         {
             throw Fail(502, "GEMINI_NETWORK",
                 "Gemini sunucusuna bağlanılamadı. İnternet bağlantısını ve güvenlik duvarını kontrol edin.", ex.Message);
         }
-        var raw = await res.Content.ReadAsStringAsync(ct);
         _log.LogInformation("Gemini yanıtı {Status} (model {Model}, biçim {Variant}, {Ms} ms, {Len} karakter)", (int)res.StatusCode,
             model, variant, (int)(DateTime.UtcNow - started).TotalMilliseconds, raw.Length);
         return (res, raw);

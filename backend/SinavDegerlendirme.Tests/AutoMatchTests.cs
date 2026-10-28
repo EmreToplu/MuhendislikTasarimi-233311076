@@ -449,6 +449,25 @@ public class CombinedStatsTests
     }
 }
 
+public class CoverageTests
+{
+    private static System.Text.Json.Nodes.JsonNode Arr(params int[] ids) =>
+        new System.Text.Json.Nodes.JsonArray(ids.Select(i => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject { ["master_question_id"] = i }).ToArray());
+
+    [Fact]
+    public void Sorularin_yarisindan_azi_donerse_siradaki_model_denenir()
+    {
+        var ids = Enumerable.Range(1, 35).ToHashSet();
+        var ex = Assert.Throws<SinavDegerlendirme.Api.Services.ApiException>(() => SinavDegerlendirme.Api.Services.AutoMatchService.ExpectCoverage(Arr(1, 2, 3, 99), ids));
+        Assert.Equal("GEMINI_INCOMPLETE", ex.Code);
+        Assert.Contains("yalnızca 3", ex.Message);
+    }
+
+    [Fact]
+    public void Yaridan_fazlasi_donerse_kabul_edilir() =>
+        Assert.NotNull(SinavDegerlendirme.Api.Services.AutoMatchService.ExpectCoverage(Arr(Enumerable.Range(1, 20).ToArray()), Enumerable.Range(1, 35).ToHashSet()));
+}
+
 public class RangesTests
 {
     [Theory]
