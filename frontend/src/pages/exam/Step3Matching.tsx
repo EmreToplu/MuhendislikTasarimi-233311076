@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { MatchingData, MatchingRow, OpticalRecord } from "../../api/types";
 import { Alert, ErrorText, Spinner } from "../../components/ui";
+import { useConfirm } from "../../components/feedback";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 import { useDraft } from "./draft";
 
@@ -40,6 +41,7 @@ function OpenEndedInfo({ exam, onDone, onBack }: StepProps) {
 
 function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   // resultId → seçilen optik kaydı (null = sınava girmedi); adımlar arası korunur
   const [edits, setEdits, clearDraft] = useDraft<Record<number, number | null>>(`${exam.id}:matching`, () => ({}));
 
@@ -75,6 +77,37 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
   const orphanList = allRecords.filter((r) => !usedIds.has(r.id) || originallyUnused.has(r.id));
 
   const unmatched = d.students.filter((s) => s.recordId == null);
+  /** Kaydedilirken hiçbir öğrenciye atanmamış optik kayıtları ve kaydı olmayan (G sayılacak) öğrenciler */
+  const openRecords = pool;
+  const absentNow = d.students.filter((s) => value(s) == null);
+
+  /** Atanmamış optik kaydı varsa kullanıcıya sorar; onaylarsa kaydeder. */
+  const saveWithCheck = async () => {
+    if (openRecords.length > 0) {
+      const ok = await confirm({
+        title: `${openRecords.length} optik kaydı hiçbir öğrenciyle eşleşmedi`,
+        message: (
+          <div className="space-y-2">
+            <p>Optik dosyada aşağıdaki {openRecords.length === 1 ? "kayıt" : "kayıtlar"} var ama sınıf listesindeki bir öğrenciye atanmadı. Devam ederseniz bu cevap kağıtları <b>değerlendirmeye alınmaz</b>.</p>
+            <ul className="max-h-40 space-y-1 overflow-y-auto rounded-lg bg-amber-50 p-2 text-sm text-amber-900">
+              {openRecords.map((r) => (
+                <li key={r.id}><span className="font-mono">{r.studentNo || "—"}</span> · {r.name || "(isimsiz)"}{r.booklet && <span className="opacity-70"> · Kit. {r.booklet}</span>}</li>
+              ))}
+            </ul>
+            {absentNow.length > 0 && (
+              <p className="text-sm">Sınıf listesinde optik kaydı olmayan <b>{absentNow.length}</b> öğrenci “sınava girmedi” (G) sayılacak. Bu kayıtlardan biri o öğrencilere ait olabilir.</p>
+            )}
+            <p className="text-sm text-stone-500">Devam etmek istediğinize emin misiniz?</p>
+          </div>
+        ),
+        confirmText: "Yine de devam et",
+        cancelText: "Geri dön, eşleştir",
+      });
+      if (!ok) return;
+    }
+    save.mutate();
+  };
+
   const fuzzy = d.students.filter((s) => s.matchType === "Fuzzy" || s.matchType === "Manual");
   const matchedCount = d.totalStudents - d.unmatchedCount;
   const allGood = unmatched.length === 0 && fuzzy.length === 0;
@@ -199,7 +232,7 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
 
       <div className="mt-4"><ErrorText error={save.error} /></div>
       <StepFooter onBack={onBack}>
-        <button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>Kaydet ve İlerle →</button>
+        <button className="btn-primary" disabled={save.isPending} onClick={() => void saveWithCheck()}>Kaydet ve İlerle →</button>
       </StepFooter>
     </div>
   );
