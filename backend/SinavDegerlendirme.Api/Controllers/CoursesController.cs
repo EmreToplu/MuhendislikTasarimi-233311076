@@ -47,18 +47,19 @@ public class CoursesController : ControllerBase
         return years.Distinct().OrderByDescending(y => y).ToList();
     }
 
-    /// <summary>Panodaki dersler: yalnızca kullanıcının eğitmeni olduğu dersler (rolü ne olursa olsun).</summary>
+    /// <summary>Panodaki dersler: yalnızca kullanıcının eğitmeni olduğu dersler (rolü ne olursa olsun). year=all → tüm yıllar.</summary>
     [HttpGet]
     public async Task<List<CourseDto>> List([FromQuery] string? year)
     {
         EnsureNotPureAdmin();
         var userId = User.UserId();
         year ??= CurrentAcademicYear();
+        var allYears = year.Equals("all", StringComparison.OrdinalIgnoreCase);
 
         IQueryable<Course> q = _db.Courses
             .Include(c => c.Instructors).ThenInclude(i => i.User)
             .Include(c => c.Exams).ThenInclude(e => e.Results)
-            .Where(c => c.AcademicYear == year && c.Instructors.Any(i => i.UserId == userId));
+            .Where(c => (allYears || c.AcademicYear == year) && c.Instructors.Any(i => i.UserId == userId));
 
         var courses = await q.OrderBy(c => c.Code).ToListAsync();
         return courses.Select(c => ToDto(c, userId)).ToList();

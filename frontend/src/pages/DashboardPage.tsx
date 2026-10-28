@@ -19,9 +19,12 @@ const readSem = (): Semester | "all" => {
   }
 };
 
-/** Ders Panosu: seçilen akademik yıla ait dersler kart hâlinde. */
+const ALL = "all";
+
+/** Ders Panosu: seçilen akademik yıla (ya da tüm yıllara) ait dersler kart hâlinde. */
 export default function DashboardPage() {
   const [year, setYear] = useState(currentAcademicYear());
+  const allYears = year === ALL;
   const [newOpen, setNewOpen] = useState(false);
   // Dönem filtresi (Tümü / Güz / Bahar / Yaz); tarayıcıda hatırlanır
   const [sem, setSemState] = useState<Semester | "all">(readSem);
@@ -42,7 +45,9 @@ export default function DashboardPage() {
 
   const filtered = (courses.data ?? [])
     .filter((c) => sem === "all" || c.semester === sem)
-    .sort((a, b) => SEMESTERS.indexOf(a.semester) - SEMESTERS.indexOf(b.semester) || a.code.localeCompare(b.code));
+    .sort((a, b) => b.academicYear.localeCompare(a.academicYear)          // tüm yıllarda: yeni yıl önce
+      || SEMESTERS.indexOf(a.semester) - SEMESTERS.indexOf(b.semester) || a.code.localeCompare(b.code));
+  const yearText = allYears ? "Hiçbir akademik yılda" : `${year} akademik yılında`;
 
   return (
     <div>
@@ -52,7 +57,8 @@ export default function DashboardPage() {
         actions={
           <>
             <select className="input w-auto" value={year} onChange={(e) => setYear(e.target.value)} aria-label="Akademik yıl">
-              {(years.data ?? [year]).map((y) => (
+              <option value={ALL}>Tüm yıllar</option>
+              {(years.data ?? (allYears ? [] : [year])).map((y) => (
                 <option key={y} value={y}>{y} Akademik Yılı</option>
               ))}
             </select>
@@ -87,12 +93,12 @@ export default function DashboardPage() {
         <ErrorText error={courses.error} />
       ) : courses.data!.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 px-6 py-16 text-center">
-          <p className="text-stone-600">{year} akademik yılında henüz dersiniz yok.</p>
+          <p className="text-stone-600">{yearText} henüz dersiniz yok.</p>
           <button className="btn-gold" onClick={() => setNewOpen(true)}>+ Yeni Ders Ekle</button>
         </div>
       ) : filtered.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
-          <p className="text-stone-600">{year} akademik yılının {sem !== "all" && semesterLabel[sem]} döneminde dersiniz yok.</p>
+          <p className="text-stone-600">{allYears ? "Hiçbir yılın" : `${year} akademik yılının`} {sem !== "all" && semesterLabel[sem]} döneminde dersiniz yok.</p>
           <button className="btn-outline btn-sm" onClick={() => setSem("all")}>Tüm dönemleri göster</button>
         </div>
       ) : (
@@ -103,10 +109,10 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <CourseFormModal open={newOpen} onClose={() => setNewOpen(false)} year={year}
+      <CourseFormModal open={newOpen} onClose={() => setNewOpen(false)} year={allYears ? currentAcademicYear() : year}
         onSaved={(c) => {
           // yeni ders başka yıl/dönemdeyse panoda onu göster
-          if (c.academicYear !== year) setYear(c.academicYear);
+          if (!allYears && c.academicYear !== year) setYear(c.academicYear);
           if (sem !== "all" && c.semester !== sem) setSem(c.semester);
         }} />
     </div>
@@ -121,7 +127,9 @@ function CourseCard({ course }: { course: Course }) {
       <div className="p-5">
         <div className="flex items-start justify-between gap-2">
           <span className="badge bg-orange-50 text-orange-700">{course.code}</span>
-          <span className="text-xs text-stone-500">{semesterLabel[course.semester]} dönemi</span>
+          <span className="text-right text-xs text-stone-500">
+            <span className="font-medium text-stone-700">{course.academicYear}</span> · {semesterLabel[course.semester]} dönemi
+          </span>
         </div>
         <h2 className="mt-3 group-hover:underline">{course.name}</h2>
         {!course.isMine && <p className="mt-1 text-xs text-stone-500">Eğitmen: {course.instructors.join(", ")}</p>}
