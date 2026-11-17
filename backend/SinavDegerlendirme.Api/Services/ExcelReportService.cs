@@ -83,7 +83,7 @@ public class ExcelReportService
         BuildList(list, ctx);
         BuildIok(iok, ctx);
 
-        var fileName = $"{course.Code}_{OpticalParser.ExamTypeName(exam.Type)}_Analiz.xlsx";
+        var fileName = $"{course.Code}_{ExamService.DisplayName(exam).Replace(' ', '_')}_Analiz.xlsx";
         return (await pkg.GetAsByteArrayAsync(), fileName);
     }
 
@@ -172,7 +172,7 @@ public class ExcelReportService
         var info = new[]
         {
             ("Doküman No:", Later), ("Revizyon No:", Later), ("Revizyon Tarihi:", c.Date),
-            ("Sayfa No:", $"{page} / {pages}"), ("Sınav:", OpticalParser.ExamTypeName(e.Type)),
+            ("Sayfa No:", $"{page} / {pages}"), ("Sınav:", ExamService.DisplayName(e)),
         };
         for (int i = 0; i < info.Length; i++)
         {
@@ -321,9 +321,9 @@ public class ExcelReportService
         Band(ws.Cells[top, sinFrom, top, sinTo], "SINAV BİLGİLERİ");
         var sinav = new (string, object)[]
         {
-            ("Türü", OpticalParser.ExamTypeName(e.Type)),
+            ("Türü", ExamService.DisplayName(e)),
             ("Tarihi", string.IsNullOrWhiteSpace(e.ExamDate) ? Later : e.ExamDate!),   // sınav tarihi alanı henüz yok
-            ("Grup (Kitapçık) Sayısı", e.Method == ExamMethod.MultipleChoice ? e.BookletCount : 1),
+            ("Grup (Kitapçık) Sayısı", e.Method != ExamMethod.OpenEnded ? e.BookletCount : 1),
             ("Soru Sayısı", e.QuestionCount),
             ("Öğrenci Sayısı", rep.Students.Count),
             ("Girmeyen Öğr. Sayısı", rep.AbsentCount),

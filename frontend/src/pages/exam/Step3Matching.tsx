@@ -12,7 +12,7 @@ export default function Step3Matching(props: StepProps) {
   const data = useQuery({
     queryKey: ["matching", exam.id],
     queryFn: () => api.get<MatchingData>(`/exams/${exam.id}/matching`),
-    enabled: exam.method === "MultipleChoice",
+    enabled: exam.method !== "OpenEnded",
   });
 
   if (exam.method === "OpenEnded") return <OpenEndedInfo {...props} />;
@@ -47,7 +47,8 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
 
   const save = useMutation({
     mutationFn: () => api.put(`/exams/${exam.id}/matching`, {
-      matches: Object.entries(edits).map(([resultId, recordId]) => ({ resultId: Number(resultId), recordId })),
+      // Kullanıcının seçtiği/onayladığı her eşleşme açıkça onaylıdır; onaylanmayan öneriler hiç gönderilmez
+      matches: Object.entries(edits).map(([resultId, recordId]) => ({ resultId: Number(resultId), recordId, confirmed: true })),
     }),
     onSuccess: async () => {
       clearDraft();
@@ -74,9 +75,40 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
   /** Seçim listelerinde sunulacak boştaki kayıtlar (şu anki seçimlere göre) */
   const pool = allRecords.filter((r) => !usedIds.has(r.id));
   /** Sahipsiz bölümünde gösterilenler: şu an boşta olanlar + başta boşta olup sonradan atananlar */
-  const orphanList = allRecords.filter((r) => !usedIds.has(r.id) || originallyUnused.has(r.id));
+  const orphanList = allRecords.filter((r) => (!usedIds.has(r.id) || originallyUnused.has(r.id)) && !invalidIds.has(r.id));
 
-  const unmatched = d.students.filter((s) => s.recordId == null);
+  // [SINAV] Şüpheli eşleşmeler öneri olarak gelir: onay kutusuyla uygulanır, onaylanmayan uygulanmaz
+  const suggestionRows = d.students.filter((s) => s.recordId == null && s.suggested);
+  const suggestionIds = new Set(suggestionRows.map((s) => s.resultId));
+  const approved = (row: MatchingRow) => row.suggested != null && edits[row.resultId] === row.suggested.id;
+  const setApproved = (row: MatchingRow, on: boolean) =>
+    setEdits((x) => {
+      const n = { ...x };
+      if (on && row.suggested) n[row.resultId] = row.suggested.id;
+      else delete n[row.resultId];
+      return n;
+    });
+  const approveAll = () =>
+    setEdits((x) => ({ ...x, ...Object.fromEntries(suggestionRows.filter((r) => !(r.resultId in x) || x[r.resultId] == null).map((r) => [r.resultId, r.suggested!.id])) }));
+  const clearApprovals = () =>
+    setEdits((x) => Object.fromEntries(Object.entries(x).filter(([id]) => !suggestionIds.has(Number(id)))));
+  const pendingSuggestions = suggestionRows.filter((r) => !approved(r)).length;
+
+  // [SINAV] Hatalı (okunamayan/eksik/rakam dışı) numaralı optik kayıtları: elle bir öğrenciye atanır
+  const invalidRecords = d.invalidRecords ?? [];
+  const invalidIds = new Set(invalidRecords.map((r) => r.id));
+  const ownerOf = (recordId: number) => d.students.find((st) => value(st) === recordId);
+  const assignable = d.students.filter((st) => value(st) == null);
+  const assignInvalid = (recordId: number, resultId: number | null) =>
+    setEdits((x) => {
+      const n = { ...x };
+      const prev = ownerOf(recordId);
+      if (prev) n[prev.resultId] = null;
+      if (resultId != null) n[resultId] = recordId;
+      return n;
+    });
+
+  const unmatched = d.students.filter((s) => s.recordId == null && !suggestionIds.has(s.resultId));
   /** Kaydedilirken hiçbir öğrenciye atanmamış optik kayıtları ve kaydı olmayan (G sayılacak) öğrenciler */
   const openRecords = pool;
   const absentNow = d.students.filter((s) => value(s) == null);
@@ -142,7 +174,7 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
   return (
     <div className="card p-6 sm:p-8">
       <StepHeader no={3} title="Veri Eşleştirme">
-        Sınıf listesindeki her öğrenci, optik kaydıyla öğrenci numarasından otomatik eşleştirildi.
+        Sınıf listesindeki her öğrenci, optik kaydıyla öğrenci numarasından otomatik eşleştirildi. Numarası birebir tutmayan (şüpheli) eşleşmeler onayınız olmadan birleştirilmez.
       </StepHeader>
 
       <div className="mt-6">
@@ -151,15 +183,52 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
         ) : (
           <Alert kind="info">
             <b>{matchedCount}/{d.totalStudents}</b> öğrenci eşleşti
-            {d.fuzzyCount > 0 && <> · <b>{d.fuzzyCount}</b> öğrencinin numarası optikte farklı okunmuş, otomatik düzeltildi</>}
+            {d.fuzzyCount > 0 && <> · <b>{d.fuzzyCount}</b> öğrencinin numarası optikte farklı okunmuş, otomatik düzeltilmişti</>}
+            {suggestionRows.length > 0 && <> · <b>{suggestionRows.length}</b> şüpheli eşleşme onayınızı bekliyor</>}
             {unmatched.length > 0 && <> · <b>{unmatched.length}</b> öğrenci eşleşmedi</>}
+            {invalidRecords.length > 0 && <> · <b>{invalidRecords.length}</b> optik kaydının numarası hatalı</>}
           </Alert>
         )}
       </div>
 
+      {suggestionRows.length > 0 && (
+        <section className="mt-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-stone-900">Şüpheli eşleşme önerileri</h3>
+              <p className="mt-1 text-sm text-stone-500">
+                Öğrenci numarası optikte farklı okunmuş ya da yalnızca isim tutmuş kayıtlar. Doğru olanları onaylayın; onaylanmayan öneri uygulanmaz ve öğrenci “sınava girmedi” kalır.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button className="btn-gold btn-sm" disabled={pendingSuggestions === 0} onClick={approveAll}>Tüm önerileri onayla</button>
+              <button className="btn-outline btn-sm" disabled={pendingSuggestions === suggestionRows.length} onClick={clearApprovals}>Onayları kaldır</button>
+            </div>
+          </div>
+          <div className="table-wrap mt-3">
+            <table className="table">
+              <thead><tr><th className="w-24 text-center">Onayla</th><th>Sınıf listesi</th><th>Önerilen optik kaydı</th><th>Neden önerildi?</th></tr></thead>
+              <tbody>
+                {suggestionRows.map((row) => (
+                  <tr key={row.resultId} className={approved(row) ? "bg-emerald-50/50" : ""}>
+                    <td className="text-center">
+                      <input type="checkbox" className="h-4 w-4 accent-orange-500" checked={approved(row)} onChange={(e) => setApproved(row, e.target.checked)}
+                        aria-label={`${row.studentNo} önerisini onayla`} />
+                    </td>
+                    <td><div className="font-mono text-stone-900">{row.studentNo}</div><div className="text-xs text-stone-500">{row.fullName}</div></td>
+                    <td><div className="font-mono text-stone-900">{row.suggested!.studentNo || "—"}</div><div className="text-xs text-stone-500">{row.suggested!.name || "(isimsiz)"}{row.suggested!.booklet && ` · Kit. ${row.suggested!.booklet}`}</div></td>
+                    <td className="text-sm text-stone-600">{row.suggestedNote}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {fuzzy.length > 0 && (
         <section className="mt-8">
-          <h3 className="font-semibold text-stone-900">Otomatik düzeltilen eşleşmeler</h3>
+          <h3 className="font-semibold text-stone-900">Onaylanan / otomatik düzeltilen eşleşmeler</h3>
           <p className="mb-3 mt-1 text-sm text-stone-500">
             Numarası tek hane farklı (ya da bir hanesi eksik/fazla) okunan ve başka benzer adayı olmayan kayıtlar eşleştirildi. Yanlışsa değiştirin.
           </p>
@@ -195,6 +264,42 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
                     <td>{renderSelect(row)}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* [SINAV] Hatalı numaralı kayıtlar: ayrı listelenir, elle bir öğrenciye atanabilir */}
+      {invalidRecords.length > 0 && (
+        <section className="mt-8">
+          <h3 className="font-semibold text-stone-900">Hatalı numaralı optik kayıtları</h3>
+          <p className="mb-3 mt-1 text-sm text-stone-500">
+            Öğrenci numarası okunamamış, eksik ya da rakam dışı karakter içeren kayıtlar. Cevap kağıdının kime ait olduğunu belirleyip bir öğrenciye atayın; atanmazsa değerlendirmeye alınmaz.
+          </p>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Okunan numara</th><th>Ad (optik)</th><th>Kit.</th><th>Sorun</th><th>Öğrenciye ata</th></tr></thead>
+              <tbody>
+                {invalidRecords.map((r) => {
+                  const owner = ownerOf(r.id);
+                  return (
+                    <tr key={r.id}>
+                      <td className="font-mono text-red-700">{r.studentNoRaw ? r.studentNoRaw.replace(/ /g, "·") : "—"}</td>
+                      <td>{r.name || "(isimsiz)"}</td>
+                      <td className="text-center">{r.booklet || "—"}</td>
+                      <td className="text-sm text-stone-600">{r.reason}</td>
+                      <td>
+                        <select className="input max-w-xs" value={owner?.resultId ?? ""}
+                          onChange={(e) => assignInvalid(r.id, e.target.value === "" ? null : Number(e.target.value))}>
+                          <option value="">— Atanmadı —</option>
+                          {owner && <option value={owner.resultId}>{owner.studentNo} · {owner.fullName}</option>}
+                          {assignable.map((st) => <option key={st.resultId} value={st.resultId}>{st.studentNo} · {st.fullName}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

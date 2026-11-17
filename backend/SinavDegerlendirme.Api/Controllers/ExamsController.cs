@@ -92,27 +92,27 @@ public class ExamsController : ControllerBase
     [HttpPut("grades")]
     public async Task<IActionResult> SaveGrades(int id, SaveGradesRequest req)
     {
-        await _exams.SaveGradesAsync(await LoadWritableAsync(id), req);
+        await _exams.SaveGradesAsync(await LoadWritableAsync(id), req, User); // [SINAV] geçmiş + gerekçe
         return NoContent();
     }
 
     // Proje notları (birden fazla olabilir)
     [HttpPost("projects")]
     public async Task<ProjectImportResultDto> AddProject(int id, IFormFile? file, [FromForm] string? name,
-        [FromForm] ProjectMode mode, [FromForm] double weight)
+        [FromForm] ProjectMode mode, [FromForm] double weight, [FromForm] string? reason = null)
     {
         if (file == null || file.Length == 0) throw ApiException.BadRequest("Proje notu Excel dosyası seçilmelidir.");
-        return await _exams.AddProjectAsync(await LoadWritableAsync(id), file, name, mode, weight);
+        return await _exams.AddProjectAsync(await LoadWritableAsync(id), file, name, mode, weight, reason, User); // [SINAV]
     }
 
     [HttpPut("projects/{projectId:int}")]
     public async Task<ExamProjectDto> UpdateProject(int id, int projectId, SaveProjectRequest req)
-        => await _exams.UpdateProjectAsync(await LoadWritableAsync(id), projectId, req);
+        => await _exams.UpdateProjectAsync(await LoadWritableAsync(id), projectId, req, User); // [SINAV]
 
     [HttpDelete("projects/{projectId:int}")]
-    public async Task<IActionResult> DeleteProject(int id, int projectId)
+    public async Task<IActionResult> DeleteProject(int id, int projectId, [FromQuery] string? reason = null)
     {
-        await _exams.DeleteProjectAsync(await LoadWritableAsync(id), projectId);
+        await _exams.DeleteProjectAsync(await LoadWritableAsync(id), projectId, reason, User); // [SINAV]
         return NoContent();
     }
 

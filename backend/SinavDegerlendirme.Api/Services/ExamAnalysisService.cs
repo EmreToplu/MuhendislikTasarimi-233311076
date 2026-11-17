@@ -91,7 +91,7 @@ public class ExamAnalysisService
 
     public static string BuildPrompt(Exam exam, ReportDto r)
     {
-        var mc = exam.Method == ExamMethod.MultipleChoice;
+        var mc = exam.Method != ExamMethod.OpenEnded; // [SINAV] karma: çoktan seçmeli kısım
         var stats = r.AllBooklets ?? r.Booklets.FirstOrDefault();
         var missing = (r.AllMissing ?? new()).ToHashSet();
         var qs = (stats?.Questions ?? new()).Where(q => !missing.Contains(q.QuestionNo)).ToList();
@@ -115,7 +115,7 @@ public class ExamAnalysisService
         sb.AppendLine("\"iptal\" olarak işaretlenen sorular tüm öğrencilere doğru sayılmıştır: onların doğru oranını başarı, şık dağılımını çeldirici olarak yorumlama.");
         sb.AppendLine("Başlık, madde işareti, emoji kullanma. Verilmeyen bilgi uydurma.");
         sb.AppendLine();
-        sb.AppendLine($"### DERS: {exam.Course.Code} — {exam.Course.Name} · {OpticalParser.ExamTypeName(exam.Type)} sınavı · {(mc ? "çoktan seçmeli" : "açık uçlu")}");
+        sb.AppendLine($"### DERS: {exam.Course.Code} — {exam.Course.Name} · {ExamService.DisplayName(exam)} sınavı · {(mc ? "çoktan seçmeli" : "açık uçlu")}");
         sb.AppendLine($"Sınava giren: {s.Count}, girmeyen: {r.AbsentCount}. Puanlar 100 üzerinden: ortalama {F(s.Mean)}, medyan {F(s.Median)}, std. sapma {F(s.StdDev)}, en düşük {F(s.Min)}, en yüksek {F(s.Max)}.");
         sb.AppendLine("Puan dağılımı: " + string.Join(", ", r.Histogram.Where(h => h.Count > 0).Select(h => $"{h.Label}: {h.Count}")));
         if (r.Booklets.Count > 1)

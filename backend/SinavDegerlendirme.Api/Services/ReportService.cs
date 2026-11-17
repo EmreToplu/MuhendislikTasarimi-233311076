@@ -27,11 +27,15 @@ public class ReportService
         var present = exam.Results.Where(r => !r.Absent).ToList();
         var scores = present.Select(r => r.FinalScore).ToList();
 
-        var booklets = exam.Method == ExamMethod.MultipleChoice
+        var booklets = ExamService.UsesOptical(exam)
             ? McBookletStats(exam, present, recs)
             : new List<BookletStatsDto> { OpenEndedStats(exam, present) };
 
-        var outcomeStats = OutcomeStats(exam, booklets, outcomes);
+        // [SINAV] Karma: açık uçlu sorular ayrı raporlanır; öğrenme çıktısı hesabı için her kitapçığa eklenir
+        BookletStatsDto? openPart = exam.Method == ExamMethod.Mixed ? OpenEndedStats(exam, present) : null;
+        var outcomeBooklets = openPart == null ? booklets
+            : booklets.Select(b => b with { Questions = b.Questions.Concat(openPart.Questions).ToList() }).ToList();
+        var outcomeStats = OutcomeStats(exam, outcomeBooklets, outcomes);
         var (all, allNotes, allMissing) = CombinedStats(booklets, exam.GetBookletLinks());
 
         var students = exam.Results.OrderBy(r => r.StudentNo).Select(r => StudentDetail(exam, r, recs)).ToList();
@@ -44,8 +48,9 @@ public class ReportService
             booklets,
             outcomeStats,
             students,
-            exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "",
-            all, allNotes, allMissing, AnalysisOf(exam));
+            ExamService.UsesOptical(exam) ? ChoiceLettersFor(exam) : "",
+            all, allNotes, allMissing, AnalysisOf(exam),
+            openPart?.Questions, ExamService.PointWarnings(exam));
     }
 
     public static ExamAnalysisDto? AnalysisOf(Exam exam) =>
@@ -170,7 +175,7 @@ public class ReportService
     {
         var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
         if (keys.Count == 0) return new List<BookletStatsDto>();
-        double ppq = Scoring.PointPerQuestion(exam.TotalPoints, exam.QuestionCount);
+        int mcCount = ExamService.McCount(exam);
         var choiceKeys = ChoiceLettersFor(exam).Select(c => c.ToString()).Append("Boş").Append("Geçersiz").ToArray();
 
         // Her öğrenciyi kullanılan anahtarın kitapçığına göre grupla
@@ -185,7 +190,8 @@ public class ReportService
         {
             var group = groups.TryGetValue(key.Booklet, out var g) ? g : new List<OpticalRecord>();
             var questions = new List<QuestionStatDto>();
-            for (int q = 0; q < exam.QuestionCount; q++)
+            var pts = ExamService.BookletPointsOf(exam, key.Booklet, out _); // [SINAV] soru başına puan (kitapçık karşılığına göre)
+            for (int q = 0; q < mcCount; q++)
             {
                 var choices = choiceKeys.ToDictionary(c => c, _ => 0);
                 int correct = 0;
@@ -198,6 +204,7 @@ public class ReportService
                     if (k == "*" || (given != ' ' && Scoring.ValidChoices.Contains(given) && k.Contains(given))) correct++;
                 }
                 double rate = group.Count == 0 ? 0 : Math.Round(100.0 * correct / group.Count, 1);
+                double ppq = q < pts.Length ? pts[q] : 0;
                 questions.Add(new QuestionStatDto(q + 1, key.Answers[q] == "*" ? "Tümü" : key.Answers[q], rate, choices,
                     Math.Round(ppq, 2), Math.Round(ppq * rate / 100.0, 2)));
             }
@@ -206,16 +213,19 @@ public class ReportService
         return list;
     }
 
+    /// <summary>Açık uçlu soruların puan istatistikleri. Karmada soru numaraları çoktan seçmeli sorulardan sonra devam eder.</summary>
     private static BookletStatsDto OpenEndedStats(Exam exam, List<ExamResult> present)
     {
         var questions = new List<QuestionStatDto>();
-        for (int q = 0; q < exam.QuestionCount; q++)
+        var pts = ExamService.OpenPoints(exam);
+        int offset = exam.Method == ExamMethod.Mixed ? ExamService.McCount(exam) : 0;
+        for (int q = 0; q < ExamService.OpenCount(exam); q++)
         {
-            double max = q < exam.QuestionPoints.Length ? exam.QuestionPoints[q] : 0;
+            double max = q < pts.Length ? pts[q] : 0;
             var vals = present.Select(r => q < r.QuestionScores.Length ? r.QuestionScores[q] : 0).ToList();
             double avg = vals.Count == 0 ? 0 : vals.Average();
             double rate = max <= 0 ? 0 : Math.Round(100.0 * avg / max, 1);
-            questions.Add(new QuestionStatDto(q + 1, "", rate, new Dictionary<string, int>(), max, Math.Round(avg, 2)));
+            questions.Add(new QuestionStatDto(offset + q + 1, "", rate, new Dictionary<string, int>(), max, Math.Round(avg, 2)));
         }
         return new BookletStatsDto("", present.Count, questions);
     }
@@ -225,7 +235,7 @@ public class ReportService
         var answers = new List<StudentAnswerDto>();
         string? booklet = null;
 
-        if (exam.Method == ExamMethod.MultipleChoice)
+        if (ExamService.UsesOptical(exam))
         {
             var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
             if (r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var rec) && keys.Count > 0)
@@ -233,8 +243,8 @@ public class ReportService
                 booklet = rec.Booklet;
                 var key = ExamService.KeyFor(keys, rec.Booklet);
                 var ev = Scoring.Evaluate(rec.Answers, key.Answers);
-                double ppq = Scoring.PointPerQuestion(exam.TotalPoints, exam.QuestionCount);
-                for (int q = 0; q < exam.QuestionCount; q++)
+                var pts = ExamService.BookletPointsOf(exam, key.Booklet, out _);
+                for (int q = 0; q < ExamService.McCount(exam); q++)
                 {
                     char given = q < rec.Answers.Length ? rec.Answers[q] : ' ';
                     var status = ev.PerQuestion[q] switch
@@ -243,19 +253,23 @@ public class ReportService
                         AnswerStatus.Wrong => "Yanlış",
                         _ => "Boş"
                     };
+                    double ppq = q < pts.Length ? pts[q] : 0;
                     answers.Add(new StudentAnswerDto(q + 1, given == ' ' ? "" : given.ToString(),
                         key.Answers[q] == "*" ? "Tümü" : key.Answers[q], status,
                         ev.PerQuestion[q] == AnswerStatus.Correct ? Math.Round(ppq, 2) : 0, Math.Round(ppq, 2)));
                 }
             }
         }
-        else
+        if (exam.Method != ExamMethod.MultipleChoice)
         {
-            for (int q = 0; q < exam.QuestionCount; q++)
+            // Açık uçlu (ve karmada kalan) sorular: soru soru elle verilen puanlar
+            var pts = ExamService.OpenPoints(exam);
+            int offset = exam.Method == ExamMethod.Mixed ? ExamService.McCount(exam) : 0;
+            for (int q = 0; q < ExamService.OpenCount(exam); q++)
             {
-                double max = q < exam.QuestionPoints.Length ? exam.QuestionPoints[q] : 0;
+                double max = q < pts.Length ? pts[q] : 0;
                 double got = q < r.QuestionScores.Length ? r.QuestionScores[q] : 0;
-                answers.Add(new StudentAnswerDto(q + 1, "", "", got >= max ? "Tam" : got > 0 ? "Kısmi" : "Sıfır", got, max));
+                answers.Add(new StudentAnswerDto(offset + q + 1, "", "", got >= max ? "Tam" : got > 0 ? "Kısmi" : "Sıfır", got, max));
             }
         }
 
@@ -270,7 +284,7 @@ public class ReportService
         using var wb = new XLWorkbook();
         var e = report.Exam;
         var s = report.Summary;
-        var examName = OpticalParser.ExamTypeName(e.Type);
+        var examName = string.IsNullOrWhiteSpace(e.Title) ? OpticalParser.ExamTypeName(e.Type) : e.Title!; // [SINAV] bileşen adı
 
         ExcelService.AddTable(wb, "Özet", new[] { "Bilgi", "Değer" }, new List<object?[]>
         {
@@ -298,7 +312,7 @@ public class ReportService
         foreach (var b in report.Booklets)
         {
             var name = b.Booklet.Length > 0 ? $"Soru Analizi ({b.Booklet})" : "Soru Analizi";
-            if (e.Method == ExamMethod.MultipleChoice)
+            if (e.Method != ExamMethod.OpenEnded)
                 ExcelService.AddTable(wb, name,
                     new[] { "Soru", "Doğru Cevap", "Doğru %" }.Concat(report.ChoiceLetters.Select(c => c.ToString())).Concat(new[] { "Boş", "Geçersiz" }).ToArray(),
                     b.Questions.Select(q => new object?[] { q.QuestionNo, q.CorrectAnswer, q.CorrectRate }

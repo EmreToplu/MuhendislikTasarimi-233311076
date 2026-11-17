@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Exam } from "../../api/types";
 import { ErrorText, Spinner } from "../../components/ui";
-import { examTypeLabel, methodLabel } from "../../lib/labels";
+import { examHeading, methodLabel } from "../../lib/labels";
 import Step1Upload from "./Step1Upload";
 import Step2AnswerKey from "./Step2AnswerKey";
 import Step3Matching from "./Step3Matching";
@@ -23,6 +23,15 @@ const STEPS = [
   { title: "Cevap Anahtarı", hint: "Kitapçığa göre doğru şıklar" },
   { title: "Veri Eşleştirme", hint: "Öğrenci ↔ optik kaydı" },
   { title: "Not Düzenleme", hint: "Puan, bonus, proje notu" },
+  { title: "Öğrenme Çıktıları", hint: "Hangi soru neyi ölçüyor" },
+];
+
+// [SINAV] Karma: ilk K soru çoktan seçmeli (optik), kalanı açık uçlu
+const MIXED_STEPS = [
+  { title: "Dosya Yükleme", hint: "Optik dosyası ve sınıf listesi" },
+  { title: "Cevap Anahtarı", hint: "Çoktan seçmeli + açık uçlu puanlar" },
+  { title: "Veri Eşleştirme", hint: "Öğrenci ↔ optik kaydı" },
+  { title: "Not Düzenleme", hint: "Açık uçlu puanlar, bonus, proje" },
   { title: "Öğrenme Çıktıları", hint: "Hangi soru neyi ölçüyor" },
 ];
 
@@ -48,7 +57,7 @@ export default function ExamWizardPage() {
   if (exam.isLoading || step === null) return <Spinner />;
   if (exam.error) return <ErrorText error={exam.error} />;
   const e = exam.data!;
-  const steps = e.method === "MultipleChoice" ? STEPS : OPEN_STEPS;
+  const steps = e.method === "MultipleChoice" ? STEPS : e.method === "Mixed" ? MIXED_STEPS : OPEN_STEPS;
   const frontier = Math.min(e.completedStep + 1, 5); // açılmış en ileri adım
 
   const goNext = async () => {
@@ -67,7 +76,7 @@ export default function ExamWizardPage() {
         <span aria-hidden>←</span> {e.courseCode} · {e.courseName}
       </Link>
       <div className="mb-6 mt-2 flex flex-wrap items-center gap-3">
-        <h1>{examTypeLabel[e.type]} Sınavı Girişi</h1>
+        <h1>{examHeading(e)} Girişi</h1>
         <span className="badge bg-stone-100 text-stone-600">{methodLabel[e.method]}</span>
         {e.completedStep >= 5 && (
           <Link to={`/sinav/${e.id}/rapor`} className="btn-outline btn-sm ml-auto">Raporu gör →</Link>

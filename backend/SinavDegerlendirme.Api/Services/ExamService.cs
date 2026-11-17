@@ -13,7 +13,8 @@ namespace SinavDegerlendirme.Api.Services;
 public class ExamService
 {
     private readonly AppDbContext _db;
-    public ExamService(AppDbContext db) => _db = db;
+    private readonly AuditService? _audit;
+    public ExamService(AppDbContext db, AuditService? audit = null) { _db = db; _audit = audit; }
 
     public static readonly string[] BookletLetters = { "A", "B", "C", "D" };
 
@@ -21,7 +22,80 @@ public class ExamService
         e.Id, e.CourseId, e.Course.Code, e.Course.Name, e.Course.AcademicYear,
         e.Type, e.Method, e.CompletedStep, e.TotalPoints, e.QuestionCount, e.BookletCount,
         e.QuestionPoints, e.CommonBonus,
-        e.OpticalFileName, e.ClassListFileName, e.ExamTypeWarning);
+        e.OpticalFileName, e.ClassListFileName, e.ExamTypeWarning,
+        e.Title, e.Sequence, e.McQuestionCount);
+
+    // ------------------------------------------------------------------ [SINAV] Yöntem yardımcıları
+
+    /// <summary>Optik dosya kullanan yöntemler: çoktan seçmeli ve karma.</summary>
+    public static bool UsesOptical(Exam e) => e.Method != ExamMethod.OpenEnded;
+
+    /// <summary>Çoktan seçmeli soru sayısı: çoktan seçmelide tüm sorular, karmada ilk K soru, açık uçluda 0.</summary>
+    public static int McCount(Exam e) => e.Method switch
+    {
+        ExamMethod.MultipleChoice => e.QuestionCount,
+        ExamMethod.Mixed => Math.Clamp(e.McQuestionCount, 0, e.QuestionCount),
+        _ => 0
+    };
+
+    /// <summary>Elle puan girilen (açık uçlu) soru sayısı.</summary>
+    public static int OpenCount(Exam e) => e.Method switch
+    {
+        ExamMethod.OpenEnded => e.QuestionCount,
+        ExamMethod.Mixed => Math.Max(0, e.QuestionCount - McCount(e)),
+        _ => 0
+    };
+
+    /// <summary>Açık uçlu soruların puanları (karmada QuestionPoints'in K'dan sonraki kısmı).</summary>
+    public static double[] OpenPoints(Exam e)
+        => e.Method == ExamMethod.Mixed ? e.QuestionPoints.Skip(McCount(e)).ToArray() : e.Method == ExamMethod.OpenEnded ? e.QuestionPoints : Array.Empty<double>();
+
+    /// <summary>İlk kitapçığa göre çoktan seçmeli soru puanları (eşit dağıtım ya da soru başına girilen).</summary>
+    public static double[] McPoints(Exam e)
+    {
+        int k = McCount(e);
+        if (k == 0) return Array.Empty<double>();
+        if (e.Method == ExamMethod.Mixed) return e.QuestionPoints.Take(k).ToArray();
+        return e.QuestionPoints.Length == k ? e.QuestionPoints : Scoring.EqualPoints(e.TotalPoints, k);
+    }
+
+    /// <summary>Çoktan seçmeli kısmın toplam puanı.</summary>
+    public static double McTotal(Exam e) => Math.Round(McPoints(e).Sum(), 2);
+
+    /// <summary>Bir kitapçığın soru puanları: karşılığı bilinen sorunun puanı ilk kitapçıktaki karşılığından gelir.</summary>
+    public static double[] BookletPointsOf(Exam e, string booklet, out bool uncertain)
+    {
+        var first = BookletsOf(e)[0];
+        var pts = McPoints(e);
+        uncertain = false;
+        if (booklet == first || string.IsNullOrEmpty(booklet)) return pts;
+        e.GetBookletLinks().TryGetValue(booklet, out var links);
+        return Scoring.BookletPoints(pts, links, out uncertain);
+    }
+
+    /// <summary>Soru puanı eşit olmayıp kitapçık karşılığı eksik olan kitapçıklar için uyarılar.</summary>
+    public static List<string> PointWarnings(Exam e)
+    {
+        var list = new List<string>();
+        if (!UsesOptical(e) || Scoring.AllEqual(McPoints(e))) return list;
+        foreach (var b in BookletsOf(e).Skip(1))
+        {
+            BookletPointsOf(e, b, out var unc);
+            if (Scoring.PointWarning(b, unc) is { } w) list.Add(w);
+        }
+        return list;
+    }
+
+    /// <summary>Sınavın görünen adı: bileşen adı ("Kısa Sınav 1") ya da tür adı.</summary>
+    public static string DisplayName(Exam e) => !string.IsNullOrWhiteSpace(e.Title) ? e.Title!.Trim() : OpticalParser.ExamTypeName(e.Type);
+
+    /// <summary>Yükleme anındaki optik şablon kopyası; yoksa verilen (aktif) şablon.</summary>
+    public static OpticalLayout LayoutFor(Exam e, OpticalLayout active)
+    {
+        if (string.IsNullOrWhiteSpace(e.OpticalLayoutJson)) return active;
+        try { return System.Text.Json.JsonSerializer.Deserialize<OpticalLayout>(e.OpticalLayoutJson) ?? active; }
+        catch (System.Text.Json.JsonException) { return active; }
+    }
 
     public static void RequireStep(Exam exam, int step)
     {
@@ -42,7 +116,7 @@ public class ExamService
     {
         if (classList == null || classList.Length == 0)
             throw ApiException.BadRequest("Sınıf listesi (.xlsx) yüklenmelidir.");
-        if (exam.Method == ExamMethod.MultipleChoice && (optical == null || optical.Length == 0))
+        if (UsesOptical(exam) && (optical == null || optical.Length == 0))
             throw ApiException.BadRequest("Optik dosyası (.txt) yüklenmelidir.");
 
         List<ListStudent> students;
@@ -54,7 +128,7 @@ public class ExamService
         var layout = await _db.OpticalLayouts.FirstOrDefaultAsync(l => l.IsActive)
                      ?? throw ApiException.BadRequest("Aktif optik form ayarı bulunamadı. Yöneticinize başvurun.");
 
-        if (exam.Method == ExamMethod.MultipleChoice)
+        if (UsesOptical(exam))
         {
             using var ms = new MemoryStream();
             await optical!.CopyToAsync(ms);
@@ -95,10 +169,11 @@ public class ExamService
         _db.ExamResults.AddRange(results);
         await _db.SaveChangesAsync();
 
-        // Otomatik eşleştirme
+        // Otomatik eşleştirme: yalnızca birebir numara eşleşmeleri uygulanır. Şüpheli (Levenshtein/isim) eşleşmeler
+        // 3. adımda öneri olarak gösterilir, kullanıcı onaylamadan birleştirilmez. [SINAV]
         if (parsed != null)
         {
-            var pairs = StudentMatcher.Match(
+            var pairs = StudentMatcher.MatchExact(
                 results.Select(r => new MatchStudent(r.Id, r.StudentNo, r.FullName)).ToList(),
                 records.Where(r => !r.IsAnswerKey).Select(r => new MatchRecord(r.Id, r.StudentNoRaw, r.NameRaw)).ToList());
             var byId = results.ToDictionary(r => r.Id);
@@ -114,10 +189,14 @@ public class ExamService
         exam.OpticalFileName = optical?.FileName;
         exam.OpticalFile = opticalBytes;
         exam.ClassListFileName = classList.FileName;
+        // Sınav türü harfi uyarısı yalnızca Vize/Final/Bütünleme için; şablonun anlık kopyası sınavda saklanır [SINAV]
         exam.ExamTypeWarning = parsed == null ? null : OpticalParser.CheckExamType(parsed.Students, exam.Type, layout);
+        exam.OpticalLayoutJson = UsesOptical(exam) ? System.Text.Json.JsonSerializer.Serialize(layout) : null;
         if (parsed != null)
         {
             exam.QuestionCount = parsed.DetectedQuestionCount;
+            exam.McQuestionCount = exam.Method == ExamMethod.Mixed ? parsed.DetectedQuestionCount : 0;
+            exam.QuestionPoints = Array.Empty<double>();
             exam.BookletCount = Math.Clamp(parsed.AnswerKeys.Select(k => k.Booklet).Where(b => b.Length > 0).Distinct().Count(), 1, 4);
         }
         _db.ExamProjects.RemoveRange(_db.ExamProjects.Where(x => x.ExamId == exam.Id));
@@ -155,15 +234,15 @@ public class ExamService
         var keys = exam.AnswerKeys.OrderBy(k => k.Booklet).Select(k => new BookletKeyDto(k.Booklet, k.Answers)).ToList();
         if (keys.Count == 0)
             keys = BookletLetters.Take(exam.BookletCount)
-                .Select(b => new BookletKeyDto(b, Enumerable.Repeat("", exam.QuestionCount).ToArray()))
+                .Select(b => new BookletKeyDto(b, Enumerable.Repeat("", exam.Method == ExamMethod.Mixed ? exam.McQuestionCount : exam.QuestionCount).ToArray()))
                 .ToList();
 
-        var detected = opticalKeys.Count > 0 ? opticalKeys.Max(k => k.Answers.Length) : exam.QuestionCount;
+        var detected = opticalKeys.Count > 0 ? opticalKeys.Max(k => k.Answers.Length) : McCount(exam);
         // Şık sayısı: optikteki tüm satırlarda (öğrenci + anahtar) ve kayıtlı anahtarda geçen en büyük şık
         var choiceCount = Scoring.DetectChoiceCount(
             exam.OpticalRecords.Select(r => r.Answers).Concat(exam.AnswerKeys.SelectMany(k => k.Answers.Where(a => a != "*"))));
         return new AnswerKeyDto(exam.TotalPoints, exam.QuestionCount, exam.BookletCount, keys, opticalKeys,
-            exam.QuestionPoints, detected, choiceCount);
+            exam.QuestionPoints, detected, choiceCount, exam.McQuestionCount, PointWarnings(exam));
     }
 
     public async Task SaveAnswerKeyAsync(Exam exam, SaveAnswerKeyRequest req)
@@ -172,24 +251,54 @@ public class ExamService
         if (req.QuestionCount < 1 || req.QuestionCount > 200)
             throw ApiException.BadRequest("Soru sayısı 1 ile 200 arasında olmalıdır.");
 
-        if (exam.Method == ExamMethod.MultipleChoice)
+        if (UsesOptical(exam))
         {
-            if (req.TotalPoints <= 0) throw ApiException.BadRequest("Toplam puan 0'dan büyük olmalıdır.");
+            bool mixed = exam.Method == ExamMethod.Mixed;
+            // Karmada ilk K soru çoktan seçmeli (optikten), kalanı açık uçlu
+            int k = mixed ? (req.McQuestionCount ?? 0) : req.QuestionCount;
+            if (mixed)
+            {
+                if (k < 1) throw ApiException.BadRequest("Çoktan seçmeli soru sayısı en az 1 olmalıdır.");
+                if (k >= req.QuestionCount) throw ApiException.BadRequest("Karma sınavda en az bir açık uçlu soru bulunmalıdır.");
+            }
+            else if (req.TotalPoints <= 0) throw ApiException.BadRequest("Toplam puan 0'dan büyük olmalıdır.");
             if (req.BookletCount < 1 || req.BookletCount > 4) throw ApiException.BadRequest("Kitapçık sayısı 1 ile 4 arasında olmalıdır.");
+
+            // Soru başına puan: boş = eşit dağıt (çoktan seçmeli, mevcut davranış); dolu = soru başına puan, toplamı TotalPoints'e eşit olmalı
+            double[] points;
+            double total;
+            if (mixed)
+            {
+                points = req.QuestionPoints ?? Array.Empty<double>();
+                var err = Scoring.ValidatePoints(points, req.QuestionCount, points.Sum());
+                if (err != null) throw ApiException.BadRequest(err);
+                total = Math.Round(points.Sum(), 2);
+            }
+            else
+            {
+                total = req.TotalPoints;
+                points = Array.Empty<double>();
+                if (req.QuestionPoints is { Length: > 0 } custom && !Scoring.AllEqual(custom))
+                {
+                    var err = Scoring.ValidatePoints(custom, req.QuestionCount, req.TotalPoints);
+                    if (err != null) throw ApiException.BadRequest(err);
+                    points = custom;
+                }
+            }
 
             var expected = BookletLetters.Take(req.BookletCount).ToList();
             var newKeys = new List<AnswerKey>();
             foreach (var letter in expected)
             {
-                var k = req.Keys.FirstOrDefault(x => x.Booklet == letter)
+                var key = req.Keys.FirstOrDefault(x => x.Booklet == letter)
                         ?? throw ApiException.BadRequest($"{letter} kitapçığının cevap anahtarı girilmedi.");
-                if (k.Answers.Length != req.QuestionCount)
-                    throw ApiException.BadRequest($"{letter} kitapçığında {req.QuestionCount} soru için cevap olmalıdır.");
+                if (key.Answers.Length != k)
+                    throw ApiException.BadRequest($"{letter} kitapçığında {k} soru için cevap olmalıdır.");
 
-                var normalized = new string[req.QuestionCount];
-                for (int i = 0; i < req.QuestionCount; i++)
+                var normalized = new string[k];
+                for (int i = 0; i < k; i++)
                 {
-                    var a = (k.Answers[i] ?? "").Trim().ToUpperInvariant();
+                    var a = (key.Answers[i] ?? "").Trim().ToUpperInvariant();
                     if (a == "*") { normalized[i] = "*"; continue; }
                     var letters = new string(a.Where(ch => Scoring.ValidChoices.Contains(ch)).Distinct().OrderBy(ch => ch).ToArray());
                     if (letters.Length == 0)
@@ -202,9 +311,23 @@ public class ExamService
             _db.AnswerKeys.RemoveRange(exam.AnswerKeys.ToList());
             exam.AnswerKeys.Clear();
             exam.AnswerKeys.AddRange(newKeys);
-            exam.TotalPoints = req.TotalPoints;
+            exam.TotalPoints = total;
             exam.BookletCount = req.BookletCount;
-            exam.QuestionPoints = Array.Empty<double>();
+            exam.QuestionPoints = points;
+            exam.McQuestionCount = mixed ? k : 0;
+
+            if (mixed)
+            {
+                // Açık uçlu puanlar yeni soru sayısı/puanlarına göre uyarlanır
+                int open = req.QuestionCount - k;
+                foreach (var r in exam.Results)
+                {
+                    var arr = new double[open];
+                    for (int i = 0; i < arr.Length && i < r.QuestionScores.Length; i++)
+                        arr[i] = Math.Min(r.QuestionScores[i], points[k + i]);
+                    r.QuestionScores = arr;
+                }
+            }
         }
         else
         {
@@ -216,6 +339,7 @@ public class ExamService
             exam.QuestionPoints = qp;
             exam.TotalPoints = Math.Round(qp.Sum(), 2);
             exam.BookletCount = 1;
+            exam.McQuestionCount = 0;
 
             foreach (var r in exam.Results)
             {
@@ -228,7 +352,9 @@ public class ExamService
 
         // Soru sayısı ya da kitapçıklar değiştiyse aralık dışı kalan / kaldırılan kitapçığa ait çıktı eşleştirmelerini sil
         var keptBooklets = BookletsOf(exam);
-        foreach (var q in exam.QuestionOutcomes.Where(q => q.QuestionNo > req.QuestionCount || !keptBooklets.Contains(q.Booklet)).ToList())
+        int mcLimit = exam.Method == ExamMethod.Mixed ? exam.McQuestionCount : req.QuestionCount;
+        foreach (var q in exam.QuestionOutcomes.Where(q => q.QuestionNo > req.QuestionCount || !keptBooklets.Contains(q.Booklet)
+                     || (q.Booklet != keptBooklets[0] && q.QuestionNo > mcLimit)).ToList())
         {
             _db.QuestionOutcomes.Remove(q);
             exam.QuestionOutcomes.Remove(q);
@@ -253,6 +379,19 @@ public class ExamService
         var unusedDto = unused.Select(ToRecordDto).ToList();
         var unusedMatch = unused.Select(r => new MatchRecord(r.Id, r.StudentNoRaw, r.NameRaw)).ToList();
 
+        // [SINAV] Şüpheli (Levenshtein/isim) eşleşmeler uygulanmaz, öneri olarak sunulur; kullanıcı onaylayınca kaydedilir.
+        var unmatchedStudents = exam.Results.Where(r => r.OpticalRecordId == null)
+            .Select(r => new MatchStudent(r.Id, r.StudentNo, r.FullName)).ToList();
+        var suggested = StudentMatcher.Suggestions(unmatchedStudents, unusedMatch).ToDictionary(p => p.StudentId, p => p.RecordId);
+
+        // [SINAV] Hatalı (okunamayan/eksik/rakam dışı) öğrenci numaralı, hiçbir öğrenciye atanmamış kayıtlar
+        int expectedLen = StudentMatcher.ExpectedNumberLength(exam.Results.Select(r => r.StudentNo));
+        var invalid = unused
+            .Select(r => new { r, reason = StudentMatcher.InvalidNumberReason(r.StudentNoRaw, expectedLen) })
+            .Where(x => x.reason != null)
+            .Select(x => new InvalidRecordDto(x.r.Id, x.r.StudentNoRaw, x.r.NameRaw, x.r.Booklet, x.reason!))
+            .ToList();
+
         var rows = exam.Results.OrderBy(r => r.StudentNo).Select(r =>
         {
             OpticalRecord? rec = r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var x) ? x : null;
@@ -262,8 +401,15 @@ public class ExamService
                 : new List<OpticalRecordDto>();
             var status = rec == null ? MatchStatus.None : r.MatchStatus;
             var note = status == MatchStatus.Fuzzy && rec != null ? StudentMatcher.Explain(r.StudentNo, rec.StudentNoRaw) : null;
+            OpticalRecordDto? sug = null;
+            string? sugNote = null;
+            if (rec == null && suggested.TryGetValue(r.Id, out var sid) && recs.TryGetValue(sid, out var srec))
+            {
+                sug = ToRecordDto(srec);
+                sugNote = StudentMatcher.Explain(r.StudentNo, srec.StudentNoRaw);
+            }
             return new MatchingRowDto(r.Id, r.StudentNo, r.FullName, rec?.Id, status,
-                rec?.StudentNoRaw, rec?.NameRaw, note, suggestions);
+                rec?.StudentNoRaw, rec?.NameRaw, note, suggestions, sug, sugNote);
         }).ToList();
 
         return new MatchingDto(
@@ -272,7 +418,8 @@ public class ExamService
             rows.Count(r => r.MatchType == MatchStatus.Fuzzy),
             rows.Count(r => r.MatchType == MatchStatus.Manual),
             rows.Count(r => r.RecordId == null),
-            rows, unusedDto, recs.Values.OrderBy(r => r.StudentNoRaw).Select(ToRecordDto).ToList());
+            rows, unusedDto, recs.Values.OrderBy(r => r.StudentNoRaw).Select(ToRecordDto).ToList(),
+            invalid, rows.Count(r => r.Suggested != null), expectedLen);
     }
 
     private static OpticalRecordDto ToRecordDto(OpticalRecord r) => new(r.Id, r.StudentNoRaw, r.NameRaw, r.Booklet);
@@ -280,19 +427,30 @@ public class ExamService
     public async Task SaveMatchingAsync(Exam exam, SaveMatchingRequest req)
     {
         RequireStep(exam, 3);
-        if (exam.Method == ExamMethod.MultipleChoice)
+        if (UsesOptical(exam))
         {
-            var recIds = exam.OpticalRecords.Where(r => !r.IsAnswerKey).Select(r => r.Id).ToHashSet();
+            var recs = exam.OpticalRecords.Where(r => !r.IsAnswerKey).ToDictionary(r => r.Id);
             var results = exam.Results.ToDictionary(r => r.Id);
             foreach (var m in req.Matches)
             {
                 if (!results.TryGetValue(m.ResultId, out var res)) throw ApiException.BadRequest("Geçersiz öğrenci kaydı.");
-                if (m.RecordId != null && !recIds.Contains(m.RecordId.Value)) throw ApiException.BadRequest("Geçersiz optik kaydı.");
+                if (m.RecordId != null && !recs.ContainsKey(m.RecordId.Value)) throw ApiException.BadRequest("Geçersiz optik kaydı.");
                 if (res.OpticalRecordId == m.RecordId) continue;
 
+                bool suspicious = false;
+                if (m.RecordId != null)
+                {
+                    suspicious = StudentMatcher.RequiresConfirmation(res.StudentNo, recs[m.RecordId.Value].StudentNoRaw);
+                    // Şüpheli eşleşmeler kullanıcı onayı olmadan birleştirilmez
+                    if (suspicious && !m.Confirmed)
+                        throw new ApiException(400, $"{res.StudentNo} numaralı öğrencinin eşleşmesi şüpheli (optik numarası farklı); onaylanmadan kaydedilemez.")
+                        { Code = "MATCH_UNCONFIRMED" };
+                }
+
                 res.OpticalRecordId = m.RecordId;
-                res.MatchStatus = m.RecordId == null ? MatchStatus.None : MatchStatus.Manual;
-                res.Absent = m.RecordId == null;
+                res.MatchStatus = m.RecordId == null ? MatchStatus.None : suspicious ? MatchStatus.Manual : MatchStatus.Exact;
+                // Karmada optik kaydı olmayan ama açık uçlu puanı girilen öğrenci girmiş sayılır
+                res.Absent = m.RecordId == null && !(exam.Method == ExamMethod.Mixed && res.QuestionScores.Any(x => x != 0));
             }
 
             var dup = exam.Results.Where(r => r.OpticalRecordId != null)
@@ -322,42 +480,121 @@ public class ExamService
             r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var rec) ? rec.Booklet : null,
             r.Correct, r.Wrong, r.Blank, r.RawScore, r.Bonus,
             projects.ToDictionary(p => p.Id, p => scores[p.Id].TryGetValue(r.StudentNo, out var v) ? (double?)v : null),
-            r.FinalScore, r.QuestionScores)).ToList();
-        return new GradesDto(exam.Method, exam.QuestionCount, exam.QuestionPoints, exam.TotalPoints,
-            exam.CommonBonus, projects.Select(ToProjectDto).ToList(), rows);
+            r.FinalScore, r.QuestionScores,
+            r.McScore, r.OpticalRecordId != null && recs.ContainsKey(r.OpticalRecordId.Value))).ToList();
+        // Karmada QuestionPoints / QuestionScores yalnızca açık uçlu kısmı taşır; çoktan seçmeli soru sayısı ayrı verilir
+        var qp = exam.Method == ExamMethod.Mixed ? OpenPoints(exam) : exam.QuestionPoints;
+        return new GradesDto(exam.Method, exam.Method == ExamMethod.Mixed ? OpenCount(exam) : exam.QuestionCount, qp, exam.TotalPoints,
+            exam.CommonBonus, projects.Select(ToProjectDto).ToList(), rows, McCount(exam), exam.Method == ExamMethod.Mixed ? McTotal(exam) : 0);
     }
 
-    public async Task SaveGradesAsync(Exam exam, SaveGradesRequest req)
+    /// <summary>
+    /// Not kaydı. Sınav bir kez 4. adımı geçtikten sonra (CompletedStep ≥ 4) değişen her alan için GradeChange kaydı tutulur;
+    /// sınav tamamlandıktan (CompletedStep = 5) sonra gerekçe zorunludur (REASON_REQUIRED).
+    /// </summary>
+    public async Task SaveGradesAsync(Exam exam, SaveGradesRequest req, System.Security.Claims.ClaimsPrincipal? user = null)
     {
         RequireStep(exam, 4);
         if (req.CommonBonus < -100 || req.CommonBonus > 100)
             throw ApiException.BadRequest("Ortak bonus puanı geçersiz.");
 
+        bool hasOpen = OpenCount(exam) > 0;
+        var openPts = OpenPoints(exam);
+        int offset = exam.Method == ExamMethod.Mixed ? McCount(exam) : 0;
+
         var results = exam.Results.ToDictionary(r => r.Id);
+        // 1) doğrula ve farkları çıkar (henüz değiştirme)
+        var changes = new List<(ExamResult? R, FieldChange C)>();
         foreach (var e in req.Rows)
         {
             if (!results.TryGetValue(e.ResultId, out var r)) throw ApiException.BadRequest("Geçersiz öğrenci kaydı.");
             if (e.Bonus < -100 || e.Bonus > 100)
                 throw ApiException.BadRequest($"{r.StudentNo}: bonus puanı geçersiz.");
 
+            double[]? newQ = null;
+            if (hasOpen && e.QuestionScores != null)
+            {
+                if (e.QuestionScores.Length != openPts.Length)
+                    throw ApiException.BadRequest($"{r.StudentNo}: her açık uçlu soru için puan girilmelidir.");
+                for (int i = 0; i < e.QuestionScores.Length; i++)
+                    if (e.QuestionScores[i] < 0 || e.QuestionScores[i] > openPts[i])
+                        throw ApiException.BadRequest($"{r.StudentNo}: {offset + i + 1}. soru puanı 0 ile {openPts[i]} arasında olmalıdır.");
+                newQ = e.QuestionScores;
+            }
+            // Karmada optik kaydı olan öğrenci girmiş sayılır
+            bool newAbsent = e.Absent ?? r.Absent;
+            if (exam.Method == ExamMethod.Mixed && r.OpticalRecordId != null) newAbsent = false;
+
+            foreach (var c in GradeChangeLogic.Diff(r.Bonus, e.Bonus, r.Absent, newAbsent, r.QuestionScores, newQ, offset))
+                changes.Add((r, c));
+        }
+        if (Math.Abs(exam.CommonBonus - req.CommonBonus) > 1e-9)
+            changes.Add((null, new FieldChange("CommonBonus", GradeChangeLogic.Num(exam.CommonBonus), GradeChangeLogic.Num(req.CommonBonus))));
+
+        bool record = GradeChangeLogic.ShouldRecord(exam.CompletedStep);
+        string? reason = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim();
+        if (changes.Count > 0 && GradeChangeLogic.ReasonRequired(exam.CompletedStep) && reason == null)
+            throw new ApiException(400, "Sınav tamamlandıktan sonra yapılan not değişikliği için gerekçe yazmalısınız.") { Code = "REASON_REQUIRED" };
+
+        // 2) uygula
+        foreach (var e in req.Rows)
+        {
+            var r = results[e.ResultId];
             r.Bonus = e.Bonus;
             if (e.Absent != null) r.Absent = e.Absent.Value;
-
-            if (exam.Method == ExamMethod.OpenEnded && e.QuestionScores != null)
-            {
-                if (e.QuestionScores.Length != exam.QuestionCount)
-                    throw ApiException.BadRequest($"{r.StudentNo}: her soru için puan girilmelidir.");
-                for (int i = 0; i < e.QuestionScores.Length; i++)
-                    if (e.QuestionScores[i] < 0 || e.QuestionScores[i] > exam.QuestionPoints[i])
-                        throw ApiException.BadRequest($"{r.StudentNo}: {i + 1}. soru puanı 0 ile {exam.QuestionPoints[i]} arasında olmalıdır.");
-                r.QuestionScores = e.QuestionScores;
-            }
+            if (exam.Method == ExamMethod.Mixed && r.OpticalRecordId != null) r.Absent = false;
+            if (hasOpen && e.QuestionScores != null) r.QuestionScores = e.QuestionScores;
         }
-
         exam.CommonBonus = req.CommonBonus;
         Recalculate(exam);
+
+        if (record && changes.Count > 0)
+        {
+            await WriteChangesAsync(exam, changes, reason, user);
+            if (_audit != null)
+                await _audit.LogAsync("GradesChanged", "Exam", exam.Id.ToString(), null,
+                    changes.Select(c => new { Student = c.R?.StudentNo, c.C.Field, c.C.OldValue, c.C.NewValue }).ToList(), reason,
+                    exam.Course?.DepartmentId);
+        }
+
         Touch(exam, 4);
         await _db.SaveChangesAsync();
+    }
+
+    private async Task WriteChangesAsync(Exam exam, List<(ExamResult? R, FieldChange C)> changes, string? reason, System.Security.Claims.ClaimsPrincipal? user)
+    {
+        int uid = 0;
+        try { uid = user?.UserId() ?? 0; } catch (ApiException) { /* oturum yoksa 0 */ }
+        var name = uid > 0 ? await RuleService.UserLabelAsync(_db, uid) : "";
+        var at = DateTime.UtcNow;
+        foreach (var (r, c) in changes)
+            _db.GradeChanges.Add(new GradeChange
+            {
+                ExamId = exam.Id, ExamResultId = r?.Id, StudentNo = r?.StudentNo ?? "",
+                Field = c.Field, OldValue = c.OldValue, NewValue = c.NewValue,
+                UserId = uid, UserName = name, At = at, Reason = reason,
+            });
+    }
+
+    /// <summary>Proje notlarında yapılan değişiklik (sınav düzeyinde GradeChange; alan "Project:&lt;ad&gt;").</summary>
+    private async Task RecordProjectAsync(Exam exam, string projectName, string? oldValue, string? newValue, string? reason, System.Security.Claims.ClaimsPrincipal? user)
+    {
+        reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (GradeChangeLogic.ReasonRequired(exam.CompletedStep) && reason == null)
+            throw new ApiException(400, "Sınav tamamlandıktan sonra yapılan not değişikliği için gerekçe yazmalısınız.") { Code = "REASON_REQUIRED" };
+        if (_audit != null)
+            await _audit.LogAsync("ProjectScoresChanged", "Exam", exam.Id.ToString(), oldValue, newValue, reason, exam.Course?.DepartmentId);
+        if (!GradeChangeLogic.ShouldRecord(exam.CompletedStep)) return;
+        await WriteChangesAsync(exam, new() { (null, new FieldChange($"Project:{projectName}", oldValue, newValue)) }, reason, user);
+    }
+
+    public async Task<List<GradeChangeDto>> GetChangesAsync(Exam exam, string? studentNo)
+    {
+        var q = _db.GradeChanges.AsNoTracking().Where(c => c.ExamId == exam.Id);
+        if (!string.IsNullOrWhiteSpace(studentNo))
+            q = q.Where(c => c.StudentNo == studentNo.Trim() || c.StudentNo == "");
+        return (await q.OrderByDescending(c => c.At).ThenByDescending(c => c.Id).ToListAsync())
+            .Select(c => new GradeChangeDto(c.Id, c.StudentNo, c.Field, c.OldValue, c.NewValue, c.UserName, c.At, c.Reason)).ToList();
     }
 
     private static void ValidateProject(Exam exam, int? projectId, ProjectMode mode, double weight, bool isActive)
@@ -373,10 +610,13 @@ public class ExamService
     }
 
     /// <summary>Yeni proje notu: Excel (No, Ad Soyad, Proje Notu) + ad + yöntem + etki.</summary>
-    public async Task<ProjectImportResultDto> AddProjectAsync(Exam exam, IFormFile file, string? name, ProjectMode mode, double weight)
+    public async Task<ProjectImportResultDto> AddProjectAsync(Exam exam, IFormFile file, string? name, ProjectMode mode, double weight,
+        string? reason = null, System.Security.Claims.ClaimsPrincipal? user = null)
     {
         RequireStep(exam, 4);
         ValidateProject(exam, null, mode, weight, true);
+        if (GradeChangeLogic.ReasonRequired(exam.CompletedStep) && string.IsNullOrWhiteSpace(reason))
+            throw new ApiException(400, "Sınav tamamlandıktan sonra yapılan not değişikliği için gerekçe yazmalısınız.") { Code = "REASON_REQUIRED" };
 
         List<ProjectScoreRow> rows;
         await using (var s = file.OpenReadStream())
@@ -403,29 +643,35 @@ public class ExamService
         exam.Projects.Add(project);
         Recalculate(exam);
         exam.UpdatedAt = DateTime.UtcNow;
+        await RecordProjectAsync(exam, project.Name, null, $"eklendi ({scores.Count} öğrenci notu, {project.Mode}, etki {GradeChangeLogic.Num(weight)})", reason, user);
         await _db.SaveChangesAsync();
         return new ProjectImportResultDto(scores.Count, unmatched, ToProjectDto(project));
     }
 
-    public async Task<ExamProjectDto> UpdateProjectAsync(Exam exam, int projectId, SaveProjectRequest req)
+    public async Task<ExamProjectDto> UpdateProjectAsync(Exam exam, int projectId, SaveProjectRequest req, System.Security.Claims.ClaimsPrincipal? user = null)
     {
         RequireStep(exam, 4);
         var p = exam.Projects.FirstOrDefault(x => x.Id == projectId) ?? throw ApiException.NotFound("Proje bulunamadı.");
         ValidateProject(exam, projectId, req.Mode, req.Weight, req.IsActive);
+        var before = $"{p.Mode}, etki {GradeChangeLogic.Num(p.Weight)}, {(p.IsActive ? "etkin" : "devre dışı")}";
+        var oldName = p.Name;
         p.Name = string.IsNullOrWhiteSpace(req.Name) ? p.Name : req.Name.Trim();
         p.Mode = req.Mode;
         p.Weight = req.Weight;
         p.IsActive = req.IsActive;
         Recalculate(exam);
         exam.UpdatedAt = DateTime.UtcNow;
+        var after = $"{p.Mode}, etki {GradeChangeLogic.Num(p.Weight)}, {(p.IsActive ? "etkin" : "devre dışı")}";
+        if (before != after || oldName != p.Name) await RecordProjectAsync(exam, p.Name, $"{oldName}: {before}", after, req.Reason, user);
         await _db.SaveChangesAsync();
         return ToProjectDto(p);
     }
 
-    public async Task DeleteProjectAsync(Exam exam, int projectId)
+    public async Task DeleteProjectAsync(Exam exam, int projectId, string? reason = null, System.Security.Claims.ClaimsPrincipal? user = null)
     {
         RequireStep(exam, 4);
         var p = exam.Projects.FirstOrDefault(x => x.Id == projectId) ?? throw ApiException.NotFound("Proje bulunamadı.");
+        await RecordProjectAsync(exam, p.Name, $"{p.Mode}, etki {GradeChangeLogic.Num(p.Weight)}", "silindi", reason, user);
         _db.ExamProjects.Remove(p);
         exam.Projects.Remove(p);
         Recalculate(exam);
@@ -436,10 +682,10 @@ public class ExamService
     // =====================================================================
     // 5) Öğrenme çıktıları
     // =====================================================================
-    /// <summary>Sınavın kitapçıkları: çoktan seçmelide cevap anahtarındaki harfler, açık uçluda yalnızca "A".</summary>
+    /// <summary>Sınavın kitapçıkları: çoktan seçmeli ve karmada cevap anahtarındaki harfler, açık uçluda yalnızca "A".</summary>
     public static List<string> BookletsOf(Exam exam)
     {
-        var list = exam.Method == ExamMethod.MultipleChoice
+        var list = UsesOptical(exam)
             ? exam.AnswerKeys.Select(k => k.Booklet).Distinct().OrderBy(b => b).ToList()
             : new List<string>();
         return list.Count > 0 ? list : new List<string> { "A" };
@@ -456,6 +702,7 @@ public class ExamService
     public static Dictionary<string, Dictionary<int, int>> ValidLinks(Exam exam, Dictionary<string, Dictionary<int, int>> links)
     {
         var booklets = BookletsOf(exam);
+        int mc = McCount(exam); // karmada yalnızca çoktan seçmeli sorular kitapçığa göre değişir
         var result = new Dictionary<string, Dictionary<int, int>>();
         foreach (var (b, map) in links)
         {
@@ -463,7 +710,7 @@ public class ExamService
             var used = new HashSet<int>();
             var clean = new Dictionary<int, int>();
             foreach (var (a, o) in map.OrderBy(x => x.Key))
-                if (a >= 1 && a <= exam.QuestionCount && o >= 1 && o <= exam.QuestionCount && used.Add(o)) clean[a] = o;
+                if (a >= 1 && a <= mc && o >= 1 && o <= mc && used.Add(o)) clean[a] = o;
             if (clean.Count > 0) result[b] = clean;
         }
         return result;
@@ -476,7 +723,7 @@ public class ExamService
         var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == code).OrderBy(o => o.Code).ToListAsync();
         var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == code);
         var booklets = BookletsOf(exam);
-        var map = booklets.SelectMany(b => Enumerable.Range(1, exam.QuestionCount)
+        var map = booklets.SelectMany(b => Enumerable.Range(1, b == booklets[0] ? exam.QuestionCount : McCount(exam))
                 .Select(q => new QuestionOutcomeMapDto(q,
                     exam.QuestionOutcomes.Where(x => x.Booklet == b && x.QuestionNo == q).Select(x => x.LearningOutcomeId).ToArray(), b)))
             .ToList();
@@ -499,7 +746,8 @@ public class ExamService
             var b = string.IsNullOrWhiteSpace(m.Booklet) ? "A" : m.Booklet.Trim().ToUpperInvariant();
             if (!booklets.Contains(b))
                 throw ApiException.BadRequest($"{b} kitapçığı bu sınavın cevap anahtarında yok.");
-            if (m.QuestionNo < 1 || m.QuestionNo > exam.QuestionCount) continue;
+            // Karmada açık uçlu sorular yalnızca ilk kitapçıkta eşleştirilir
+            if (m.QuestionNo < 1 || m.QuestionNo > (b == booklets[0] ? exam.QuestionCount : McCount(exam))) continue;
             foreach (var id in m.OutcomeIds)
             {
                 if (!validIds.Contains(id)) throw ApiException.BadRequest("Geçersiz öğrenme çıktısı.");
@@ -525,6 +773,8 @@ public class ExamService
             _db.ExamProjects.Remove(p);
             exam.Projects.Remove(p);
         }
+        // Soru puanları eşit değilse kitapçık karşılıkları puanı etkiler: yeniden hesapla
+        if (!Scoring.AllEqual(McPoints(exam))) Recalculate(exam);
         Touch(exam, 5);
         await _db.SaveChangesAsync();
     }
@@ -539,10 +789,17 @@ public class ExamService
         var recs = exam.OpticalRecords.ToDictionary(r => r.Id);
         var projects = exam.Projects.Where(p => p.IsActive)
             .Select(p => new { p.Mode, p.Weight, Scores = p.GetScores() }).ToList();
+        var pointCache = new Dictionary<string, double[]>();
+        double[] PointsOf(string letter)
+        {
+            if (!pointCache.TryGetValue(letter, out var pts)) pointCache[letter] = pts = BookletPointsOf(exam, letter, out _);
+            return pts;
+        }
 
         foreach (var r in exam.Results)
         {
-            if (exam.Method == ExamMethod.MultipleChoice)
+            double mc = 0;
+            if (UsesOptical(exam))
             {
                 if (r.OpticalRecordId != null && recs.TryGetValue(r.OpticalRecordId.Value, out var rec) && keys.Count > 0)
                 {
@@ -551,18 +808,22 @@ public class ExamService
                     r.Correct = ev.Correct;
                     r.Wrong = ev.Wrong;
                     r.Blank = ev.Blank;
-                    r.RawScore = Scoring.RawScore(ev.Correct, exam.TotalPoints, exam.QuestionCount);
+                    mc = Scoring.RawScore(ev.PerQuestion, PointsOf(key.Booklet));
+                    // Karmada optik kaydı olan öğrenci girmiş sayılır
+                    if (exam.Method == ExamMethod.Mixed) r.Absent = false;
                 }
                 else
                 {
                     r.Correct = r.Wrong = r.Blank = 0;
-                    r.RawScore = 0;
                 }
             }
-            else
+            r.McScore = mc;
+            r.RawScore = exam.Method switch
             {
-                r.RawScore = Math.Round(r.QuestionScores.Sum(), 2);
-            }
+                ExamMethod.MultipleChoice => mc,
+                ExamMethod.OpenEnded => Math.Round(r.QuestionScores.Sum(), 2),
+                _ => Math.Round(mc + r.QuestionScores.Sum(), 2),
+            };
 
             r.FinalScore = r.Absent
                 ? 0
@@ -571,6 +832,35 @@ public class ExamService
                         p.Scores.TryGetValue(r.StudentNo, out var ps) ? ps : null)),
                     exam.CommonBonus + r.Bonus);
         }
+    }
+
+    // =====================================================================
+    // Optik şablon sürümleme: yeniden ayrıştırma sınavın şablon kopyasını kullanır [SINAV]
+    // =====================================================================
+    /// <summary>
+    /// Saklanan optik dosyayı sınavın şablon kopyasıyla (yoksa aktif şablonla) yeniden ayrıştırır ve mevcut kayıtların
+    /// alanlarını (aynı satır numaralı) günceller. Satır sayısı değişmişse işlem yapılmaz (eşleşmeler bozulmasın).
+    /// </summary>
+    public async Task<int> ReparseOpticalAsync(Exam exam)
+    {
+        if (!UsesOptical(exam) || exam.OpticalFile == null) throw ApiException.BadRequest("Bu sınavda yeniden ayrıştırılacak bir optik dosya yok.");
+        var active = await _db.OpticalLayouts.FirstOrDefaultAsync(l => l.IsActive)
+                     ?? throw ApiException.BadRequest("Aktif optik form ayarı bulunamadı.");
+        var layout = LayoutFor(exam, active);
+        var parsed = OpticalParser.Parse(exam.OpticalFile, layout);
+        var lines = parsed.Students.Concat(parsed.AnswerKeys).ToDictionary(l => l.LineNo);
+        if (lines.Count != exam.OpticalRecords.Count || exam.OpticalRecords.Any(r => !lines.ContainsKey(r.LineNo)))
+            throw ApiException.BadRequest("Optik dosya yeniden ayrıştırıldığında kayıt sayısı değişti; dosyayı yeniden yüklemeniz gerekir.");
+        foreach (var r in exam.OpticalRecords)
+        {
+            var l = lines[r.LineNo];
+            r.StudentNoRaw = l.StudentNo; r.NameRaw = l.Name; r.ExamTypeCode = l.ExamTypeCode;
+            r.Booklet = l.Booklet; r.Answers = l.Answers; r.IsAnswerKey = l.IsAnswerKey;
+        }
+        Recalculate(exam);
+        exam.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return exam.OpticalRecords.Count;
     }
 
     /// <summary>Öğrencinin kitapçığına ait anahtar; bulunamazsa A (ya da ilk) kitapçık kullanılır.</summary>

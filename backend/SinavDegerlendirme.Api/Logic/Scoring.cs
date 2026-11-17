@@ -58,6 +58,72 @@ public static class Scoring
         return new McEvaluation(c, w, b, per);
     }
 
+    // ------------------------------------------------------------------ [SINAV] Soru başına puan
+
+    /// <summary>Puanlar eşit mi? (Boş dizi de eşit sayılır.)</summary>
+    public static bool AllEqual(IReadOnlyList<double> points)
+        => points.Count == 0 || points.All(p => Math.Abs(p - points[0]) < 1e-9);
+
+    /// <summary>Eşit dağılım: toplam / soru sayısı.</summary>
+    public static double[] EqualPoints(double total, int count)
+        => count <= 0 ? Array.Empty<double>() : Enumerable.Repeat(total / count, count).ToArray();
+
+    /// <summary>
+    /// Soru başına girilen puanların doğrulaması: her soru için puan, hepsi &gt; 0, toplamı beklenen toplama eşit.
+    /// Hata yoksa null döner.
+    /// </summary>
+    public static string? ValidatePoints(IReadOnlyList<double> points, int count, double expectedTotal)
+    {
+        if (points.Count != count) return "Her soru için puan girilmelidir.";
+        if (points.Any(p => p <= 0 || double.IsNaN(p))) return "Soru puanları 0'dan büyük olmalıdır.";
+        var sum = points.Sum();
+        if (Math.Abs(sum - expectedTotal) > 0.05)
+            return $"Soru puanlarının toplamı ({Math.Round(sum, 2)}) toplam puana ({Math.Round(expectedTotal, 2)}) eşit olmalıdır.";
+        return null;
+    }
+
+    /// <summary>
+    /// Bir kitapçığın soru puanları. <paramref name="firstPoints"/> ilk (A) kitapçığın soru puanlarıdır;
+    /// <paramref name="links"/> ilk kitapçık soru no → bu kitapçıktaki soru no. Kitapçıktaki bir sorunun puanı,
+    /// ilk kitapçıktaki karşılığından gelir. Karşılığı bilinmeyen soruda ve puanlar farklıysa aynı sıradaki puan
+    /// kullanılır ve <paramref name="uncertain"/> true olur (uyarı verilmeli); puanlar eşitse sorun yoktur.
+    /// </summary>
+    public static double[] BookletPoints(IReadOnlyList<double> firstPoints, IReadOnlyDictionary<int, int>? links, out bool uncertain)
+    {
+        int n = firstPoints.Count;
+        var result = new double[n];
+        uncertain = false;
+        if (AllEqual(firstPoints))
+        {
+            for (int i = 0; i < n; i++) result[i] = n == 0 ? 0 : firstPoints[0];
+            return result;
+        }
+        var reverse = new Dictionary<int, int>();
+        if (links != null) foreach (var (a, o) in links) reverse[o] = a;
+        for (int o = 1; o <= n; o++)
+        {
+            if (reverse.TryGetValue(o, out var a) && a >= 1 && a <= n) result[o - 1] = firstPoints[a - 1];
+            else { result[o - 1] = firstPoints[o - 1]; uncertain = true; }
+        }
+        return result;
+    }
+
+    /// <summary>Doğru cevaplanan soruların puanları toplamı.</summary>
+    public static double RawScore(IReadOnlyList<AnswerStatus> perQuestion, IReadOnlyList<double> points)
+    {
+        double sum = 0;
+        for (int i = 0; i < perQuestion.Count && i < points.Count; i++)
+            if (perQuestion[i] == AnswerStatus.Correct) sum += points[i];
+        return Math.Round(sum, 2);
+    }
+
+    /// <summary>Soru puanı eşit olmayan sınavda kitapçık karşılığı eksikse uyarı metni (yoksa null).</summary>
+    public static string? PointWarning(string booklet, bool uncertain)
+        => uncertain
+            ? $"Soru puanları eşit değil ve {booklet} kitapçığındaki bazı soruların ilk kitapçıktaki karşılığı bilinmiyor; bu sorularda ilk kitapçıktaki aynı sıradaki soru puanı kullanıldı. " +
+              "5. adımda \"Sınav ile Otomatik Eşleştir\" ile kitapçık karşılıklarını kaydedin ya da puanları eşit tutun."
+            : null;
+
     /// <summary>Soru başına puan (eşit dağılım).</summary>
     public static double PointPerQuestion(double totalPoints, int questionCount)
         => questionCount <= 0 ? 0 : totalPoints / questionCount;

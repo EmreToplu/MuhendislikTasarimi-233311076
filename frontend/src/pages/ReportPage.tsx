@@ -5,9 +5,10 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReT
 import { api, download } from "../api/client";
 import type { ExamAnalysis, QuestionStat, Report, ReportStudent } from "../api/types";
 import { errorText, useToast } from "../components/feedback";
-import { ErrorDetails, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
+import { Alert, ErrorDetails, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
+import { GradeHistoryModal, HistoryButton } from "../components/GradeHistory"; // [SINAV]
 import { AiModelNote, AiWaiting } from "../components/ai";
-import { examTypeLabel, fmt, methodLabel } from "../lib/labels";
+import { examHeading, examName, fmt, methodLabel } from "../lib/labels";
 
 const BAR = "#60a5fa";   // normal (gök mavisi)
 const LOW = "#dc2626";   // zor soru (doğru oranı %40 altı)
@@ -26,6 +27,7 @@ export default function ReportPage() {
   const [booklet, setBooklet] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
   const [downloading, setDownloading] = useState(false);
+  const [historyOf, setHistoryOf] = useState<{ studentNo: string; fullName: string } | null>(null); // [SINAV]
 
   const r = report.data;
   // Çok kitapçıkta "Tümü" (A sırasıyla tüm öğrenciler) en solda ve varsayılan seçim
@@ -37,14 +39,16 @@ export default function ReportPage() {
   if (report.isLoading) return <Spinner />;
   if (report.error) return <ErrorText error={report.error} />;
   const e = r!.exam;
-  const isMc = e.method === "MultipleChoice";
+  const isMc = e.method !== "OpenEnded"; // [SINAV] karma de optik (ÇS) bölümü içerir
+  const isMixed = e.method === "Mixed";
+  const openQs = r!.openQuestions ?? [];
   const s = r!.summary;
   const total = s.count + r!.absentCount;
 
   const excel = async () => {
     setDownloading(true);
     try {
-      await download(`/exams/${e.id}/report.xlsx`, `${e.courseCode}_${examTypeLabel[e.type]}_Analiz.xlsx`);
+      await download(`/exams/${e.id}/report.xlsx`, `${e.courseCode}_${examName(e).replace(/\s+/g, "_")}_Analiz.xlsx`);
     } catch (err) {
       toast.error(errorText(err));
     } finally {
@@ -71,7 +75,7 @@ export default function ReportPage() {
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1>{examTypeLabel[e.type]} Sınavı Sonuç Raporu</h1>
+          <h1>{examHeading(e)} Sonuç Raporu</h1>
           <p className="mt-1 text-sm text-stone-500">{e.courseCode} · {e.courseName} · {e.academicYear} · {methodLabel[e.method]} · {e.questionCount} soru</p>
         </div>
         <div className="no-print flex gap-2">
@@ -98,6 +102,8 @@ export default function ReportPage() {
         <StatTile label="Std. sapma" value={fmt(s.stdDev)} />
         <StatTile label="Min / Max" value={<>{fmt(s.min)}<span className="mx-1 text-stone-300">/</span>{fmt(s.max)}</>} />
       </div>
+
+      {(r!.pointWarnings ?? []).map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
 
       {/* Yapay zekâ ile kısa sınav analizi */}
       <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} />
@@ -141,6 +147,15 @@ export default function ReportPage() {
         )}
       </div>
 
+      {/* [SINAV] Karma sınavın açık uçlu soruları: ortalama puan / soru puanı */}
+      {isMixed && openQs.length > 0 && (
+        <section className="card p-5">
+          <h2>Açık uçlu soru analizi</h2>
+          <p className="text-xs text-stone-500">Sorudan alınan ortalama puanın soru puanına oranı · <span style={{ color: LOW }}>■</span> %40'ın altı</p>
+          <QuestionChart questions={openQs} mc={false} missing={new Set()} resetKey="open" />
+        </section>
+      )}
+
       {/* Şık dağılımı: kayan kartlar */}
       {isMc && bk && <ChoiceCarousel questions={missing.size ? bk.questions.filter((q) => !missing.has(q.questionNo)) : bk.questions} booklet={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
 
@@ -172,7 +187,8 @@ export default function ReportPage() {
         </section>
       )}
 
-      <StudentCompare students={r!.students} selected={compare} onChange={setCompare} mc={isMc} />
+      <StudentCompare students={r!.students} selected={compare} onChange={setCompare} mc={isMc} onHistory={setHistoryOf} />
+      <GradeHistoryModal examId={e.id} student={historyOf} onClose={() => setHistoryOf(null)} />
     </div>
   );
 }
@@ -375,8 +391,9 @@ function ChoiceCarousel({ questions, booklet, choices }: { questions: QuestionSt
 
 const COLORS = ["#f97316", "#0ea5e9", "#8b5cf6", "#10b981", "#e11d48"];
 
-function StudentCompare({ students, selected, onChange, mc }: {
+function StudentCompare({ students, selected, onChange, mc, onHistory }: {
   students: ReportStudent[]; selected: string[]; onChange: (v: string[]) => void; mc: boolean;
+  onHistory: (s: { studentNo: string; fullName: string }) => void;
 }) {
   const chosen = selected.map((no) => students.find((s) => s.studentNo === no)!).filter(Boolean);
   const available = students.filter((s) => !selected.includes(s.studentNo));
@@ -411,6 +428,7 @@ function StudentCompare({ students, selected, onChange, mc }: {
                 <span className="text-xs text-stone-500">
                   {s.absent ? "Girmedi" : <>{fmt(s.finalScore)} puan{s.booklet && ` · Kit. ${s.booklet}`}{mc && ` · ${s.correct}D ${s.wrong}Y ${s.blank}B`}</>}
                 </span>
+                <HistoryButton onClick={() => onHistory({ studentNo: s.studentNo, fullName: s.fullName })} />
                 <button className="no-print rounded-full p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700" aria-label="Çıkar"
                   onClick={() => onChange(selected.filter((x) => x !== s.studentNo))}>
                   <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5"><path d="M6.3 5.3a1 1 0 0 0-1.4 1.4L8.6 10l-3.7 3.3a1 1 0 1 0 1.4 1.4L10 11.4l3.3 3.3a1 1 0 0 0 1.4-1.4L11.4 10l3.3-3.3a1 1 0 0 0-1.4-1.4L10 8.6 6.3 5.3Z" /></svg>
@@ -580,7 +598,7 @@ function AnswerGrid({ chosen, questionCount, mc }: { chosen: ReportStudent[]; qu
                   return (
                     <div key={s.studentNo} title={`${s.fullName}: ${a.status}`} className="flex items-center justify-center gap-1.5 text-sm">
                       {chosen.length > 1 && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />}
-                      {mc ? (
+                      {mc && (a.status === "Doğru" || a.status === "Yanlış" || a.status === "Boş") ? (
                         <span className={`font-mono font-semibold ${color}`}>
                           {a.given || "—"}{!ok && <span className="text-xs font-normal text-stone-500"> / {a.correct}</span>}
                         </span>

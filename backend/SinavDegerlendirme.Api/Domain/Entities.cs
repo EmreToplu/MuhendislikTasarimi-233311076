@@ -87,8 +87,10 @@ public class CourseInstructor
 // Sınavlar
 // ---------------------------------------------------------------------------
 
-public enum ExamType { Vize = 0, Final = 1, Butunleme = 2 }
-public enum ExamMethod { MultipleChoice = 0, OpenEnded = 1 }
+// [SINAV] Sınav bileşenleri: Vize/Final/Bütünleme bir derste tek kalır; Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir.
+public enum ExamType { Vize = 0, Final = 1, Butunleme = 2, Proje = 3, Odev = 4, Uygulama = 5, KisaSinav = 6 }
+// [SINAV] Karma: ilk K soru çoktan seçmeli (optikten), kalan sorular açık uçlu (elle puan).
+public enum ExamMethod { MultipleChoice = 0, OpenEnded = 1, Mixed = 2 }
 public enum ProjectMode { None = 0, AddOnTop = 1, Include = 2 }
 public enum MatchStatus { None = 0, Exact = 1, Fuzzy = 2, Manual = 3 }
 
@@ -107,8 +109,18 @@ public class Exam
     public int QuestionCount { get; set; }
     public int BookletCount { get; set; } = 1;
 
-    /// <summary>Açık uçlu sınavlarda soru başına puanlar.</summary>
+    /// <summary>
+    /// Soru başına puanlar. Açık uçluda her soru için; karmada tüm sorular için (ilk K çoktan seçmeli);
+    /// çoktan seçmelide boşsa puanlar eşit dağıtılır (TotalPoints / soru sayısı), doluysa soru başına puan [SINAV].
+    /// </summary>
     public double[] QuestionPoints { get; set; } = Array.Empty<double>();
+
+    // [SINAV] Bileşen adı ("Kısa Sınav 1"), aynı türden bileşenlerin sırası ve karma sınavda çoktan seçmeli soru sayısı (K).
+    public string? Title { get; set; }
+    public int Sequence { get; set; }
+    public int McQuestionCount { get; set; }
+    /// <summary>[SINAV] Yükleme anında kullanılan optik şablonun anlık kopyası (JSON); yeniden hesaplama/ayrıştırmada bu kullanılır.</summary>
+    public string? OpticalLayoutJson { get; set; }
 
     // Eski sürümden kalan tekli proje alanları (yalnızca veri taşıma için okunur).
     public ProjectMode ProjectMode { get; set; } = ProjectMode.None;
@@ -227,6 +239,8 @@ public class ExamResult
     public int Blank { get; set; }
 
     public double RawScore { get; set; }
+    /// <summary>[SINAV] Karma sınavda çoktan seçmeli kısmın puanı (otomatik).</summary>
+    public double McScore { get; set; }
     public double? ManualScore { get; set; }
     public string? ManualNote { get; set; }
     /// <summary>Öğrenciye özel bonus (ortak bonusa ek olarak). Negatif olabilir.</summary>

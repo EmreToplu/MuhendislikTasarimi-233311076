@@ -363,11 +363,19 @@ public class AdminController : ControllerBase
         EnsureAdmin();
         var err = GradeCalculator.ValidateWeights(req.MidtermWeight, req.FinalWeight);
         if (err != null) throw ApiException.BadRequest(err);
+        if (!string.IsNullOrWhiteSpace(req.EffectiveYear)) CoursesController.NormalizeYear(req.EffectiveYear); // [SINAV] geçersiz yılı baştan reddet
         var s = await _db.SystemSettings.FirstAsync();
         s.MidtermWeight = req.MidtermWeight;
         s.FinalWeight = req.FinalWeight;
         s.MakeupRule = req.MakeupRule;
         await _db.SaveChangesAsync();
+        // [SINAV] Kural sürümlenir: yürürlük dönemiyle yeni sürüm eklenir, eskisi silinmez; arşivdeki dönemler etkilenmez.
+        var by = await RuleService.UserLabelAsync(_db, User.UserId());
+        await RuleService.AddVersionAsync(_db, RuleVersioning.KindWeights,
+            EvaluationPlans.SerializeWeights(new Dictionary<string, double> { ["Vize"] = req.MidtermWeight, ["Final"] = req.FinalWeight }),
+            req.EffectiveYear, req.EffectiveSemester, by);
+        await RuleService.AddVersionAsync(_db, RuleVersioning.KindMakeup, RuleVersioning.SerializeMakeup(req.MakeupRule),
+            req.EffectiveYear, req.EffectiveSemester, by);
         return NoContent();
     }
 
@@ -407,17 +415,24 @@ public class AdminController : ControllerBase
         scheme.Ranges.AddRange(ranges);
         scheme.Name = req.Name.Trim();
         await _db.SaveChangesAsync();
+        // [SINAV] Seçili şemanın aralıkları değiştiyse yeni sürüm (yürürlük dönemiyle) eklenir
+        if (scheme.IsActive)
+            await RuleService.AddVersionAsync(_db, RuleVersioning.KindGradeScale, RuleVersioning.SerializeRanges(scheme.Ranges),
+                req.EffectiveYear, req.EffectiveSemester, await RuleService.UserLabelAsync(_db, User.UserId()));
         return NoContent();
     }
 
     [HttpPost("grading/schemes/{id:int}/activate")]
-    public async Task<IActionResult> ActivateScheme(int id)
+    public async Task<IActionResult> ActivateScheme(int id, [FromBody] ActivateSchemeRequest? req = null)
     {
         EnsureAdmin();
-        var all = await _db.GradingSchemes.ToListAsync();
+        var all = await _db.GradingSchemes.Include(s => s.Ranges).ToListAsync();
         if (all.All(s => s.Id != id)) throw ApiException.NotFound("Şema bulunamadı.");
         foreach (var s in all) s.IsActive = s.Id == id;
         await _db.SaveChangesAsync();
+        // [SINAV] Şema değişimi de yürürlük dönemiyle sürümlenir
+        await RuleService.AddVersionAsync(_db, RuleVersioning.KindGradeScale, RuleVersioning.SerializeRanges(all.First(s => s.Id == id).Ranges),
+            req?.EffectiveYear, req?.EffectiveSemester, await RuleService.UserLabelAsync(_db, User.UserId()));
         return NoContent();
     }
 

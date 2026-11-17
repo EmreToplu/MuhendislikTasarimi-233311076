@@ -1,10 +1,10 @@
 import { cloneElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
 import { api, download } from "../api/client";
 import type { Course, TermData, TermRow } from "../api/types";
-import { Alert, ErrorText, Logo, PageHeader, Spinner, StatTile, Tooltip, usePrinting } from "../components/ui";
+import { Alert, ErrorText, Logo, Modal, PageHeader, Spinner, StatTile, Tooltip, usePrinting } from "../components/ui";
 import { fmt, letterTooltip } from "../lib/labels";
 
 const BAR = "#60a5fa";     // gök mavisi (rapor sayfasıyla aynı)
@@ -14,7 +14,8 @@ const GRID = "#f1f0ef";
 const AXIS = { fontSize: 11, fill: "#78716c" };
 const TIP = { borderRadius: 8, border: "1px solid #e7e5e4", fontSize: 12 };
 
-type SortKey = "no" | "name" | "midterm" | "final" | "makeup" | "term" | "letter";
+/** "c:<bileşen>" = plan bileşeni sütunu ([SINAV]) */
+type SortKey = "no" | "name" | "midterm" | "final" | "makeup" | "term" | "letter" | `c:${string}`;
 type Filter = { kind: "all" } | { kind: "letter"; letter: string } | { kind: "pass" } | { kind: "fail" };
 
 /** Dönem Değerlendirme: vize + final/bütünleme → dönem puanı → harf notu. */
@@ -27,6 +28,17 @@ export default function TermPage() {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "no", dir: 1 });
   const [dlError, setDlError] = useState<unknown>(null);
   const printing = usePrinting();
+  const qc = useQueryClient();
+  const [finalizeOpen, setFinalizeOpen] = useState(false); // [SINAV] dönem notlarını kesinleştirme
+  const [reason, setReason] = useState("");
+  const finalize = useMutation({
+    mutationFn: () => api.post<TermData>(`/courses/${courseId}/term/finalize`, { reason: reason.trim() || null }),
+    onSuccess: async () => {
+      setFinalizeOpen(false);
+      setReason("");
+      await qc.invalidateQueries({ queryKey: ["term", courseId] });
+    },
+  });
 
   const t = term.data;
 
@@ -61,9 +73,17 @@ export default function TermPage() {
     const v = vals.filter((x): x is number => x !== null);
     return v.length ? { avg: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null;
   };
+  // [SINAV] Plan bileşenleri (Vize, Final, Proje …); eski sunucu yanıtında yoksa Vize + Final
+  const comps = d.components && d.components.length > 0 ? d.components : [
+    { key: "Vize", label: "Vize", weight: d.midtermWeight },
+    { key: "Final", label: "Final", weight: d.finalWeight },
+  ];
+  const cell = (r: TermRow, key: string) =>
+    r.components?.[key] ?? (key === "Vize" ? { score: r.midterm, absent: r.midtermAbsent, registered: true }
+      : key === "Final" ? { score: r.final, absent: r.finalAbsent, registered: true } : { score: null, absent: false, registered: false });
+  const hasFinalComp = comps.some((x) => x.key === "Final");
   const examAverages = [
-    { name: "Vize", ...avgOf(d.rows.map((r) => r.midterm)) },
-    { name: "Final", ...avgOf(d.rows.map((r) => r.final)) },
+    ...comps.map((x) => ({ name: x.label, ...avgOf(d.rows.map((r) => cell(r, x.key).score)) })),
     ...(d.hasMakeup ? [{ name: "Bütünleme", ...avgOf(d.rows.map((r) => r.makeup)) }] : []),
     { name: "Dönem", ...avgOf(termScores) },
   ].map((x) => ({ name: x.name, avg: x.avg === undefined ? 0 : Math.round(x.avg * 100) / 100, n: x.n ?? 0 }));
@@ -92,6 +112,7 @@ export default function TermPage() {
       case "makeup": return r.makeup ?? -1;
       case "term": return r.termScore ?? -1;
       case "letter": return -letterRank(r.letter);
+      default: return k.startsWith("c:") ? cell(r, k.slice(2)).score ?? -1 : "";
     }
   };
   const rows = [...filtered].sort((a, b) => {
@@ -111,6 +132,7 @@ export default function TermPage() {
     }
   };
 
+  const planText = comps.map((x) => `${x.label} %${fmt(x.weight)}`).join(" + ");
   const ruleText = d.makeupRule === "MakeupReplacesFinal"
     ? "Bütünlemeye giren öğrencide bütünleme notu esas alınır"
     : "Final ve bütünlemeden yüksek olan esas alınır";
@@ -142,6 +164,10 @@ export default function TermPage() {
                 </svg>
                 Yazdır
               </button>
+              <button className={d.finalized ? "btn-outline" : "btn-gold"} onClick={() => setFinalizeOpen(true)}
+                title="Dönem notlarını arşivler; sonradan değişen kurallar bu sonucu etkilemez">
+                {d.finalized ? "Yeniden kesinleştir" : "Dönem notlarını kesinleştir"}
+              </button>
               <button className="btn-primary" onClick={excel}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
                   <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
@@ -153,12 +179,35 @@ export default function TermPage() {
         />
         </div>
         <div className="-mt-3 flex flex-wrap items-center gap-2 text-xs text-stone-500 print:mt-0 print:gap-1 print:text-[9px]">
-          <span className="rounded-md bg-stone-100 px-2 py-1">Vize %{fmt(d.midtermWeight)} + {d.hasMakeup ? "Final / Bütünleme" : "Final"} %{fmt(d.finalWeight)}</span>
-          <span className="rounded-md bg-stone-100 px-2 py-1">{ruleText}</span>
-          <span className="rounded-md bg-stone-100 px-2 py-1">Harf notları yönetim panelindeki güncel aralıklara göre</span>
+          <span className="rounded-md bg-stone-100 px-2 py-1">{d.hasMakeup && hasFinalComp ? planText.replace(/Final %/, "Final / Bütünleme %") : planText}</span>
+          {d.customPlan && <span className="rounded-md bg-orange-50 px-2 py-1 text-orange-700">Derse özel değerlendirme planı</span>}
+          {hasFinalComp && <span className="rounded-md bg-stone-100 px-2 py-1">{ruleText}</span>}
+          <span className="rounded-md bg-stone-100 px-2 py-1">
+            {d.finalized ? "Harf notları kesinleştirildiği andaki kurallara göre" : "Harf notları dönemin geçerli kural sürümüne göre"}
+          </span>
         </div>
         <ErrorText error={dlError} />
       </div>
+
+      {/* [SINAV] Kesinleştirme durumu */}
+      {d.finalized && !d.stale && (
+        <Alert kind="success">
+          Dönem notları <b>{d.finalizedAt ? new Date(d.finalizedAt).toLocaleString("tr-TR") : ""}</b> tarihinde{d.finalizedBy ? <> <b>{d.finalizedBy}</b> tarafından</> : ""} kesinleştirildi.
+          Bu sonuç kayıtlı değerlerden okunur; sonradan değiştirilen not kuralları ya da ağırlıklar bu dersi etkilemez.
+          {d.finalizeReason && <> Gerekçe: {d.finalizeReason}</>}
+        </Alert>
+      )}
+      {d.finalized && d.stale && (
+        <Alert kind="warning">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Dönem notları kesinleştirildikten sonra <b>{d.staleCount}</b> öğrencinin notu değişti. Aşağıdaki liste kesinleştirilmiş (kayıtlı) sonuçları gösterir;
+              güncel sonuçlara geçmek için yeniden kesinleştirin (gerekçe zorunludur).
+            </span>
+            <button className="btn-gold btn-sm no-print" onClick={() => setFinalizeOpen(true)}>Yeniden kesinleştir</button>
+          </div>
+        </Alert>
+      )}
 
       {/* Özet */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 print:grid-cols-4 print:gap-2">
@@ -253,9 +302,10 @@ export default function TermPage() {
                 <th className="w-10 text-right text-stone-400">#</th>
                 <SortTh k="no" sort={sort} onSort={toggleSort}>Öğrenci No</SortTh>
                 <SortTh k="name" sort={sort} onSort={toggleSort}>Ad Soyad</SortTh>
-                <SortTh k="midterm" sort={sort} onSort={toggleSort} right>Vize</SortTh>
-                <SortTh k="final" sort={sort} onSort={toggleSort} right>Final</SortTh>
-                <SortTh k="makeup" sort={sort} onSort={toggleSort} right>Bütünleme</SortTh>
+                {comps.map((x) => (
+                  <SortTh key={x.key} k={`c:${x.key}`} sort={sort} onSort={toggleSort} right>{x.label}<span className="ml-0.5 font-normal text-stone-400">%{fmt(x.weight)}</span></SortTh>
+                ))}
+                {hasFinalComp && <SortTh k="makeup" sort={sort} onSort={toggleSort} right>Bütünleme</SortTh>}
                 <SortTh k="term" sort={sort} onSort={toggleSort} right>Dönem puanı</SortTh>
                 <SortTh k="letter" sort={sort} onSort={toggleSort} center>Harf</SortTh>
                 <th className="text-center">Durum</th>
@@ -270,20 +320,24 @@ export default function TermPage() {
                     <td className="text-right text-xs tabular-nums text-stone-400">{i + 1}</td>
                     <td className="font-mono text-stone-600">{r.studentNo}</td>
                     <td className="font-medium text-stone-800">{r.fullName}</td>
-                    <td className="text-right tabular-nums">{score(r.midterm, r.midtermAbsent)}</td>
-                    <td className="text-right tabular-nums">
-                      {r.usedMakeup && r.final !== null
-                        ? <span className="text-stone-400 line-through" title="Bütünleme notu esas alındı">{fmt(r.final)}</span>
-                        : score(r.final, r.finalAbsent)}
-                    </td>
-                    <td className="text-right tabular-nums">
+                    {comps.map((x) => {
+                      const cl = cell(r, x.key);
+                      return (
+                        <td key={x.key} className="text-right tabular-nums">
+                          {x.key === "Final" && r.usedMakeup && r.final !== null
+                            ? <span className="text-stone-400 line-through" title="Bütünleme notu esas alındı">{fmt(r.final)}</span>
+                            : score(cl.score, cl.absent, !cl.registered)}
+                        </td>
+                      );
+                    })}
+                    {hasFinalComp && <td className="text-right tabular-nums">
                       {r.usedMakeup
                         ? <span className="inline-flex items-center gap-1.5" title="Finalin yerine geçti">
                             <span className="rounded bg-sky-50 px-1 text-[10px] font-medium text-sky-700 ring-1 ring-inset ring-sky-200 print:bg-transparent print:px-0 print:text-[8px] print:ring-0">esas</span>
                             {fmt(r.makeup)}
                           </span>
                         : score(r.makeup, r.makeupAbsent, !d.hasMakeup)}
-                    </td>
+                    </td>}
                     <td className="text-right">
                       {graded
                         ? <span className="font-semibold tabular-nums text-stone-900">{r.termScore}</span>
@@ -307,17 +361,43 @@ export default function TermPage() {
                 );
               })}
               {rows.length === 0 && (
-                <tr><td colSpan={9} className="py-8 text-center text-sm text-stone-500">Bu filtreye uyan öğrenci yok.</td></tr>
+                <tr><td colSpan={20} className="py-8 text-center text-sm text-stone-500">Bu filtreye uyan öğrenci yok.</td></tr>
               )}
             </tbody>
           </table>
         </div>
+        {comps.some((x) => !["Vize", "Final"].includes(x.key)) && (
+          <p className="mt-2 text-xs text-stone-500 print:text-[9px]">Aynı türden birden fazla bileşen (ör. kısa sınavlar) kendi içinde ortalaması alınarak tek puan sayılır.</p>
+        )}
         <p className="mt-2 text-xs text-stone-500 print:text-[9px]">
           G = sınava girmedi (0 kabul edilir) · — = sınava kayıtlı değil
-          {d.hasMakeup && <> · Üstü çizili final: bütünleme notu esas alındı</>}
-          {!d.hasMakeup && <> · Bu ders için henüz bütünleme sınavı girilmedi</>}
+          {hasFinalComp && d.hasMakeup && <> · Üstü çizili final: bütünleme notu esas alındı</>}
+          {hasFinalComp && !d.hasMakeup && <> · Bu ders için henüz bütünleme sınavı girilmedi</>}
         </p>
       </section>
+
+      <Modal open={finalizeOpen} title={d.finalized ? "Yeniden kesinleştir" : "Dönem notlarını kesinleştir"} onClose={() => setFinalizeOpen(false)}
+        footer={
+          <>
+            <button className="btn-outline" onClick={() => setFinalizeOpen(false)}>Vazgeç</button>
+            <button className="btn-primary" disabled={finalize.isPending || (d.finalized === true && reason.trim().length < 3)} onClick={() => finalize.mutate()}>
+              {finalize.isPending ? "Kaydediliyor…" : "Kesinleştir"}
+            </button>
+          </>
+        }>
+        <div className="space-y-3">
+          <p className="text-sm text-stone-600">
+            Mevcut dönem puanları ve harf notları, bu dersin dönemindeki not kuralları ve ağırlıklarıyla birlikte kaydedilir.
+            Sonradan yönetim panelinde yapılan ayar değişiklikleri kesinleştirilmiş dersi etkilemez; dönem sayfası ve Excel kayıtlı değerlerden okunur.
+          </p>
+          <div>
+            <label className="label">Gerekçe {d.finalized ? "(zorunlu)" : "(isteğe bağlı)"}</label>
+            <textarea className="input min-h-[80px]" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)}
+              placeholder={d.finalized ? "Örn. Öğrenci itirazı sonrası düzeltilen notlar yansıtıldı." : "Örn. Dönem sonu notları ilan edildi."} />
+          </div>
+          <ErrorText error={finalize.error} />
+        </div>
+      </Modal>
     </div>
   );
 }
