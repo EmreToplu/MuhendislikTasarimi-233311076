@@ -1,0 +1,145 @@
+using SinavDegerlendirme.Api.Domain;
+
+namespace SinavDegerlendirme.Api.Logic;
+
+// [ROLLER] Rol ve erişim kararları: veritabanına dokunmayan saf kurallar (birim testli).
+// CourseAccessService, AdminController vb. gerekli olguları (rol, bölüm, ders rolü) yükleyip bu kurallara sorar.
+
+/// <summary>Karar verilen (ya da hedef) kullanıcı: rol ve bölüm/fakülte bağı.</summary>
+public readonly record struct Subject(UserRole Role, int UserId, int? DepartmentId, int? FacultyId);
+
+/// <summary>Bir dersin kapsamı: bölümü, fakültesi ve kullanıcının dersteki rolü (dersle ilgisi yoksa null).</summary>
+public readonly record struct CourseScope(int? DepartmentId, int? FacultyId, CourseRole? MyRole);
+
+public static class AccessRules
+{
+    /// <summary>Dekanlık: Admin ve Admin + Öğretim Elemanı.</summary>
+    public static bool IsDean(UserRole r) => r is UserRole.Admin or UserRole.AdminInstructor;
+
+    /// <summary>Ders verebilen roller (Admin ders vermez; yalnızca yönetim paneli).</summary>
+    public static bool CanTeach(UserRole r) => r is UserRole.Instructor or UserRole.AdminInstructor or UserRole.DepartmentHead;
+
+    // ------------------------------------------------------------------ Ders erişimi
+
+    /// <summary>Yazma (sınav girişi, puanlama, eşleştirme): yalnızca dersin sorumlusu ya da yardımcısı.</summary>
+    public static bool CanWrite(Subject s, CourseScope c) => c.MyRole != null && CanTeach(s.Role);
+
+    public static bool IsResponsible(Subject s, CourseScope c) => CanWrite(s, c) && c.MyRole == CourseRole.Responsible;
+
+    /// <summary>
+    /// Okuma (ders detayı, rapor, dönem, Excel): yazabilenler + kendi bölümünün dersleri için Bölüm Başkanı +
+    /// kendi fakültesindeki dersler için Dekanlık (raporlama amaçlı).
+    /// </summary>
+    public static bool CanView(Subject s, CourseScope c)
+    {
+        if (CanWrite(s, c)) return true;
+        if (s.Role == UserRole.DepartmentHead)
+            return s.DepartmentId != null && s.DepartmentId == c.DepartmentId;
+        if (IsDean(s.Role))
+            return s.FacultyId != null && s.FacultyId == c.FacultyId;
+        return false;
+    }
+
+    /// <summary>Ders bilgilerini değiştirme / silme: yalnızca sorumlu (yardımcı değil).</summary>
+    public static bool CanEditCourseInfo(Subject s, CourseScope c) => IsResponsible(s, c);
+
+    /// <summary>Yardımcı atama / yetkisini kaldırma: yalnızca sorumlu.</summary>
+    public static bool CanManageAssistants(Subject s, CourseScope c) => IsResponsible(s, c);
+
+    /// <summary>Bölüm başkanı yalnızca kendi bölümündeki derslere öğretim elemanı atayabilir.</summary>
+    public static bool CanAssignInstructors(Subject s, int? courseDepartmentId)
+        => s.Role == UserRole.DepartmentHead && s.DepartmentId != null && s.DepartmentId == courseDepartmentId;
+
+    /// <summary>Hata varsa açıklaması, yoksa null.</summary>
+    public static string? CheckAssistantAssignment(Subject actor, CourseScope course, Subject target, bool targetActive, CourseRole? targetCurrentRole)
+    {
+        if (!CanManageAssistants(actor, course))
+            return "Yardımcıyı yalnızca dersin sorumlu öğretim elemanı atayabilir.";
+        if (target.UserId == actor.UserId) return "Kendinizi yardımcı olarak atayamazsınız.";
+        if (!targetActive) return "Pasif bir kullanıcı yardımcı olarak atanamaz.";
+        if (!CanTeach(target.Role)) return "Yönetici hesabı derse yardımcı olarak atanamaz.";
+        if (targetCurrentRole == CourseRole.Responsible) return "Bu kullanıcı zaten dersin sorumlu öğretim elemanı.";
+        if (targetCurrentRole == CourseRole.Assistant) return "Bu kullanıcı zaten dersin yardımcısı.";
+        return null;
+    }
+
+    // ------------------------------------------------------------------ Kullanıcı yönetimi
+
+    private static bool SameFacultyOrUnknown(Subject a, Subject b) => a.FacultyId == null || b.FacultyId == null || a.FacultyId == b.FacultyId;
+
+    /// <summary>
+    /// Admin: kendi fakültesindeki herkes. Admin + Öğretim Elemanı: yalnızca öğretim elemanı rolündekiler.
+    /// Bölüm Başkanı: yalnızca kendi bölümündeki öğretim elemanları (kurumsal kimlik servisi yokken hesap yönetimi).
+    /// allowSelf: kullanıcı kendi bilgilerini düzenleyebilir.
+    /// </summary>
+    public static bool CanManageUser(Subject actor, Subject target, bool allowSelf = false)
+    {
+        if (allowSelf && actor.UserId == target.UserId && (IsDean(actor.Role) || actor.Role == UserRole.DepartmentHead)) return true;
+        return actor.Role switch
+        {
+            UserRole.Admin => SameFacultyOrUnknown(actor, target),
+            UserRole.AdminInstructor => target.Role == UserRole.Instructor && SameFacultyOrUnknown(actor, target),
+            UserRole.DepartmentHead => target.Role == UserRole.Instructor && actor.DepartmentId != null && target.DepartmentId == actor.DepartmentId,
+            _ => false
+        };
+    }
+
+    /// <summary>Bir bölüm başkanı olarak atanabilecek roller (dekanlık hesapları başkan yapılamaz).</summary>
+    public static bool CanBecomeDepartmentHead(UserRole r) => r is UserRole.Instructor or UserRole.DepartmentHead;
+
+    // ------------------------------------------------------------------ Bölüm paneli / denetim
+
+    /// <summary>Bölüm panosunu görme: kendi bölümü (başkan) ya da kendi fakültesindeki bölümler (dekanlık).</summary>
+    public static bool CanViewDepartment(Subject s, int departmentId, int departmentFacultyId)
+    {
+        if (s.Role == UserRole.DepartmentHead) return s.DepartmentId == departmentId;
+        if (IsDean(s.Role)) return s.FacultyId == null || s.FacultyId == departmentFacultyId;
+        return false;
+    }
+
+    /// <summary>İşlem kayıtları: dekanlık hepsini, bölüm başkanı yalnızca kendi bölümüyle ilgili kayıtları görür.</summary>
+    public static bool CanViewAuditEntry(Subject s, int? entryDepartmentId)
+    {
+        if (IsDean(s.Role)) return true;
+        return s.Role == UserRole.DepartmentHead && s.DepartmentId != null && entryDepartmentId == s.DepartmentId;
+    }
+
+    // ------------------------------------------------------------------ Akademik dönem
+
+    /// <summary>Yalnızca açık dönemde sınav oluşturulur ve not değiştirilir.</summary>
+    public static bool IsTermWritable(TermStatus status) => status == TermStatus.Open;
+
+    /// <summary>Açık → Kapalı → (yeniden Açık) ; Açık/Kapalı → Arşiv. Arşivden geri dönüş yoktur.</summary>
+    public static bool CanTransition(TermStatus from, TermStatus to) => (from, to) switch
+    {
+        (TermStatus.Open, TermStatus.Closed) => true,
+        (TermStatus.Closed, TermStatus.Open) => true,
+        (TermStatus.Open, TermStatus.Archived) => true,
+        (TermStatus.Closed, TermStatus.Archived) => true,
+        _ => false
+    };
+}
+
+/// <summary>Bölüm kodu üretimi (saf).</summary>
+public static class OrgRules
+{
+    /// <summary>"Bilgisayar Mühendisliği Bölümü" → "BMB"; Türkçe harfler ASCII'ye çevrilir. Çakışırsa sayı eklenir.</summary>
+    public static string MakeCode(string name, IEnumerable<string> existing)
+    {
+        const string tr = "çğıöşüÇĞİÖŞÜ", ascii = "cgiosuCGIOSU";
+        var letters = (name ?? "").Split(new[] { ' ', '-', '/' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w[0])
+            .Select(ch => { var i = tr.IndexOf(ch); return i >= 0 ? ascii[i] : ch; })
+            .Where(ch => ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z')
+            .Select(char.ToUpperInvariant).Take(6).ToArray();
+        var baseCode = letters.Length == 0 ? "BOL" : new string(letters);
+        var used = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+        var code = baseCode;
+        for (int n = 2; used.Contains(code); n++) code = baseCode + n;
+        return code;
+    }
+
+    /// <summary>Bölüm adı karşılaştırma anahtarı: boşluk ve büyük/küçük harf duyarsız.</summary>
+    public static string NameKey(string name)
+        => string.Join(' ', (name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+}

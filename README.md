@@ -63,10 +63,11 @@ Tarayıcıda **http://localhost:5173** adresini açın. `/api` istekleri otomati
 
 ## 3. Varsayılan hesaplar
 
-İlk girişte her kullanıcıdan yeni şifre belirlemesi istenir.
+İlk kurulumda (veritabanında hiç kullanıcı yokken) iki hesap oluşturulur: `admin@selcuk.edu.tr` (Dekanlık Yönetimi) ve `ogretim@selcuk.edu.tr` (örnek Öğretim Elemanı). Tahmin edilebilir varsayılan şifre kullanılmaz: şifreler **rastgele üretilir ve API günlüğüne yalnızca bir kez yazılır** (`docker compose logs api` ya da API'nin çalıştığı terminal). İlk girişte yeni şifre belirlemeniz istenir.
 
-| Rol | E-posta | İlk şifre |
-|---|---|---|
+Yeni kullanıcı eklendiğinde ve şifre sıfırlama talebi onaylandığında da 12 karakterlik rastgele geçici şifre üretilir; yönetici ya da bölüm başkanı bu şifreyi yalnızca bir kez görür ve kullanıcıya iletir. Yeni şifre en az 8 karakter olmalı, en az bir harf ve bir rakam içermelidir. Günlükteki şifre kaybolursa `sifre-sifirla.sql` dosyasındaki yönergeyi izleyin.
+
+---|---|---|
 | Admin (yalnızca yönetim paneli) | `admin@selcuk.edu.tr` | `admin00001*` |
 | Öğretim Üyesi | `ogretim@selcuk.edu.tr` | `ogretim12345*` |
 

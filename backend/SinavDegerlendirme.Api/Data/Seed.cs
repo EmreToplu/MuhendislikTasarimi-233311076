@@ -9,13 +9,35 @@ public static class Seed
 {
     public static async Task RunAsync(AppDbContext db, ILogger logger)
     {
+        // [ROLLER] Fakülte (taşıma adımı yoksa burada da güvenceye alınır)
+        var faculty = await RolesMigration.EnsureFacultyAsync(db);
+
+        // [ROLLER] İlk kurulum (hiç kullanıcı yokken): rastgele geçici şifreler üretilir ve API günlüğüne BİR KEZ yazılır.
+        // Mevcut veritabanındaki hesaplara dokunulmaz. Tahmin edilebilir varsayılan şifre kullanılmaz.
         if (!await db.Users.AnyAsync())
         {
-            db.Users.Add(NewUser("Sistem Yöneticisi", "admin@selcuk.edu.tr", "00001", UserRole.Admin));
-            var demo = NewUser("Örnek Öğretim Üyesi", "ogretim@selcuk.edu.tr", "12345", UserRole.Instructor);
+            var adminPw = PasswordRules.GenerateTemporaryPassword();
+            var demoPw = PasswordRules.GenerateTemporaryPassword();
+            var admin = NewUser("Sistem Yöneticisi", "admin@selcuk.edu.tr", "00001", UserRole.Admin, adminPw, faculty.Id);
+            var demo = NewUser("Örnek Öğretim Üyesi", "ogretim@selcuk.edu.tr", "12345", UserRole.Instructor, demoPw, faculty.Id);
             demo.Title = "Dr. Öğr. Üyesi";
-            db.Users.Add(demo);
-            logger.LogInformation("Varsayılan kullanıcılar oluşturuldu: admin@selcuk.edu.tr / admin00001*  ve  ogretim@selcuk.edu.tr / ogretim12345*");
+            db.Users.AddRange(admin, demo);
+            logger.LogWarning("""
+                ============================================================
+                İLK KURULUM — geçici şifreler (yalnızca şimdi bir kez yazılır, ilk girişte değiştirilecek):
+                  admin@selcuk.edu.tr   : {AdminPassword}
+                  ogretim@selcuk.edu.tr : {DemoPassword}
+                Şifreyi kaybederseniz sifre-sifirla.sql dosyasını kullanın.
+                ============================================================
+                """, adminPw, demoPw);
+        }
+
+        // [ROLLER] Akademik dönemler: içinde bulunulan yıl için hiç dönem yoksa Güz ve Bahar açık olarak oluşturulur
+        var year = Controllers.CoursesController.CurrentAcademicYear();
+        if (!await db.AcademicTerms.AnyAsync(t => t.Year == year))
+        {
+            db.AcademicTerms.Add(new AcademicTerm { Year = year, Semester = Semester.Guz, Status = TermStatus.Open });
+            db.AcademicTerms.Add(new AcademicTerm { Year = year, Semester = Semester.Bahar, Status = TermStatus.Open });
         }
 
         if (!await db.SystemSettings.AnyAsync())
@@ -66,14 +88,15 @@ public static class Seed
         await db.SaveChangesAsync();
     }
 
-    private static User NewUser(string name, string email, string staffNo, UserRole role) => new()
+    private static User NewUser(string name, string email, string staffNo, UserRole role, string password, int facultyId) => new()
     {
         FullName = name,
         Email = email,
         StaffNo = staffNo,
         Role = role,
+        FacultyId = facultyId,
         MustChangePassword = true,
-        PasswordHash = BCrypt.Net.BCrypt.HashPassword(PasswordRules.DefaultPassword(email, staffNo)),
+        PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
     };
 
     private static GradeRange R(string letter, int min, int max, string desc, double coef)

@@ -1,0 +1,95 @@
+// [ROLLER] Roller, organizasyon, dönem, denetim ve bölüm paneli tipleri.
+import type { ExamMethod, ExamType, Semester, UserRole } from "./types";
+
+export type CourseRole = "Responsible" | "Assistant";
+export type TermStatus = "Open" | "Closed" | "Archived";
+
+export interface Assistant {
+  userId: number;
+  displayName: string;
+  email: string;
+  staffNo: string;
+  departmentName: string | null;
+  assignedAt: string;
+  assignedBy: string | null;
+}
+export interface AssistantCandidate {
+  userId: number;
+  displayName: string;
+  email: string;
+  staffNo: string;
+  departmentName: string | null;
+}
+
+export interface Faculty { id: number; name: string; code: string }
+export interface Department {
+  id: number;
+  facultyId: number;
+  name: string;
+  code: string;
+  headUserId: number | null;
+  headName: string | null;
+  courseCount: number;
+  userCount: number;
+}
+export interface Organization { faculty: Faculty; departments: Department[] }
+export interface HeadCandidate { userId: number; displayName: string; email: string; role: UserRole; departmentId: number | null }
+
+export interface AcademicTerm {
+  id: number;
+  year: string;
+  semester: Semester;
+  status: TermStatus;
+  openedAt: string;
+  closedAt: string | null;
+  archivedAt: string | null;
+  courseCount: number;
+}
+
+export interface AuditLog {
+  id: number;
+  at: string;
+  userId: number | null;
+  userName: string;
+  action: string;
+  entity: string;
+  entityId: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  reason: string | null;
+  ip: string | null;
+  departmentId: number | null;
+}
+export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }
+
+export interface DeptInstructor { userId: number; displayName: string; email: string; role: CourseRole }
+export interface DeptExam {
+  examId: number;
+  type: ExamType;
+  method: ExamMethod;
+  completedStep: number;
+  isCompleted: boolean;
+  studentCount: number;
+  average: number | null;
+}
+export interface DeptCourse {
+  id: number;
+  code: string;
+  name: string;
+  academicYear: string;
+  semester: Semester;
+  classLevel: string;
+  instructors: DeptInstructor[];
+  exams: DeptExam[];
+  canEvaluateTerm: boolean;
+}
+export interface DeptPerson { userId: number; displayName: string; email: string; role: UserRole }
+export interface DeptOverview {
+  department: Department;
+  facultyName: string;
+  year: string;
+  years: string[];
+  courses: DeptCourse[];
+  people: DeptPerson[];
+  canAssign: boolean;
+}

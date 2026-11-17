@@ -6,6 +6,7 @@ import type { Course, Exam, ExamMethod, ExamSummary, ExamType } from "../api/typ
 import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
 import { CourseFormModal } from "../components/CourseFormModal";
 import { OutcomesModal } from "../components/OutcomesModal";
+import { AssistantsModal } from "../components/AssistantsModal"; // [ROLLER]
 import { errorText, useConfirm, useToast } from "../components/feedback";
 import { clearDraft } from "./exam/draft";
 import { examTypeLabel, fmt, methodLabel, semesterLabel } from "../lib/labels";
@@ -18,32 +19,51 @@ export default function CoursePage() {
   const [startType, setStartType] = useState<ExamType | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [outcomesOpen, setOutcomesOpen] = useState(false);
+  const [assistantsOpen, setAssistantsOpen] = useState(false); // [ROLLER]
 
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => api.get<Course>(`/courses/${courseId}`) });
 
   if (course.isLoading) return <Spinner />;
   if (course.error) return <ErrorText error={course.error} />;
   const c = course.data!;
+  // [ROLLER] yazma: sorumlu/yardımcı; sorumlu: ders bilgisi ve yardımcı yönetimi; diğerleri (bölüm başkanı, dekanlık) salt-okuma
+  const canWrite = c.canWrite ?? true;
+  const isResponsible = c.isResponsible ?? true;
+  const backTo = canWrite ? "/panel" : "/bolum";
 
   return (
     <div>
-      <Link to="/panel" className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900"><span aria-hidden>←</span> Ders Panosu</Link>
+      <Link to={backTo} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900"><span aria-hidden>←</span> {backTo === "/bolum" ? "Bölüm Paneli" : "Ders Panosu"}</Link>
       <PageHeader
         title={<>{c.code} · {c.name}</>}
-        subtitle={[`${c.academicYear} ${semesterLabel[c.semester]} dönemi`, c.department, c.educationType, c.classLevel && (/^\d$/.test(c.classLevel) ? `${c.classLevel}. sınıf` : c.classLevel), `Eğitmen: ${c.instructors.join(", ")}`].filter(Boolean).join(" · ")}
+        subtitle={[`${c.academicYear} ${semesterLabel[c.semester]} dönemi`, c.department, c.educationType, c.classLevel && (/^\d$/.test(c.classLevel) ? `${c.classLevel}. sınıf` : c.classLevel), `Öğretim elemanı: ${c.instructors.join(", ")}`].filter(Boolean).join(" · ")}
         actions={
           <>
-            <button className="btn-outline" onClick={() => setInfoOpen(true)}>Ders bilgileri</button>
-            <button className="btn-outline" onClick={() => setOutcomesOpen(true)}>
+            {isResponsible && <button className="btn-outline" onClick={() => setInfoOpen(true)}>Ders bilgileri</button>}
+            {isResponsible && (
+              <button className="btn-outline" onClick={() => setAssistantsOpen(true)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-orange-600" aria-hidden>
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+                Yardımcılar
+              </button>
+            )}
+            {canWrite && <button className="btn-outline" onClick={() => setOutcomesOpen(true)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-orange-600" aria-hidden>
                 <path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" />
               </svg>
               Öğrenim çıktıları
-            </button>
+            </button>}
           </>
         }
       />
-      {!c.department && (
+      {c.myRole === "Assistant" && (
+        <div className="mb-6"><Alert kind="info">Bu derse <b>yardımcı öğretim elemanı</b> olarak atandınız: sınav, puanlama, eşleştirme ve rapor işlemlerini yapabilirsiniz; ders bilgilerini değiştiremez ve yardımcı atayamazsınız.</Alert></div>
+      )}
+      {!canWrite && (
+        <div className="mb-6"><Alert kind="info">Bu ders <b>salt-okuma</b> olarak görüntüleniyor. Sınav girişi ve not işlemlerini yalnızca dersin sorumlu ya da yardımcı öğretim elemanı yapabilir.</Alert></div>
+      )}
+      {canWrite && !c.department && (
         <div className="mb-6">
           <Alert kind="info">
             Sınav analiz raporunun (Excel) başlığı için bölüm, öğretim türü ve sınıf bilgilerini tamamlayın.{" "}
@@ -51,12 +71,13 @@ export default function CoursePage() {
           </Alert>
         </div>
       )}
-      <CourseFormModal open={infoOpen} onClose={() => setInfoOpen(false)} year={c.academicYear} course={c} />
-      <OutcomesModal courseId={c.id} open={outcomesOpen} onClose={() => setOutcomesOpen(false)} />
+      {isResponsible && <CourseFormModal open={infoOpen} onClose={() => setInfoOpen(false)} year={c.academicYear} course={c} />}
+      {canWrite && <OutcomesModal courseId={c.id} open={outcomesOpen} onClose={() => setOutcomesOpen(false)} />}
+      {isResponsible && <AssistantsModal courseId={c.id} open={assistantsOpen} onClose={() => setAssistantsOpen(false)} />}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {EXAM_TYPES.map((t) => (
-          <ExamCard key={t} type={t} exam={c.exams.find((e) => e.type === t)} onStart={() => setStartType(t)} />
+          <ExamCard key={t} type={t} exam={c.exams.find((e) => e.type === t)} onStart={() => setStartType(t)} readOnly={!canWrite} />
         ))}
         <TermCard course={c} />
       </div>
@@ -70,7 +91,7 @@ export default function CoursePage() {
   );
 }
 
-function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary; onStart: () => void }) {
+function ExamCard({ type, exam, onStart, readOnly = false }: { type: ExamType; exam?: ExamSummary; onStart: () => void; readOnly?: boolean }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -115,13 +136,13 @@ function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary;
             {exam.average !== null && <p>Sınıf ortalaması: <b className="text-brand-dark">{fmt(exam.average)}</b></p>}
           </>
         ) : (
-          <p>Sınav sonuçlarını girmek için yeni giriş başlatın.</p>
+          <p>{readOnly ? "Bu sınav için henüz giriş yapılmadı." : "Sınav sonuçlarını girmek için yeni giriş başlatın."}</p>
         )}
       </div>
       <div className="mt-4 flex flex-col gap-2">
         {/* Giriş yapıldıktan sonra yeni giriş açılamaz; yalnızca düzenlenir */}
-        {!exam && <button className="btn-gold" onClick={onStart}>+ Yeni sınav girişi</button>}
-        {exam && (
+        {!exam && !readOnly && <button className="btn-gold" onClick={onStart}>+ Yeni sınav girişi</button>}
+        {exam && !readOnly && (
           <button className="btn-outline" onClick={() => navigate(`/sinav/${exam.id}`)}>
             {exam.isCompleted ? "Sınavı düzenle" : "Girişe devam et"}
           </button>
@@ -129,7 +150,7 @@ function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary;
         {exam?.isCompleted && (
           <button className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>
         )}
-        {exam && !exam.isCompleted && (
+        {exam && !exam.isCompleted && !readOnly && (
           <button className="btn-danger" disabled={reset.isPending} onClick={askReset}>
             {reset.isPending ? "Sıfırlanıyor…" : "Girişi sıfırla"}
           </button>

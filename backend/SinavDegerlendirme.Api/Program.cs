@@ -59,6 +59,11 @@ builder.Services.AddScoped<TermService>();
 builder.Services.AddScoped<ExcelReportService>();
 builder.Services.AddScoped<AutoMatchService>();
 builder.Services.AddScoped<ExamAnalysisService>();
+// [ROLLER]
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<TermGuard>();
+builder.Services.AddScoped<OrganizationService>();
 
 // Google Gemini (öğrenme çıktısı otomatik eşleştirme). Anahtar: .env → GEMINI_API_KEY (bkz. README)
 builder.Services.AddSingleton(builder.Configuration.GetSection("Gemini").Get<GeminiOptions>() ?? new GeminiOptions());

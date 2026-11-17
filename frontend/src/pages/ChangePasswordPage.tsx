@@ -16,6 +16,8 @@ export default function ChangePasswordPage() {
   if (!user) return <Navigate to="/giris" replace />;
 
   const mismatch = again.length > 0 && next !== again;
+  // [ROLLER] şifre kuralı: en az 8 karakter, harf + rakam
+  const weak = next.length > 0 && (next.length < 8 || !/\p{L}/u.test(next) || !/\d/.test(next));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -40,14 +42,14 @@ export default function ChangePasswordPage() {
       <form onSubmit={submit} className="space-y-5">
         <AuthField id="current" label="Mevcut şifre" icon="lock" type="password" required autoFocus
           value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
-        <AuthField id="next" label="Yeni şifre" icon="lock" type="password" required minLength={6}
-          value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" hint="En az 6 karakter." />
+        <AuthField id="next" label="Yeni şifre" icon="lock" type="password" required minLength={8}
+          value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" error={weak ? "Şifre en az 8 karakter olmalı; harf ve rakam içermelidir." : undefined} hint="En az 8 karakter; en az bir harf ve bir rakam içermelidir." />
         <AuthField id="again" label="Yeni şifre (tekrar)" icon="lock" type="password" required
           value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password"
           error={mismatch ? "Şifreler aynı değil." : undefined} />
         <AuthError error={error} />
         <div className="pt-1">
-          <AuthButton busy={busy} disabled={mismatch}>Şifreyi kaydet</AuthButton>
+          <AuthButton busy={busy} disabled={mismatch || weak}>Şifreyi kaydet</AuthButton>
         </div>
       </form>
       <button type="button" onClick={logout} className="mt-6 text-sm font-medium text-stone-500 transition hover:text-stone-900">

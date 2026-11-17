@@ -1,0 +1,42 @@
+using SinavDegerlendirme.Api.Domain;
+
+namespace SinavDegerlendirme.Api.Dtos;
+
+// [ROLLER] Yardımcı öğretim elemanı, organizasyon, dönem, denetim ve bölüm paneli DTO'ları.
+
+// ---------------------------------------------------------------- Yardımcı öğretim elemanı
+public record AssistantDto(int UserId, string DisplayName, string Email, string StaffNo, string? DepartmentName,
+    DateTime AssignedAt, string? AssignedBy);
+public record AddAssistantRequest(int UserId);
+public record AssistantCandidateDto(int UserId, string DisplayName, string Email, string StaffNo, string? DepartmentName);
+
+// ---------------------------------------------------------------- Fakülte / bölüm
+public record FacultyDto(int Id, string Name, string Code);
+public record DepartmentDto(int Id, int FacultyId, string Name, string Code, int? HeadUserId, string? HeadName, int CourseCount, int UserCount);
+public record OrganizationDto(FacultyDto Faculty, List<DepartmentDto> Departments);
+public record SaveFacultyRequest(string Name, string? Code);
+public record SaveDepartmentRequest(string Name, string? Code);
+public record SetHeadRequest(int? UserId);
+/// <summary>Bölüm başkanı atanabilecek kullanıcılar (öğretim elemanları).</summary>
+public record HeadCandidateDto(int UserId, string DisplayName, string Email, UserRole Role, int? DepartmentId);
+
+// ---------------------------------------------------------------- Akademik dönem
+public record AcademicTermDto(int Id, string Year, Semester Semester, TermStatus Status, DateTime OpenedAt,
+    DateTime? ClosedAt, DateTime? ArchivedAt, int CourseCount);
+public record OpenTermRequest(string Year, Semester Semester);
+public record SetTermStatusRequest(TermStatus Status, string? Reason);
+
+// ---------------------------------------------------------------- Denetim kaydı
+public record AuditLogDto(long Id, DateTime At, int? UserId, string UserName, string Action, string Entity, string? EntityId,
+    string? OldValue, string? NewValue, string? Reason, string? Ip, int? DepartmentId);
+public record PagedDto<T>(List<T> Items, int Total, int Page, int PageSize);
+
+// ---------------------------------------------------------------- Bölüm paneli (/bolum)
+public record DeptInstructorDto(int UserId, string DisplayName, string Email, CourseRole Role);
+public record DeptExamDto(int ExamId, ExamType Type, ExamMethod Method, int CompletedStep, bool IsCompleted, int StudentCount, double? Average);
+public record DeptCourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester, string ClassLevel,
+    List<DeptInstructorDto> Instructors, List<DeptExamDto> Exams, bool CanEvaluateTerm);
+public record DeptPersonDto(int UserId, string DisplayName, string Email, UserRole Role);
+public record DeptOverviewDto(DepartmentDto Department, string FacultyName, string Year, List<string> Years,
+    List<DeptCourseDto> Courses, List<DeptPersonDto> People, bool CanAssign);
+public record SetCourseInstructorsRequest(List<int> UserIds);

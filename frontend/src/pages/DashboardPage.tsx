@@ -132,7 +132,12 @@ function CourseCard({ course }: { course: Course }) {
           </span>
         </div>
         <h2 className="mt-3 group-hover:underline">{course.name}</h2>
-        {!course.isMine && <p className="mt-1 text-xs text-stone-500">Eğitmen: {course.instructors.join(", ")}</p>}
+        {/* [ROLLER] yardımcı olarak atanılan derslerde rozet */}
+        {course.myRole === "Assistant" && (
+          <span className="badge mt-2 bg-sky-50 text-sky-700 ring-1 ring-sky-200">Yardımcı olarak atandınız</span>
+        )}
+        {!course.isMine && <p className="mt-1 text-xs text-stone-500">Öğretim elemanı: {course.instructors.join(", ")}</p>}
+        {course.myRole === "Assistant" && course.instructors.length > 0 && <p className="mt-1 text-xs text-stone-500">Sorumlu: {course.instructors.join(", ")}</p>}
         <div className="mt-4 flex flex-wrap gap-1.5">
           {(["Vize", "Final", "Butunleme"] as const).map((t) => {
             const ex = course.exams.find((e) => e.type === t);

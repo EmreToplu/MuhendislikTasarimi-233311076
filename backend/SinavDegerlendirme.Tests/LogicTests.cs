@@ -300,10 +300,6 @@ public class GradeAndTermTests
 public class PasswordAndStatsTests
 {
     [Fact]
-    public void Varsayilan_sifre_kurali()
-        => Assert.Equal("ali12345*", PasswordRules.DefaultPassword("ali@selcuk.edu.tr", "12345"));
-
-    [Fact]
     public void Istatistikler_dogru_hesaplanir()
     {
         var s = Statistics.Summarize(new List<double> { 40, 60, 80, 100 });

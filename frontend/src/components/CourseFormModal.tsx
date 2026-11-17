@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Course, Semester } from "../api/types";
+import type { Department } from "../api/rolesTypes"; // [ROLLER]
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "./feedback";
 import { ErrorText, Modal } from "./ui";
@@ -47,6 +48,7 @@ export function CourseFormModal({ open, onClose, year, course, onSaved }: {
     name: course?.name ?? "",
     semester: (course?.semester ?? (new Date().getMonth() >= 1 && new Date().getMonth() <= 6 ? "Bahar" : "Guz")) as Semester,
     department: course?.department || lastDept(),
+    departmentId: course?.departmentId ? String(course.departmentId) : "", // [ROLLER] "" = seçilmedi, "other" = listede yok
     educationType: course?.educationType || EDUCATION_TYPES[0],
     classLevel: course?.classLevel || "1",
     title: user?.title || "",
@@ -57,11 +59,27 @@ export function CourseFormModal({ open, onClose, year, course, onSaved }: {
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (patch: Partial<typeof f>) => setF((p) => ({ ...p, ...patch }));
+
+  // [ROLLER] Bölüm listesi (fakülte tanımlı bölümler). Yeni derste kullanıcının bölümü / son kullanılan bölüm varsayılan seçilir.
+  const depts = useQuery({ queryKey: ["org-departments"], queryFn: () => api.get<Department[]>("/organization/departments"), enabled: open });
+  const deptList = depts.data ?? [];
+  useEffect(() => {
+    if (!open || !depts.data || f.departmentId) return;
+    const key = (x: string) => x.trim().toLocaleLowerCase("tr");
+    const byText = depts.data.find((d) => key(d.name) === key(f.department));
+    const mine = depts.data.find((d) => d.id === user?.departmentId);
+    const pick = byText ?? (edit ? undefined : mine);
+    if (pick) setF((p) => ({ ...p, departmentId: String(pick.id), department: pick.name }));
+    else if (edit && f.department) setF((p) => ({ ...p, departmentId: "other" }));
+  }, [open, depts.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const valid = f.code.trim() && f.name.trim() && f.department.trim() && f.title.trim();
+  const useList = deptList.length > 0;
 
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...f };
+      const { departmentId, ...rest } = f;
+      const id = departmentId && departmentId !== "other" ? Number(departmentId) : null;
+      const body = { ...rest, departmentId: id };
       return edit ? api.put<Course>(`/courses/${course!.id}`, body) : api.post<Course>("/courses", body);
     },
     onSuccess: async (saved) => {
@@ -129,7 +147,25 @@ export function CourseFormModal({ open, onClose, year, course, onSaved }: {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="label">Bölüm</label>
-              <input className="input" value={f.department} onChange={(e) => set({ department: e.target.value })} placeholder="Bilgisayar Mühendisliği" />
+              {useList ? (
+                <>
+                  <select className="input" value={f.departmentId}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      const d = deptList.find((x) => String(x.id) === v);
+                      set({ departmentId: v, department: d ? d.name : v === "other" ? "" : f.department });
+                    }}>
+                    <option value="">Bölüm seçin…</option>
+                    {deptList.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    <option value="other">Listede yok (elle yaz)</option>
+                  </select>
+                  {f.departmentId === "other" && (
+                    <input className="input mt-2" value={f.department} onChange={(e) => set({ department: e.target.value })} placeholder="Bölüm adı" />
+                  )}
+                </>
+              ) : (
+                <input className="input" value={f.department} onChange={(e) => set({ department: e.target.value })} placeholder="Bilgisayar Mühendisliği" />
+              )}
             </div>
             <div>
               <label className="label">Öğretim türü</label>

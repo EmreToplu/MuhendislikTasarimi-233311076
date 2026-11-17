@@ -5,7 +5,8 @@ namespace SinavDegerlendirme.Api.Dtos;
 
 // ---------------------------------------------------------------- Kimlik
 public record LoginRequest(string Email, string Password);
-public record UserInfo(int Id, string FullName, string Email, string StaffNo, string Title, UserRole Role, bool MustChangePassword);
+public record UserInfo(int Id, string FullName, string Email, string StaffNo, string Title, UserRole Role, bool MustChangePassword,
+    int? DepartmentId = null /* [ROLLER] */);
 public record LoginResponse(string Token, UserInfo User);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public record ForgotPasswordRequest(string Email);
@@ -17,11 +18,14 @@ public record ExamSummaryDto(int Id, ExamType Type, ExamMethod Method, int Compl
 
 public record CourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester,
     string Department, string EducationType, string ClassLevel,
-    List<string> Instructors, List<ExamSummaryDto> Exams, bool CanEvaluateTerm, bool IsMine);
+    List<string> Instructors, List<ExamSummaryDto> Exams, bool CanEvaluateTerm, bool IsMine,
+    // [ROLLER] MyRole: Responsible/Assistant (dersi verenler) ya da null (yalnızca görüntüleyen: bölüm başkanı / dekanlık)
+    CourseRole? MyRole = null, bool CanWrite = true, bool IsResponsible = false, int? DepartmentId = null);
 
 /// <summary>Ders ekleme/düzenleme. Title: dersi açan öğretim üyesinin unvanı (kullanıcıya kaydedilir).</summary>
 public record CreateCourseRequest(string Code, string Name, string AcademicYear, Semester Semester,
-    string? Department, string? EducationType, string? ClassLevel, string? Title);
+    string? Department, string? EducationType, string? ClassLevel, string? Title,
+    int? DepartmentId = null /* [ROLLER] */);
 public record CreateExamRequest(ExamType Type, ExamMethod Method);
 
 // ---------------------------------------------------------------- Sınav
@@ -127,15 +131,15 @@ public record PasswordRequestDto(int Id, int UserId, string FullName, string Ema
 public record ApproveResultDto(string NewPassword);
 
 public record AdminUserDto(int Id, string FullName, string Email, string StaffNo, string Title, UserRole Role, bool IsActive,
-    bool MustChangePassword, List<int> CourseIds);
+    bool MustChangePassword, List<int> CourseIds, int? DepartmentId = null /* [ROLLER] */);
 
-public record SaveUserRequest(string FullName, string Email, string StaffNo, UserRole Role, string? Title);
+public record SaveUserRequest(string FullName, string Email, string StaffNo, UserRole Role, string? Title, int? DepartmentId = null /* [ROLLER] */);
 public record CreateUserResultDto(AdminUserDto User, string InitialPassword);
 public record SetRoleRequest(UserRole Role);
 public record SetCoursesRequest(List<int> CourseIds);
 public record DeleteUserResultDto(bool Deactivated);
 
-public record AdminCourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester);
+public record AdminCourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester, int? DepartmentId = null /* [ROLLER] */);
 
 public record GradingSchemeDto(int Id, string Name, bool IsActive, List<GradeRangeDto> Ranges);
 public record GradingDto(double MidtermWeight, double FinalWeight, MakeupRule MakeupRule, List<GradingSchemeDto> Schemes);

@@ -1,6 +1,7 @@
 // Sunucu (ASP.NET Core) DTO'larının TypeScript karşılıkları.
+import type { CourseRole } from "./rolesTypes"; // [ROLLER]
 
-export type UserRole = "Admin" | "AdminInstructor" | "Instructor";
+export type UserRole = "Admin" | "AdminInstructor" | "Instructor" | "DepartmentHead"; // [ROLLER] DepartmentHead eklendi
 export type ExamType = "Vize" | "Final" | "Butunleme";
 export type ExamMethod = "MultipleChoice" | "OpenEnded";
 export type ProjectMode = "None" | "AddOnTop" | "Include";
@@ -17,6 +18,7 @@ export interface UserInfo {
   title: string;
   role: UserRole;
   mustChangePassword: boolean;
+  departmentId?: number | null; // [ROLLER]
 }
 export interface LoginResponse { token: string; user: UserInfo }
 
@@ -44,6 +46,11 @@ export interface Course {
   exams: ExamSummary[];
   canEvaluateTerm: boolean;
   isMine: boolean;
+  // [ROLLER] myRole: dersi veren (Sorumlu / Yardımcı) ya da null (yalnızca görüntüleyen: bölüm başkanı, dekanlık)
+  myRole?: CourseRole | null;
+  canWrite?: boolean;
+  isResponsible?: boolean;
+  departmentId?: number | null;
 }
 
 export interface Exam {
@@ -294,8 +301,9 @@ export interface AdminUser {
   isActive: boolean;
   mustChangePassword: boolean;
   courseIds: number[];
+  departmentId?: number | null; // [ROLLER]
 }
-export interface AdminCourse { id: number; code: string; name: string; academicYear: string; semester: Semester }
+export interface AdminCourse { id: number; code: string; name: string; academicYear: string; semester: Semester; departmentId?: number | null }
 export interface GradingScheme { id: number; name: string; isActive: boolean; ranges: GradeRange[] }
 export interface GradingData { midtermWeight: number; finalWeight: number; makeupRule: MakeupRule; schemes: GradingScheme[] }
 export interface OpticalLayout {

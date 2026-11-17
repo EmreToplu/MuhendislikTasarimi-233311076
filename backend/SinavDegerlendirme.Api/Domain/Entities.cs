@@ -8,7 +8,8 @@ public enum UserRole
 {
     Admin = 0,            // Sadece yönetim paneli, kendi dersi yok
     AdminInstructor = 1,  // Yönetim paneli + kendi dersleri (başka derslere erişemez)
-    Instructor = 2        // Sadece kendi dersleri
+    Instructor = 2,       // Sadece kendi dersleri
+    DepartmentHead = 3    // [ROLLER] Bölüm Başkanı: kendi bölümünün derslerini salt-okuma görür, öğretim elemanı atar
 }
 
 public class User
@@ -26,6 +27,9 @@ public class User
     public bool MustChangePassword { get; set; } = true;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>[ROLLER] Kullanıcının bölümü / fakültesi (Bölüm Başkanı ve fakülte kapsamı için).</summary>
+    public int? DepartmentId { get; set; }
+    public int? FacultyId { get; set; }
 
     public List<CourseInstructor> Courses { get; set; } = new();
 }
@@ -58,6 +62,8 @@ public class Course
     public string Department { get; set; } = "";     // örn. "Bilgisayar Mühendisliği"
     public string EducationType { get; set; } = "";  // örn. "Normal Öğretim / İkinci Öğretim"
     public string ClassLevel { get; set; } = "";     // örn. "1"
+    /// <summary>[ROLLER] Bölüm kaydı (nullable). Department metni geriye uyum için kalır ve bölüm adıyla eşitlenir.</summary>
+    public int? DepartmentId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<CourseInstructor> Instructors { get; set; } = new();
@@ -71,6 +77,10 @@ public class CourseInstructor
     public Course Course { get; set; } = null!;
     public int UserId { get; set; }
     public User User { get; set; } = null!;
+    /// <summary>[ROLLER] 0 = Sorumlu, 1 = Yardımcı.</summary>
+    public CourseRole Role { get; set; } = CourseRole.Responsible;
+    public int? AssignedByUserId { get; set; }
+    public DateTime AssignedAt { get; set; } = DateTime.UtcNow;
 }
 
 // ---------------------------------------------------------------------------

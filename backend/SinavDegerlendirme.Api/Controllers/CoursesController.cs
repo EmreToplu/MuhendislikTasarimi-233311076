@@ -15,11 +15,15 @@ public class CoursesController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly CourseAccessService _access;
+    private readonly TermGuard _terms;      // [ROLLER]
+    private readonly AuditService _audit;   // [ROLLER]
 
-    public CoursesController(AppDbContext db, CourseAccessService access)
+    public CoursesController(AppDbContext db, CourseAccessService access, TermGuard terms, AuditService audit)
     {
         _db = db;
         _access = access;
+        _terms = terms;
+        _audit = audit;
     }
 
     private void EnsureNotPureAdmin()
@@ -65,11 +69,11 @@ public class CoursesController : ControllerBase
         return courses.Select(c => ToDto(c, userId)).ToList();
     }
 
+    /// <summary>Ders detayı (okuma): dersi verenler, bölümün başkanı (salt-okuma) ve fakültenin dekanlığı görebilir.</summary>
     [HttpGet("{id:int}")]
     public async Task<CourseDto> Get(int id)
     {
-        EnsureNotPureAdmin();
-        await _access.GetCourseAsync(User, id);
+        await _access.GetCourseForViewAsync(User, id);
         var course = await _db.Courses
             .Include(c => c.Instructors).ThenInclude(i => i.User)
             .Include(c => c.Exams).ThenInclude(e => e.Results)
@@ -90,10 +94,12 @@ public class CoursesController : ControllerBase
         if (await _db.Courses.AnyAsync(c => c.Code == code && c.AcademicYear == year && c.Semester == req.Semester
                                              && c.Instructors.Any(i => i.UserId == userId)))
             throw ApiException.BadRequest("Bu ders bu dönem için zaten panonuzda var.");
+        await _terms.EnsureOpenForNewCourseAsync(year, req.Semester);   // [ROLLER] yeni ders yalnızca açık döneme
 
         var course = new Course { Code = code, Name = name, AcademicYear = year, Semester = req.Semester };
         ApplyInfo(course, req);
-        course.Instructors.Add(new CourseInstructor { UserId = userId });
+        await ApplyDepartmentAsync(course, req, isNew: true);
+        course.Instructors.Add(new CourseInstructor { UserId = userId, Role = CourseRole.Responsible, AssignedByUserId = userId });
         _db.Courses.Add(course);
         await SaveTitleAsync(req.Title);
         await _db.SaveChangesAsync();
@@ -105,17 +111,41 @@ public class CoursesController : ControllerBase
     public async Task<CourseDto> Update(int id, CreateCourseRequest req)
     {
         EnsureNotPureAdmin();
-        var course = await _access.GetCourseAsync(User, id);
+        var course = await _access.EnsureResponsibleAsync(User, id);   // [ROLLER] yardımcı ders bilgilerini değiştiremez
         var name = (req.Name ?? "").Trim();
         if (name.Length == 0) throw ApiException.BadRequest("Ders adı zorunludur.");
+        var before = new { course.Code, course.Name, course.AcademicYear, course.Semester, course.Department, course.DepartmentId, course.EducationType, course.ClassLevel };
+        var newYear = !string.IsNullOrWhiteSpace(req.AcademicYear) ? NormalizeYear(req.AcademicYear) : course.AcademicYear;
+        if (newYear != course.AcademicYear || req.Semester != course.Semester)
+            await _terms.EnsureOpenForNewCourseAsync(newYear, req.Semester);   // dönem değişiyorsa yeni dönem açık olmalı
         course.Name = name;
         if (!string.IsNullOrWhiteSpace(req.Code)) course.Code = req.Code.Trim().ToUpperInvariant();
         course.Semester = req.Semester;
-        if (!string.IsNullOrWhiteSpace(req.AcademicYear)) course.AcademicYear = NormalizeYear(req.AcademicYear);
+        course.AcademicYear = newYear;
         ApplyInfo(course, req);
+        await ApplyDepartmentAsync(course, req, isNew: false);
         await SaveTitleAsync(req.Title);
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.CourseUpdated, "Course", id.ToString(), before,
+            new { course.Code, course.Name, course.AcademicYear, course.Semester, course.Department, course.DepartmentId, course.EducationType, course.ClassLevel },
+            null, course.DepartmentId);
         return await Get(id);
+    }
+
+    /// <summary>Dersi siler: yalnızca sorumlu öğretim elemanı; sınav verisi olan ders silinemez (geçmiş kayıtlar korunur).</summary>
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        EnsureNotPureAdmin();
+        var course = await _access.EnsureResponsibleAsync(User, id);
+        if (await _db.Exams.AnyAsync(e => e.CourseId == id))
+            throw new ApiException(409, "Sınav girişi yapılmış ders silinemez; geçmiş kayıtlar korunur.");
+        var before = new { course.Code, course.Name, course.AcademicYear, course.Semester, course.DepartmentId };
+        _db.CourseInstructors.RemoveRange(_db.CourseInstructors.Where(ci => ci.CourseId == id));
+        _db.Courses.Remove(course);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.CourseDeleted, "Course", id.ToString(), before, null, null, course.DepartmentId);
+        return NoContent();
     }
 
     /// <summary>"2026-2027" biçimini doğrular (ikinci yıl birincinin bir fazlası, 2000–2100 arası).</summary>
@@ -135,6 +165,31 @@ public class CoursesController : ControllerBase
         c.ClassLevel = (req.ClassLevel ?? "").Trim();
     }
 
+    /// <summary>
+    /// [ROLLER] Bölüm kaydını (DepartmentId) çözer ve Department metnini bölüm adıyla eşitler. Öncelik: istekteki DepartmentId →
+    /// metnin mevcut bir bölümle eşleşmesi → (yeni derste) kullanıcının bölümü. Hiçbiri yoksa yalnızca metin kalır.
+    /// </summary>
+    private async Task ApplyDepartmentAsync(Course c, CreateCourseRequest req, bool isNew)
+    {
+        var me = await _db.Users.AsNoTracking().Where(u => u.Id == User.UserId()).Select(u => new { u.DepartmentId, u.FacultyId }).FirstOrDefaultAsync();
+        IQueryable<Department> depts = _db.Departments;
+        if (me?.FacultyId != null) depts = depts.Where(d => d.FacultyId == me.FacultyId);
+
+        Department? dept = null;
+        if (req.DepartmentId != null)
+            dept = await depts.FirstOrDefaultAsync(d => d.Id == req.DepartmentId) ?? throw ApiException.BadRequest("Seçilen bölüm bulunamadı.");
+        else if (!string.IsNullOrWhiteSpace(c.Department))
+        {
+            var key = Logic.OrgRules.NameKey(c.Department);
+            dept = (await depts.ToListAsync()).FirstOrDefault(d => Logic.OrgRules.NameKey(d.Name) == key);
+        }
+        else if (isNew && me?.DepartmentId != null)
+            dept = await depts.FirstOrDefaultAsync(d => d.Id == me.DepartmentId);
+
+        if (dept != null) { c.DepartmentId = dept.Id; c.Department = dept.Name; }
+        else if (!string.IsNullOrWhiteSpace(c.Department)) c.DepartmentId = null;   // listede olmayan serbest metin
+    }
+
     /// <summary>Dersi açan öğretim üyesinin unvanını profiline kaydeder.</summary>
     private async Task SaveTitleAsync(string? title)
     {
@@ -152,6 +207,7 @@ public class CoursesController : ControllerBase
     {
         EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);   // [ROLLER] kapalı/arşivli dönemde sınav oluşturulamaz
         if (await _db.Exams.AnyAsync(e => e.CourseId == id && e.Type == req.Type))
             throw new ApiException(409, "Bu ders için bu sınavın girişi zaten yapılmış. Yeni giriş açılamaz; mevcut girişi düzenleyebilirsiniz.");
 
@@ -167,7 +223,7 @@ public class CoursesController : ControllerBase
     [HttpGet("{id:int}/outcomes")]
     public async Task<CourseOutcomesDto> GetOutcomes(int id)
     {
-        var course = await _access.GetCourseAsync(User, id);
+        var course = await _access.GetCourseForViewAsync(User, id);
         var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code)
             .Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToListAsync();
         var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == course.Code);
@@ -250,11 +306,14 @@ public class CoursesController : ControllerBase
             return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt);
         }).ToList();
 
+        var mine = c.Instructors.FirstOrDefault(i => i.UserId == userId);
         return new CourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester,
             c.Department, c.EducationType, c.ClassLevel,
-            c.Instructors.Select(i => i.User.DisplayName).ToList(),
+            // Eğitmen listesinde yalnızca sorumlular (yardımcılar yazılmaz)
+            c.Instructors.Where(i => i.Role == CourseRole.Responsible).OrderBy(i => i.AssignedAt).Select(i => i.User.DisplayName).ToList(),
             exams,
             TermService.CanEvaluate(c.Exams),
-            c.Instructors.Any(i => i.UserId == userId));
+            mine != null,
+            mine?.Role, mine != null, mine?.Role == CourseRole.Responsible, c.DepartmentId);
     }
 }

@@ -15,15 +15,25 @@ public class ExamsController : ControllerBase
     private readonly CourseAccessService _access;
     private readonly ExamService _exams;
     private readonly AutoMatchService _auto;
+    private readonly TermGuard _terms;   // [ROLLER]
 
-    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto)
+    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto, TermGuard terms)
     {
         _access = access;
         _exams = exams;
         _auto = auto;
+        _terms = terms;
     }
 
     private Task<Exam> LoadAsync(int id) => _access.GetExamAsync(User, id, ExamService.IncludeAll);
+
+    // [ROLLER] Yazma uçları: kapalı/arşivli dönemde 409 TERM_CLOSED
+    private async Task<Exam> LoadWritableAsync(int id)
+    {
+        var exam = await LoadAsync(id);
+        await _terms.EnsureWritableAsync(exam.CourseId);
+        return exam;
+    }
 
     [HttpGet]
     public async Task<ExamDto> Get(int id) => ExamService.ToDto(await _access.GetExamAsync(User, id));
@@ -36,6 +46,7 @@ public class ExamsController : ControllerBase
     public async Task<IActionResult> Reset(int id)
     {
         var exam = await _access.GetExamAsync(User, id);
+        await _terms.EnsureWritableAsync(exam.CourseId);   // [ROLLER]
         if (exam.CompletedStep >= 5)
             throw new ApiException(409, "Tamamlanmış sınav sıfırlanamaz; yalnızca düzenlenebilir.") { Code = "EXAM_COMPLETED" };
         await _exams.DeleteAsync(exam);
@@ -48,6 +59,7 @@ public class ExamsController : ControllerBase
     public async Task<UploadResultDto> Upload(int id, IFormFile? optical, IFormFile? classList)
     {
         var exam = await _access.GetExamAsync(User, id);
+        await _terms.EnsureWritableAsync(exam.CourseId);   // [ROLLER]
         return await _exams.UploadAsync(exam, optical, classList);
     }
 
@@ -58,7 +70,7 @@ public class ExamsController : ControllerBase
     [HttpPut("answer-key")]
     public async Task<IActionResult> SaveAnswerKey(int id, SaveAnswerKeyRequest req)
     {
-        await _exams.SaveAnswerKeyAsync(await LoadAsync(id), req);
+        await _exams.SaveAnswerKeyAsync(await LoadWritableAsync(id), req);
         return NoContent();
     }
 
@@ -69,7 +81,7 @@ public class ExamsController : ControllerBase
     [HttpPut("matching")]
     public async Task<IActionResult> SaveMatching(int id, SaveMatchingRequest req)
     {
-        await _exams.SaveMatchingAsync(await LoadAsync(id), req);
+        await _exams.SaveMatchingAsync(await LoadWritableAsync(id), req);
         return NoContent();
     }
 
@@ -80,7 +92,7 @@ public class ExamsController : ControllerBase
     [HttpPut("grades")]
     public async Task<IActionResult> SaveGrades(int id, SaveGradesRequest req)
     {
-        await _exams.SaveGradesAsync(await LoadAsync(id), req);
+        await _exams.SaveGradesAsync(await LoadWritableAsync(id), req);
         return NoContent();
     }
 
@@ -90,17 +102,17 @@ public class ExamsController : ControllerBase
         [FromForm] ProjectMode mode, [FromForm] double weight)
     {
         if (file == null || file.Length == 0) throw ApiException.BadRequest("Proje notu Excel dosyası seçilmelidir.");
-        return await _exams.AddProjectAsync(await LoadAsync(id), file, name, mode, weight);
+        return await _exams.AddProjectAsync(await LoadWritableAsync(id), file, name, mode, weight);
     }
 
     [HttpPut("projects/{projectId:int}")]
     public async Task<ExamProjectDto> UpdateProject(int id, int projectId, SaveProjectRequest req)
-        => await _exams.UpdateProjectAsync(await LoadAsync(id), projectId, req);
+        => await _exams.UpdateProjectAsync(await LoadWritableAsync(id), projectId, req);
 
     [HttpDelete("projects/{projectId:int}")]
     public async Task<IActionResult> DeleteProject(int id, int projectId)
     {
-        await _exams.DeleteProjectAsync(await LoadAsync(id), projectId);
+        await _exams.DeleteProjectAsync(await LoadWritableAsync(id), projectId);
         return NoContent();
     }
 
@@ -111,7 +123,7 @@ public class ExamsController : ControllerBase
     [HttpPut("outcomes")]
     public async Task<IActionResult> SaveOutcomes(int id, SaveOutcomesRequest req)
     {
-        await _exams.SaveOutcomesAsync(await LoadAsync(id), req);
+        await _exams.SaveOutcomesAsync(await LoadWritableAsync(id), req);
         return NoContent();
     }
 

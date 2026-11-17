@@ -16,8 +16,19 @@ namespace SinavDegerlendirme.Api.Controllers;
 public class AdminController : ControllerBase
 {
     private readonly AppDbContext _db;
-    public AdminController(AppDbContext db) => _db = db;
+    private readonly CourseAccessService _access;   // [ROLLER]
+    private readonly AuditService _audit;           // [ROLLER]
+    private readonly OrganizationService _org;      // [ROLLER]
 
+    public AdminController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org)
+    {
+        _db = db;
+        _access = access;
+        _audit = audit;
+        _org = org;
+    }
+
+    /// <summary>Dekanlık (Admin / Admin + Öğretim Elemanı) yönetim paneli uçları.</summary>
     private void EnsureAdmin()
     {
         var role = User.Role();
@@ -25,77 +36,98 @@ public class AdminController : ControllerBase
             throw ApiException.Forbidden("Yönetim paneline yalnızca yöneticiler erişebilir.");
     }
 
-    /// <summary>
-    /// Kullanıcı yönetimi yetkisi: Admin herkesi yönetir; Admin + Öğretim Üyesi yalnızca Öğretim Üyesi rolündeki
-    /// kullanıcıları (ve kendi bilgilerini) yönetebilir.
-    /// </summary>
-    private bool IsFullAdmin => User.Role() == UserRole.Admin;
+    // [ROLLER] İşlemi yapan kullanıcı (veritabanındaki güncel rol/bölüm). Kullanıcı ve şifre uçları Bölüm Başkanına da açıktır.
+    private Subject _actor;
 
-    private bool CanManage(User target, bool allowSelf = false) =>
-        IsFullAdmin || target.Role == UserRole.Instructor || (allowSelf && target.Id == User.UserId());
+    private async Task<Subject> EnsureUserManagerAsync()
+    {
+        var s = await _access.GetSubjectAsync(User);
+        if (s == null || !(AccessRules.IsDean(s.Value.Role) || s.Value.Role == UserRole.DepartmentHead))
+            throw ApiException.Forbidden("Bu işlem için yetkiniz yok. Yalnızca dekanlık yönetimi ve bölüm başkanları kullanıcıları yönetebilir.");
+        _actor = s.Value;
+        return _actor;
+    }
+
+    private bool IsFullAdmin => _actor.Role == UserRole.Admin;
+
+    private static Subject ToSubject(User u) => new(u.Role, u.Id, u.DepartmentId, u.FacultyId);
+
+    /// <summary>
+    /// Kullanıcı yönetimi yetkisi (bkz. AccessRules.CanManageUser): Admin herkesi; Admin + Öğretim Elemanı yalnızca
+    /// öğretim elemanlarını; Bölüm Başkanı yalnızca kendi bölümündeki öğretim elemanlarını yönetir.
+    /// </summary>
+    private bool CanManage(User target, bool allowSelf = false) => AccessRules.CanManageUser(_actor, ToSubject(target), allowSelf);
 
     private void EnsureCanManage(User target, bool allowSelf = false)
     {
         if (!CanManage(target, allowSelf))
-            throw ApiException.Forbidden("Admin + Öğretim Üyesi yetkisiyle yalnızca öğretim üyesi hesapları yönetilebilir.");
+            throw ApiException.Forbidden(_actor.Role == UserRole.DepartmentHead
+                ? "Bölüm başkanı yalnızca kendi bölümündeki öğretim elemanlarının hesaplarını yönetebilir."
+                : "Admin + Öğretim Elemanı yetkisiyle yalnızca öğretim elemanı hesapları yönetilebilir.");
     }
+
+    private static object Snapshot(User u) => new { u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.IsActive, u.DepartmentId };
 
     // =================================================================== 1) Şifre sıfırlama talepleri
 
     [HttpGet("password-requests")]
     public async Task<List<PasswordRequestDto>> PasswordRequests([FromQuery] ResetStatus status = ResetStatus.Pending)
     {
-        EnsureAdmin();
+        await EnsureUserManagerAsync();
         var list = await _db.PasswordResetRequests.Include(r => r.User)
             .Where(r => r.Status == status)
-            .Where(r => IsFullAdmin || r.User.Role == UserRole.Instructor)
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync();
-        // DisplayName (unvan + ad) bellekte hesaplanır
-        return list.Select(r => new PasswordRequestDto(r.Id, r.UserId, r.User.DisplayName, r.User.Email, r.User.StaffNo, r.Status, r.CreatedAt, r.ResolvedAt)).ToList();
+        // DisplayName (unvan + ad) ve yetki süzgeci bellekte uygulanır
+        return list.Where(r => CanManage(r.User))
+            .Select(r => new PasswordRequestDto(r.Id, r.UserId, r.User.DisplayName, r.User.Email, r.User.StaffNo, r.Status, r.CreatedAt, r.ResolvedAt)).ToList();
     }
 
-    /// <summary>Onaylanınca şifre varsayılan sisteme döner (e-posta@öncesi + personel no + *) ve ilk girişte değiştirilmesi istenir.</summary>
+    /// <summary>Onaylanınca kriptografik rastgele geçici şifre üretilir (yanıtta yalnızca bir kez döner) ve ilk girişte değiştirilmesi istenir.</summary>
     [HttpPost("password-requests/{id:int}/approve")]
     public async Task<ApproveResultDto> Approve(int id)
     {
-        EnsureAdmin();
+        await EnsureUserManagerAsync();
         var req = await _db.PasswordResetRequests.Include(r => r.User).FirstOrDefaultAsync(r => r.Id == id)
                   ?? throw ApiException.NotFound("Talep bulunamadı.");
         if (req.Status != ResetStatus.Pending) throw ApiException.BadRequest("Bu talep zaten sonuçlandırılmış.");
         EnsureCanManage(req.User);
 
-        var password = PasswordRules.DefaultPassword(req.User.Email, req.User.StaffNo);
+        var password = PasswordRules.GenerateTemporaryPassword();
         req.User.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
         req.User.MustChangePassword = true;
         req.Status = ResetStatus.Approved;
         req.ResolvedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.PasswordResetApproved, "User", req.UserId.ToString(), null,
+            new { req.User.Email, MustChangePassword = true }, "Şifre sıfırlama talebi onaylandı", req.User.DepartmentId);
         return new ApproveResultDto(password);
     }
 
     [HttpPost("password-requests/{id:int}/reject")]
     public async Task<IActionResult> Reject(int id)
     {
-        EnsureAdmin();
+        await EnsureUserManagerAsync();
         var req = await _db.PasswordResetRequests.Include(r => r.User).FirstOrDefaultAsync(r => r.Id == id) ?? throw ApiException.NotFound("Talep bulunamadı.");
         if (req.Status != ResetStatus.Pending) throw ApiException.BadRequest("Bu talep zaten sonuçlandırılmış.");
         EnsureCanManage(req.User);
         req.Status = ResetStatus.Rejected;
         req.ResolvedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.PasswordResetRejected, "User", req.UserId.ToString(), null, new { req.User.Email }, "Şifre sıfırlama talebi reddedildi", req.User.DepartmentId);
         return NoContent();
     }
 
     // =================================================================== 2) Kullanıcı işlemleri
 
+    // Sorumlu olunan dersler (yardımcı olunanlar kullanıcı formundaki ders listesine karışmaz)
     private static AdminUserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.IsActive,
-        u.MustChangePassword, u.Courses.Select(c => c.CourseId).ToList());
+        u.MustChangePassword, u.Courses.Where(c => c.Role == CourseRole.Responsible).Select(c => c.CourseId).ToList(), u.DepartmentId);
 
     [HttpGet("users")]
     public async Task<List<AdminUserDto>> Users()
     {
-        EnsureAdmin();
+        await EnsureUserManagerAsync();
         var users = await _db.Users.Include(u => u.Courses).OrderBy(u => u.FullName).ToListAsync();
         return users.Where(u => CanManage(u, allowSelf: true)).Select(ToDto).ToList();
     }
@@ -113,74 +145,150 @@ public class AdminController : ControllerBase
         return (name, email, staffNo);
     }
 
+    /// <summary>İstenen bölümü doğrular (dekanlık: kendi fakültesindeki bölüm; bölüm başkanı: yalnızca kendi bölümü).</summary>
+    private async Task<Department?> ResolveDepartmentAsync(int? departmentId)
+    {
+        if (_actor.Role == UserRole.DepartmentHead)
+            return await _db.Departments.FirstOrDefaultAsync(d => d.Id == _actor.DepartmentId)
+                   ?? throw ApiException.BadRequest("Bölüm başkanı olarak bir bölüme bağlı olmanız gerekir.");
+        if (departmentId == null) return null;
+        var dept = await _db.Departments.FirstOrDefaultAsync(d => d.Id == departmentId) ?? throw ApiException.BadRequest("Seçilen bölüm bulunamadı.");
+        if (_actor.FacultyId != null && dept.FacultyId != _actor.FacultyId)
+            throw ApiException.Forbidden("Yalnızca kendi fakültenizdeki bölümleri seçebilirsiniz.");
+        return dept;
+    }
+
     [HttpPost("users")]
     public async Task<CreateUserResultDto> CreateUser(SaveUserRequest req)
     {
-        EnsureAdmin();
-        if (!IsFullAdmin && req.Role != UserRole.Instructor)
-            throw ApiException.Forbidden("Admin + Öğretim Üyesi yetkisiyle yalnızca öğretim üyesi eklenebilir.");
+        await EnsureUserManagerAsync();
+        var role = req.Role;
+        if (_actor.Role == UserRole.DepartmentHead) role = UserRole.Instructor;
+        else if (!IsFullAdmin && role != UserRole.Instructor)
+            throw ApiException.Forbidden("Admin + Öğretim Elemanı yetkisiyle yalnızca öğretim elemanı eklenebilir.");
         var (name, email, staffNo) = await ValidateUser(req, null);
-        var password = PasswordRules.DefaultPassword(email, staffNo);
+        var dept = await ResolveDepartmentAsync(req.DepartmentId);
+        if (role == UserRole.DepartmentHead && dept == null)
+            throw ApiException.BadRequest("Bölüm başkanı için bölüm seçilmelidir.");
+
+        var password = PasswordRules.GenerateTemporaryPassword();
         var user = new User
         {
-            FullName = name, Email = email, StaffNo = staffNo, Role = req.Role, Title = (req.Title ?? "").Trim(),
+            FullName = name, Email = email, StaffNo = staffNo, Role = role == UserRole.DepartmentHead ? UserRole.Instructor : role,
+            Title = (req.Title ?? "").Trim(), DepartmentId = dept?.Id, FacultyId = dept?.FacultyId ?? _actor.FacultyId,
             MustChangePassword = true, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password)
         };
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
+        if (role == UserRole.DepartmentHead)
+        {
+            await _org.AssignHeadAsync(dept!, user);
+            await _db.SaveChangesAsync();
+        }
+        await _audit.LogAsync(AuditActions.UserCreated, "User", user.Id.ToString(), null, Snapshot(user), null, user.DepartmentId);
         return new CreateUserResultDto(ToDto(user), password);
     }
 
     [HttpPut("users/{id:int}")]
     public async Task<AdminUserDto> UpdateUser(int id, SaveUserRequest req)
     {
-        EnsureAdmin();
+        await EnsureUserManagerAsync();
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         EnsureCanManage(user, allowSelf: true);
         var (name, email, staffNo) = await ValidateUser(req, id);
+        var before = Snapshot(user);
         user.FullName = name;
         user.Email = email;
         user.StaffNo = staffNo;
         if (req.Title != null) user.Title = req.Title.Trim();
+        // Bölüm değişikliğini yalnızca dekanlık yapar (bölüm başkanı kendi bölümünden kullanıcı çıkaramaz/taşıyamaz)
+        if (AccessRules.IsDean(_actor.Role) && req.DepartmentId != user.DepartmentId)
+        {
+            if (user.Role == UserRole.DepartmentHead)
+                throw ApiException.BadRequest("Bölüm başkanının bölümü değiştirilemez; önce başkanlığı başka birine devredin.");
+            var dept = await ResolveDepartmentAsync(req.DepartmentId);
+            user.DepartmentId = dept?.Id;
+            if (dept != null) user.FacultyId = dept.FacultyId;
+        }
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.UserUpdated, "User", user.Id.ToString(), before, Snapshot(user), null, user.DepartmentId);
         return ToDto(user);
     }
 
-    /// <summary>Yetkilendirme: Öğretim Üyesi ⇄ Admin + Öğretim Üyesi (⇄ Admin).</summary>
+    /// <summary>Yetkilendirme (yalnızca Admin): Öğretim Elemanı / Admin + Öğretim Elemanı / Bölüm Başkanı / Admin.</summary>
     [HttpPut("users/{id:int}/role")]
     public async Task<AdminUserDto> SetRole(int id, SetRoleRequest req)
     {
-        EnsureAdmin();
-        if (id == User.UserId()) throw ApiException.BadRequest("Kendi yetkinizi değiştiremezsiniz.");
+        await EnsureUserManagerAsync();
+        if (id == _actor.UserId) throw ApiException.BadRequest("Kendi yetkinizi değiştiremezsiniz.");
         if (!IsFullAdmin) throw ApiException.Forbidden("Yetki değişikliğini yalnızca Admin yapabilir.");
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
-        user.Role = req.Role;
+        EnsureCanManage(user);
+        var before = Snapshot(user);
+        if (req.Role == UserRole.DepartmentHead)
+        {
+            if (user.DepartmentId == null)
+                throw ApiException.BadRequest("Bölüm başkanı yapmak için önce kullanıcının bölümünü seçin (kullanıcıyı düzenleyin) ya da Fakülte/Bölümler sekmesinden başkan atayın.");
+            if (!AccessRules.CanBecomeDepartmentHead(user.Role))
+                throw ApiException.BadRequest("Dekanlık rolündeki kullanıcı bölüm başkanı yapılamaz.");
+            var dept = await _db.Departments.FirstAsync(d => d.Id == user.DepartmentId);
+            await _org.AssignHeadAsync(dept, user);
+        }
+        else
+        {
+            if (user.Role == UserRole.DepartmentHead) await _org.ClearHeadAsync(user.Id);
+            user.Role = req.Role;
+        }
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.UserRoleChanged, "User", user.Id.ToString(), before, Snapshot(user), null, user.DepartmentId);
         return ToDto(user);
     }
 
-    /// <summary>Kullanıcıyı derslere eğitmen olarak atar.</summary>
+    /// <summary>
+    /// Kullanıcıyı derslere sorumlu öğretim elemanı olarak atar (yardımcılık kayıtlarına dokunulmaz; yardımcı olduğu ders
+    /// listeye eklenirse sorumlu yapılır). Bölüm başkanı yalnızca kendi bölümünün derslerini atayabilir/kaldırabilir.
+    /// </summary>
     [HttpPut("users/{id:int}/courses")]
     public async Task<AdminUserDto> SetCourses(int id, SetCoursesRequest req)
     {
-        EnsureAdmin();
+        await EnsureUserManagerAsync();
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         EnsureCanManage(user, allowSelf: true);
         if (user.Role == UserRole.Admin) throw ApiException.BadRequest("Yönetici hesabına ders atanamaz.");
 
         var wanted = req.CourseIds.Distinct().ToHashSet();
-        var valid = await _db.Courses.Where(c => wanted.Contains(c.Id)).Select(c => c.Id).ToListAsync();
-        if (valid.Count != wanted.Count) throw ApiException.BadRequest("Geçersiz ders seçimi.");
+        var courses = await _db.Courses.Where(c => wanted.Contains(c.Id)).Select(c => new { c.Id, c.DepartmentId }).ToListAsync();
+        if (courses.Count != wanted.Count) throw ApiException.BadRequest("Geçersiz ders seçimi.");
+        if (_actor.Role == UserRole.DepartmentHead)
+        {
+            if (courses.Any(c => c.DepartmentId != _actor.DepartmentId))
+                throw ApiException.Forbidden("Bölüm başkanı yalnızca kendi bölümündeki derslere öğretim elemanı atayabilir.");
+        }
 
-        foreach (var ci in user.Courses.Where(c => !wanted.Contains(c.CourseId)).ToList())
+        var before = user.Courses.Where(c => c.Role == CourseRole.Responsible).Select(c => c.CourseId).OrderBy(x => x).ToList();
+        // Bölüm başkanı bölüm dışındaki ders kayıtlarını değiştiremez
+        var scopeIds = _actor.Role == UserRole.DepartmentHead
+            ? (await _db.Courses.Where(c => c.DepartmentId == _actor.DepartmentId).Select(c => c.Id).ToListAsync()).ToHashSet()
+            : null;
+        foreach (var ci in user.Courses.Where(c => c.Role == CourseRole.Responsible && !wanted.Contains(c.CourseId)
+                                                   && (scopeIds == null || scopeIds.Contains(c.CourseId))).ToList())
         {
             _db.CourseInstructors.Remove(ci);
             user.Courses.Remove(ci);
         }
-        foreach (var cid in wanted.Where(w => user.Courses.All(c => c.CourseId != w)))
-            user.Courses.Add(new CourseInstructor { CourseId = cid, UserId = id });
+        foreach (var cid in wanted)
+        {
+            var existing = user.Courses.FirstOrDefault(c => c.CourseId == cid);
+            if (existing == null)
+                user.Courses.Add(new CourseInstructor { CourseId = cid, UserId = id, Role = CourseRole.Responsible, AssignedByUserId = _actor.UserId, AssignedAt = DateTime.UtcNow });
+            else if (existing.Role != CourseRole.Responsible)
+                existing.Role = CourseRole.Responsible;
+        }
 
         await _db.SaveChangesAsync();
+        var after = user.Courses.Where(c => c.Role == CourseRole.Responsible).Select(c => c.CourseId).OrderBy(x => x).ToList();
+        if (!before.SequenceEqual(after))
+            await _audit.LogAsync(AuditActions.UserCoursesChanged, "User", user.Id.ToString(), new { CourseIds = before }, new { CourseIds = after }, null, user.DepartmentId);
         return ToDto(user);
     }
 
@@ -188,16 +296,19 @@ public class AdminController : ControllerBase
     [HttpDelete("users/{id:int}")]
     public async Task<DeleteUserResultDto> DeleteUser(int id)
     {
-        EnsureAdmin();
-        if (id == User.UserId()) throw ApiException.BadRequest("Kendi hesabınızı silemezsiniz.");
+        await EnsureUserManagerAsync();
+        if (id == _actor.UserId) throw ApiException.BadRequest("Kendi hesabınızı silemezsiniz.");
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         EnsureCanManage(user);
+        var before = Snapshot(user);
 
         var hasExams = await _db.CourseInstructors.AnyAsync(ci => ci.UserId == id && ci.Course.Exams.Any());
+        if (user.Role == UserRole.DepartmentHead) await _org.ClearHeadAsync(id);
         if (hasExams)
         {
             user.IsActive = false;
             await _db.SaveChangesAsync();
+            await _audit.LogAsync(AuditActions.UserDeactivated, "User", id.ToString(), before, Snapshot(user), "Sınav verisi bulunan derslerin eğitmeni olduğu için silinmeyip pasifleştirildi", user.DepartmentId);
             return new DeleteUserResultDto(true);
         }
 
@@ -205,26 +316,31 @@ public class AdminController : ControllerBase
         _db.CourseInstructors.RemoveRange(user.Courses);
         _db.Users.Remove(user);
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.UserDeleted, "User", id.ToString(), before, null, null, user.DepartmentId);
         return new DeleteUserResultDto(false);
     }
 
     [HttpPost("users/{id:int}/activate")]
     public async Task<IActionResult> Activate(int id)
     {
-        EnsureAdmin();
+        await EnsureUserManagerAsync();
         var user = await _db.Users.FindAsync(id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         EnsureCanManage(user);
         user.IsActive = true;
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.UserActivated, "User", id.ToString(), new { IsActive = false }, new { IsActive = true }, null, user.DepartmentId);
         return NoContent();
     }
 
     [HttpGet("courses")]
     public async Task<List<AdminCourseDto>> Courses()
     {
-        EnsureAdmin();
-        return await _db.Courses.OrderByDescending(c => c.AcademicYear).ThenBy(c => c.Code)
-            .Select(c => new AdminCourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester)).ToListAsync();
+        await EnsureUserManagerAsync();
+        var q = _db.Courses.AsQueryable();
+        // Bölüm başkanı yalnızca kendi bölümünün derslerini görür
+        if (_actor.Role == UserRole.DepartmentHead) q = q.Where(c => c.DepartmentId == _actor.DepartmentId);
+        return await q.OrderByDescending(c => c.AcademicYear).ThenBy(c => c.Code)
+            .Select(c => new AdminCourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester, c.DepartmentId)).ToListAsync();
     }
 
     // =================================================================== 3) Notlandırma yönetmeliği

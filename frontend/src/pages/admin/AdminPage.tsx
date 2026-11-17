@@ -4,12 +4,20 @@ import PasswordRequestsTab from "./PasswordRequestsTab";
 import UsersTab from "./UsersTab";
 import GradingTab from "./GradingTab";
 import OpticalTab from "./OpticalTab";
+// [ROLLER]
+import TermsTab from "./TermsTab";
+import OrganizationTab from "./OrganizationTab";
+import AuditTab from "./AuditTab";
 
 const TABS = [
   { id: "sifre", title: "Şifre Sıfırlama", Component: PasswordRequestsTab },
   { id: "kullanici", title: "Kullanıcı İşlemleri", Component: UsersTab },
   { id: "not", title: "Notlandırma Yönetmeliği", Component: GradingTab },
   { id: "optik", title: "Optik Form Ayarları", Component: OpticalTab },
+  // [ROLLER]
+  { id: "donem", title: "Dönemler", Component: TermsTab },
+  { id: "bolum", title: "Fakülte / Bölümler", Component: OrganizationTab },
+  { id: "islem", title: "İşlem Kayıtları", Component: AuditTab },
 ] as const;
 
 export default function AdminPage() {
@@ -32,7 +40,7 @@ export default function AdminPage() {
 
   return (
     <div>
-      <PageHeader title="Yönetim Paneli" subtitle="Sistemi teknik ekibe ihtiyaç duymadan yönetin." />
+      <PageHeader title="Dekanlık Yönetimi" subtitle="Dönemleri, bölümleri, kullanıcıları ve değerlendirme kurallarını teknik ekibe ihtiyaç duymadan yönetin." />
       <div className="mb-6 flex flex-wrap gap-1 rounded-xl bg-stone-200/60 p-1">
         {TABS.map((t) => (
           <button key={t.id} onClick={() => select(t.id)}

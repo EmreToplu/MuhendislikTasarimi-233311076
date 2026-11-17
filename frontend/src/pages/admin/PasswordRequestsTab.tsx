@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { PasswordRequest, ResetStatus } from "../../api/types";
 import { Alert, ErrorText, Spinner } from "../../components/ui";
+import { TempPasswordModal } from "../../components/TempPasswordModal"; // [ROLLER]
 
 const SUBTABS: { id: ResetStatus; title: string }[] = [
   { id: "Pending", title: "Bekleyen" },
@@ -16,6 +17,7 @@ export default function PasswordRequestsTab() {
   const qc = useQueryClient();
   const [status, setStatus] = useState<ResetStatus>("Pending");
   const [info, setInfo] = useState<string | null>(null);
+  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null); // [ROLLER] yalnızca bir kez gösterilir
 
   const list = useQuery({
     queryKey: ["pw-requests", status],
@@ -29,9 +31,10 @@ export default function PasswordRequestsTab() {
         : api.post<undefined>(`/admin/password-requests/${id}/reject`),
     onSuccess: (res, vars) => {
       const req = list.data?.find((r) => r.id === vars.id);
-      setInfo(vars.approve && res
-        ? `${req?.fullName} için şifre sıfırlandı. Yeni şifre: ${res.newPassword} — kullanıcı ilk girişte yeni şifre belirleyecek.`
-        : `${req?.fullName} kullanıcısının talebi reddedildi.`);
+      if (vars.approve && res) {
+        setTemp({ name: req?.fullName ?? "", password: res.newPassword });
+        setInfo(`${req?.fullName} için şifre sıfırlandı. Geçici şifre bir kez gösterildi; kullanıcı ilk girişte yeni şifre belirleyecek.`);
+      } else setInfo(`${req?.fullName} kullanıcısının talebi reddedildi.`);
       qc.invalidateQueries({ queryKey: ["pw-requests"] });
     },
   });
@@ -40,7 +43,8 @@ export default function PasswordRequestsTab() {
     <div className="card p-6">
       <h2>Şifre sıfırlama talepleri</h2>
       <p className="mt-1 text-sm text-stone-600">
-        Onaylanan talepte şifre otomatik oluşur: <b>e-postanın @ öncesi + personel numarası + *</b> (örn. ali@selcuk.edu.tr, 12345 → <code>ali12345*</code>).
+        Onaylanan talepte <b>12 karakterlik rastgele bir geçici şifre</b> oluşturulur ve yalnızca bir kez gösterilir; kullanıcıya siz iletirsiniz.
+        Kullanıcı ilk girişte kendi şifresini belirler.
       </p>
 
       <div className="mt-4 flex gap-1 border-b border-stone-200">
@@ -95,6 +99,7 @@ export default function PasswordRequestsTab() {
           </table>
         </div>
       )}
+      <TempPasswordModal open={temp !== null} name={temp?.name ?? ""} password={temp?.password ?? ""} onClose={() => setTemp(null)} />
     </div>
   );
 }

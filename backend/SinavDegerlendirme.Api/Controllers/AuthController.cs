@@ -16,14 +16,16 @@ public class AuthController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly TokenService _tokens;
+    private readonly AuditService _audit;   // [ROLLER]
 
-    public AuthController(AppDbContext db, TokenService tokens)
+    public AuthController(AppDbContext db, TokenService tokens, AuditService audit)
     {
         _db = db;
         _tokens = tokens;
+        _audit = audit;
     }
 
-    public static UserInfo ToInfo(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.MustChangePassword);
+    public static UserInfo ToInfo(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.MustChangePassword, u.DepartmentId);
 
     [HttpPost("login")]
     [AllowAnonymous]
@@ -33,7 +35,13 @@ public class AuthController : ControllerBase
         var email = (req.Email ?? "").Trim().ToLowerInvariant();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
         if (user == null || !user.IsActive || !BCrypt.Net.BCrypt.Verify(req.Password ?? "", user.PasswordHash))
+        {
+            // [ROLLER] başarısız giriş denemesi denetim kaydına yazılır (şifre asla kaydedilmez)
+            var why = user == null ? "Kayıtlı olmayan e-posta" : !user.IsActive ? "Pasif hesap" : "Hatalı şifre";
+            await _audit.LogAsync(AuditActions.LoginFailed, "Auth", user?.Id.ToString(), null, new { Email = email }, why,
+                user?.DepartmentId, userName: email, userId: user?.Id);
             throw new ApiException(401, "E-posta veya şifre hatalı.");
+        }
 
         return new LoginResponse(_tokens.Create(user), ToInfo(user));
     }
@@ -59,12 +67,11 @@ public class AuthController : ControllerBase
         if (error != null) throw ApiException.BadRequest(error);
         if (req.NewPassword == req.CurrentPassword)
             throw ApiException.BadRequest("Yeni şifre mevcut şifreyle aynı olamaz.");
-        if (req.NewPassword == PasswordRules.DefaultPassword(user.Email, user.StaffNo))
-            throw ApiException.BadRequest("Yeni şifre varsayılan sistem şifresiyle aynı olamaz.");
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword);
         user.MustChangePassword = false;
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.PasswordChanged, "User", user.Id.ToString(), null, null, null, user.DepartmentId);
         return new LoginResponse(_tokens.Create(user), ToInfo(user));
     }
 
@@ -86,6 +93,6 @@ public class AuthController : ControllerBase
             }
         }
         // Kayıtlı e-postaların tahmin edilmesini önlemek için her durumda aynı mesaj.
-        return new MessageResponse("Talebiniz alındı. Yönetici onayladığında varsayılan sistem şifrenizle giriş yapabilirsiniz.");
+        return new MessageResponse("Talebiniz alındı. Yönetici onayladığında size iletilecek geçici şifreyle giriş yapabilirsiniz.");
     }
 }

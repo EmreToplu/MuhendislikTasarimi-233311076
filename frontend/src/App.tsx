@@ -4,7 +4,7 @@ import { useAuth } from "./auth/AuthContext";
 import type { UserRole } from "./api/types";
 import Layout from "./components/Layout";
 import { Spinner } from "./components/ui";
-import { hasCourses, isAdminRole } from "./lib/labels";
+import { canSeeDepartments, canViewCourses, hasCourses, homePath, isAdminRole } from "./lib/labels"; // [ROLLER]
 import LoginPage from "./pages/LoginPage";
 import ChangePasswordPage from "./pages/ChangePasswordPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -13,11 +13,12 @@ import ExamWizardPage from "./pages/exam/ExamWizardPage";
 import ReportPage from "./pages/ReportPage";
 import TermPage from "./pages/TermPage";
 import AdminPage from "./pages/admin/AdminPage";
+import DepartmentPage from "./pages/DepartmentPage"; // [ROLLER]
 
-/** Rolüne göre başlangıç sayfası: admin → yönetim paneli, öğretim üyesi → ders panosu. */
+/** Rolüne göre başlangıç sayfası: Admin → /admin, Bölüm Başkanı → /bolum, diğerleri → /panel. */
 function HomeRedirect() {
   const { user } = useAuth();
-  return <Navigate to={user?.role === "Admin" ? "/yonetim" : "/panel"} replace />;
+  return <Navigate to={homePath(user?.role)} replace />;
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -48,11 +49,14 @@ export default function App() {
       >
         <Route index element={<HomeRedirect />} />
         <Route path="/panel" element={<RequireRole allow={hasCourses}><DashboardPage /></RequireRole>} />
-        <Route path="/ders/:courseId" element={<RequireRole allow={hasCourses}><CoursePage /></RequireRole>} />
-        <Route path="/ders/:courseId/donem" element={<RequireRole allow={hasCourses}><TermPage /></RequireRole>} />
+        {/* [ROLLER] ders, dönem ve rapor sayfaları okuma için bölüm başkanı ve dekanlığa da açık; yazma yetkisini sunucu denetler */}
+        <Route path="/ders/:courseId" element={<RequireRole allow={canViewCourses}><CoursePage /></RequireRole>} />
+        <Route path="/ders/:courseId/donem" element={<RequireRole allow={canViewCourses}><TermPage /></RequireRole>} />
         <Route path="/sinav/:examId" element={<RequireRole allow={hasCourses}><ExamWizardPage /></RequireRole>} />
-        <Route path="/sinav/:examId/rapor" element={<RequireRole allow={hasCourses}><ReportPage /></RequireRole>} />
-        <Route path="/yonetim" element={<RequireRole allow={isAdminRole}><AdminPage /></RequireRole>} />
+        <Route path="/sinav/:examId/rapor" element={<RequireRole allow={canViewCourses}><ReportPage /></RequireRole>} />
+        <Route path="/admin" element={<RequireRole allow={isAdminRole}><AdminPage /></RequireRole>} />
+        <Route path="/yonetim" element={<Navigate to="/admin" replace />} />
+        <Route path="/bolum" element={<RequireRole allow={canSeeDepartments}><DepartmentPage /></RequireRole>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

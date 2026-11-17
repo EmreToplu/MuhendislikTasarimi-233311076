@@ -23,6 +23,11 @@ public class AppDbContext : DbContext
     public DbSet<GradeRange> GradeRanges => Set<GradeRange>();
     public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
     public DbSet<OpticalLayout> OpticalLayouts => Set<OpticalLayout>();
+    // [ROLLER]
+    public DbSet<Faculty> Faculties => Set<Faculty>();
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<AcademicTerm> AcademicTerms => Set<AcademicTerm>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -74,5 +79,18 @@ public class AppDbContext : DbContext
             e.HasMany(x => x.Ranges).WithOne().HasForeignKey(x => x.GradingSchemeId).OnDelete(DeleteBehavior.Cascade));
 
         b.Entity<SystemSettings>(e => e.Property(x => x.Id).ValueGeneratedNever());
+
+        // [ROLLER]
+        b.Entity<Department>(e =>
+        {
+            e.HasOne(x => x.Faculty).WithMany(f => f.Departments).HasForeignKey(x => x.FacultyId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.FacultyId);
+        });
+        b.Entity<AcademicTerm>(e => e.HasIndex(x => new { x.Year, x.Semester }).IsUnique());
+        b.Entity<AuditLog>(e =>
+        {
+            e.HasIndex(x => x.At);
+            e.HasIndex(x => x.DepartmentId);
+        });
     }
 }
