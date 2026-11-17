@@ -24,7 +24,7 @@ export default function Step2AnswerKey(props: StepProps) {
   });
   if (data.isLoading) return <Spinner />;
   if (data.error) return <ErrorText error={data.error} />;
-  return exam.method === "MultipleChoice"
+  return exam.method !== "OpenEnded"
     ? <McAnswerKey {...props} data={data.data!} />
     : <OpenEndedQuestions {...props} data={data.data!} />;
 }
@@ -43,15 +43,41 @@ interface McDraft {
   cancelled: string[];
   /** Şık sayısı (2–8) */
   choiceCount?: number;
+  /** [SINAV] Çoktan seçmeli soru puanı: eşit dağıt (varsayılan) ya da soru başına puan */
+  pointMode?: "equal" | "custom";
+  qPoints?: string[];
+  /** [SINAV] Karma: açık uçlu soru sayısı ve puanları */
+  openCount?: number;
+  openPoints?: string[];
 }
+
+const eq = (total: number, n: number) => Array.from({ length: n }, () => String(Math.round((total / Math.max(1, n)) * 10000) / 10000));
 
 function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerKeyData }) {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
+  const isMixed = exam.method === "Mixed";
   const [d, setD, clearDraft] = useDraft<McDraft>(`${exam.id}:answer-key`, () => ({
-    totalPoints: String(data.totalPoints || 100),
-    questionCount: data.questionCount || data.detectedQuestionCount || 20,
+    // Karmada questionCount = çoktan seçmeli soru sayısı (K), totalPoints = çoktan seçmeli toplam puan; açık uçlu ayrı
+    totalPoints: isMixed
+      ? String(data.questionPoints.length ? Math.round(data.questionPoints.slice(0, data.mcQuestionCount ?? 0).reduce((a, b) => a + b, 0) * 100) / 100 || 50 : 50)
+      : String(data.totalPoints || 100),
+    questionCount: isMixed ? (data.mcQuestionCount || data.detectedQuestionCount || 20) : (data.questionCount || data.detectedQuestionCount || 20),
+    pointMode: (() => {
+      const k = isMixed ? (data.mcQuestionCount ?? 0) : data.questionCount;
+      const pts = isMixed ? data.questionPoints.slice(0, k) : data.questionPoints;
+      return pts.length === k && k > 0 && pts.some((x) => Math.abs(x - pts[0]) > 1e-9) ? "custom" as const : "equal" as const;
+    })(),
+    qPoints: (() => {
+      const k = isMixed ? (data.mcQuestionCount ?? 0) : data.questionCount;
+      const pts = isMixed ? data.questionPoints.slice(0, k) : data.questionPoints;
+      return pts.length === k ? pts.map(String) : [];
+    })(),
+    openCount: isMixed ? Math.max(1, data.questionCount - (data.mcQuestionCount ?? 0)) || 2 : 0,
+    openPoints: isMixed && data.questionPoints.length > (data.mcQuestionCount ?? 0)
+      ? data.questionPoints.slice(data.mcQuestionCount ?? 0).map(String)
+      : isMixed ? ["25", "25"] : [],
     bookletCount: Math.max(1, data.bookletCount),
     keys: data.keys,
     active: "A",
@@ -82,6 +108,21 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
       return same && active === p.active ? p : { ...p, keys, active };
     });
   }, [d.bookletCount, d.questionCount, setD]);
+
+  // [SINAV] Soru başına puan kutuları soru sayısına, açık uçlu puanlar açık uçlu soru sayısına uyar
+  useEffect(() => {
+    setD((p) => {
+      const q = p.qPoints ?? [];
+      const o = p.openPoints ?? [];
+      const wantO = isMixed ? (p.openCount ?? 0) : 0;
+      if (q.length === p.questionCount && o.length === wantO) return p;
+      return {
+        ...p,
+        qPoints: Array.from({ length: p.questionCount }, (_, i) => q[i] ?? ""),
+        openPoints: Array.from({ length: wantO }, (_, i) => o[i] ?? ""),
+      };
+    });
+  }, [d.questionCount, d.openCount, isMixed, setD]);
 
   /** "Optikten Seç": optikteki CEVAPANAHTARI satırlarını forma doldurur. */
   const fillFromOptical = async () => {
@@ -136,10 +177,31 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
   const missing = d.keys.flatMap((k) => k.answers.map((a, i) => (a === "" ? `${k.booklet}${i + 1}` : null)).filter(Boolean));
   const tp = parseNum(d.totalPoints);
 
+  // [SINAV] Soru başına puan (çoktan seçmeli): eşit dağıt (varsayılan) ya da soru başına; karmada açık uçlu puanlar da
+  const custom = (d.pointMode ?? "equal") === "custom";
+  const qNums = (d.qPoints ?? []).map(parseNum);
+  const qSum = qNums.reduce<number>((a, b) => a + (b ?? 0), 0);
+  const qOk = !custom || (qNums.length === d.questionCount && qNums.every((n) => n !== null && n > 0) && tp !== null && Math.abs(qSum - tp) < 0.05);
+  const openNums = (d.openPoints ?? []).map(parseNum);
+  const openSum = openNums.reduce<number>((a, b) => a + (b ?? 0), 0);
+  const openOk = !isMixed || ((d.openCount ?? 0) >= 1 && openNums.length === d.openCount && openNums.every((n) => n !== null && n > 0));
+  const pointsOk = qOk && openOk;
+  const equalPts = tp && d.questionCount ? Math.round((tp / d.questionCount) * 100) / 100 : 0;
+
   const save = useMutation({
-    mutationFn: () => api.put(`/exams/${exam.id}/answer-key`, {
-      totalPoints: tp, questionCount: d.questionCount, bookletCount: d.bookletCount, keys: d.keys,
-    }),
+    mutationFn: () => {
+      const mcPts = custom ? qNums.map((n) => n ?? 0) : Array.from({ length: d.questionCount }, () => (tp ?? 0) / d.questionCount);
+      if (isMixed)
+        return api.put(`/exams/${exam.id}/answer-key`, {
+          totalPoints: Math.round((mcPts.reduce((a, b) => a + b, 0) + openSum) * 100) / 100,
+          questionCount: d.questionCount + (d.openCount ?? 0), mcQuestionCount: d.questionCount,
+          bookletCount: d.bookletCount, keys: d.keys, questionPoints: [...mcPts, ...openNums.map((n) => n ?? 0)],
+        });
+      return api.put(`/exams/${exam.id}/answer-key`, {
+        totalPoints: tp, questionCount: d.questionCount, bookletCount: d.bookletCount, keys: d.keys,
+        questionPoints: custom ? qNums.map((n) => n ?? 0) : null,
+      });
+    },
     onSuccess: async () => {
       clearDraft();
       qc.removeQueries({ queryKey: ["answer-key", exam.id] });
@@ -159,16 +221,18 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
             Optikten Seç
           </button>
         }>
-        Her kitapçık için doğru şıkları işaretleyin. İptal edilen soruda birden fazla şık doğru kabul edilebilir.
+        {isMixed
+          ? "Karma sınav: ilk sorular çoktan seçmelidir (optikten); kalan sorular açık uçludur ve puanları 4. adımda elle girilir. Çoktan seçmeli kısım için her kitapçığın doğru şıklarını işaretleyin."
+          : "Her kitapçık için doğru şıkları işaretleyin. İptal edilen soruda birden fazla şık doğru kabul edilebilir."}
       </StepHeader>
 
       <div className="mt-6 grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-4">
         <div>
-          <label className="label">Toplam puan</label>
+          <label className="label">{isMixed ? "Çoktan seçmeli toplam puan" : "Toplam puan"}</label>
           <input className="input" value={d.totalPoints} onChange={(e) => set({ totalPoints: e.target.value })} inputMode="decimal" />
         </div>
         <div>
-          <label className="label">Soru sayısı</label>
+          <label className="label">{isMixed ? "Çoktan seçmeli soru sayısı" : "Soru sayısı"}</label>
           <input className="input" type="number" min={1} max={200} value={d.questionCount}
             onChange={(e) => set({ questionCount: Math.max(1, Math.min(200, Number(e.target.value) || 1)) })} />
         </div>
@@ -185,8 +249,69 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
           </select>
         </div>
       </div>
-      {tp !== null && tp > 0 && (
+      {tp !== null && tp > 0 && !custom && (
         <p className="mt-2 text-xs text-stone-500">Soru başına {fmt(tp / d.questionCount)} puan · Yanlış doğruyu götürmez.</p>
+      )}
+
+      {/* [SINAV] Soru başına puan: eşit dağıt (varsayılan) ya da soru başına gir */}
+      <div className="mt-5 rounded-2xl border border-stone-200 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-stone-800">Çoktan seçmeli soru puanları</span>
+          <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-xs">
+            {([["equal", "Eşit dağıt"], ["custom", "Soru başına puan gir"]] as const).map(([v, t]) => (
+              <button key={v} type="button" onClick={() => set(v === "custom" && (d.qPoints ?? []).every((x) => x === "") ? { pointMode: v, qPoints: eq(tp ?? 0, d.questionCount) } : { pointMode: v })}
+                className={`rounded-md px-3 py-1.5 font-medium transition ${(d.pointMode ?? "equal") === v ? "bg-white text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-800"}`}>{t}</button>
+            ))}
+          </div>
+          {custom && (
+            <>
+              <button type="button" className="btn-outline btn-sm" onClick={() => set({ qPoints: eq(tp ?? 0, d.questionCount) })}>Eşit dağıt</button>
+              <span className={`text-sm ${qOk ? "text-emerald-700" : "text-amber-700"}`}>Toplam: <b>{fmt(qSum)}</b> / {fmt(tp)} puan{qOk ? " ✓" : " — toplam puana eşit olmalı"}</span>
+            </>
+          )}
+        </div>
+        {!custom ? (
+          <p className="mt-2 text-xs text-stone-500">Her soru {fmt(equalPts)} puan. Soruların puanları farklıysa “Soru başına puan gir”i seçin; toplam, {isMixed ? "çoktan seçmeli toplam puana" : "toplam puana"} eşit olmalıdır.</p>
+        ) : (
+          <>
+            <p className="mt-2 text-xs text-stone-500">Puanlar ilk (A) kitapçığın soru numaralarına göredir. Diğer kitapçıklarda bir sorunun puanı, A kitapçığındaki karşılığından gelir (5. adımdaki “Sınav ile Otomatik Eşleştir” karşılıkları); karşılık bilinmiyorsa puanlar eşit olmalıdır.</p>
+            <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-10">
+              {(d.qPoints ?? []).map((p, i) => (
+                <div key={i}>
+                  <label className="mb-0.5 block text-[11px] font-medium text-stone-500">{i + 1}. soru</label>
+                  <input className="input h-9 px-2 text-center" inputMode="decimal" value={p}
+                    onChange={(e) => setD((x) => ({ ...x, qPoints: (x.qPoints ?? []).map((y, j) => (j === i ? e.target.value : y)) }))} />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        {(data.pointWarnings ?? []).map((w) => <div key={w} className="mt-3"><Alert kind="warning">{w}</Alert></div>)}
+      </div>
+
+      {/* [SINAV] Karma: açık uçlu sorular ve puanları */}
+      {isMixed && (
+        <div className="mt-5 rounded-2xl border border-stone-200 p-4">
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="w-44">
+              <label className="label">Açık uçlu soru sayısı</label>
+              <input className="input" type="number" min={1} max={50} value={d.openCount ?? 0}
+                onChange={(e) => set({ openCount: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })} />
+            </div>
+            <p className="pb-2 text-sm text-stone-600">
+              Sorular {d.questionCount + 1}. sorudan başlar. Açık uçlu toplam <b>{fmt(openSum)}</b> puan · Sınav toplamı <b>{fmt((custom ? qSum : tp ?? 0) + openSum)}</b> puan
+            </p>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+            {(d.openPoints ?? []).map((p, i) => (
+              <div key={i}>
+                <label className="label">{d.questionCount + i + 1}. soru (puan)</label>
+                <input className="input" inputMode="decimal" value={p}
+                  onChange={(e) => setD((x) => ({ ...x, openPoints: (x.openPoints ?? []).map((y, j) => (j === i ? e.target.value : y)) }))} />
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Kitapçık seçimi: seçili kitapçık turuncu */}
@@ -233,7 +358,7 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
       </div>
 
       <StepFooter onBack={onBack}>
-        <button className="btn-primary" disabled={missing.length > 0 || !tp || tp <= 0 || save.isPending} onClick={() => save.mutate()}>
+        <button className="btn-primary" disabled={missing.length > 0 || !tp || tp <= 0 || !pointsOk || save.isPending} onClick={() => save.mutate()}>
           Kaydet ve İlerle →
         </button>
       </StepFooter>

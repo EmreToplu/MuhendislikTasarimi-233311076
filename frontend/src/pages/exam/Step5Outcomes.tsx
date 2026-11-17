@@ -111,10 +111,15 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   if (data.isLoading) return <Spinner />;
   if (data.error) return <ErrorText error={data.error} />;
   const d = data.data!;
-  const questions = Array.from({ length: d.questionCount }, (_, i) => i + 1);
   const booklets = d.booklets?.length ? d.booklets : ["A"];
   const multi = booklets.length > 1;
-  const mappedIn = (b: string) => questions.filter((q) => maps[b]?.[q]?.size).length;
+  // [SINAV] Karmada açık uçlu sorular yalnızca ilk kitapçıkta eşleştirilir; diğer kitapçıklarda yalnızca ÇS soruları vardır
+  const qsOf = (b: string) => {
+    const n = exam.method === "Mixed" && b !== booklets[0] ? exam.mcQuestionCount ?? d.questionCount : d.questionCount;
+    return Array.from({ length: n }, (_, i) => i + 1);
+  };
+  const questions = qsOf(booklet);
+  const mappedIn = (b: string) => qsOf(b).filter((q) => maps[b]?.[q]?.size).length;
 
   /** Gemini sonucunu seçimlere işler: her kitapçıktaki soruya Gemini'nin seçtiği çıktılar (öncekinin yerine). */
   const applyAuto = (items: AutoOutcomeItem[]) => {
@@ -150,7 +155,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const canAdd = code.trim() !== "" && desc.trim() !== "" && !add.isPending;
   const unmapped = questions.filter((q) => !(map[q]?.size));
   const mappedCount = questions.length - unmapped.length;
-  const otherIncomplete = booklets.filter((b) => b !== booklet && mappedIn(b) < questions.length);
+  const otherIncomplete = booklets.filter((b) => b !== booklet && mappedIn(b) < qsOf(b).length);
 
   return (
     <div className="card p-6 sm:p-8">
@@ -198,8 +203,8 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
                 <button key={b} role="tab" aria-selected={active} onClick={() => setBooklet(b)}
                   className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm transition ${active ? "bg-white font-semibold text-stone-900 shadow-sm ring-1 ring-stone-200" : "text-stone-500 hover:text-stone-800"}`}>
                   {b}
-                  <span className={`text-[11px] tabular-nums ${n === questions.length ? "text-emerald-600" : active ? "text-stone-400" : "text-stone-400"}`}>
-                    {n}/{questions.length}
+                  <span className={`text-[11px] tabular-nums ${n === qsOf(b).length ? "text-emerald-600" : active ? "text-stone-400" : "text-stone-400"}`}>
+                    {n}/{qsOf(b).length}
                   </span>
                 </button>
               );
@@ -279,7 +284,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
         )}
         {d.outcomes.length > 0 && multi && otherIncomplete.length > 0 && (
           <Alert kind="info">
-            {otherIncomplete.map((b) => `${b} kitapçığında ${questions.length - mappedIn(b)} soru`).join(", ")} henüz eşleştirilmedi. Kitapçık sekmesinden geçebilirsiniz.
+            {otherIncomplete.map((b) => `${b} kitapçığında ${qsOf(b).length - mappedIn(b)} soru`).join(", ")} henüz eşleştirilmedi. Kitapçık sekmesinden geçebilirsiniz.
           </Alert>
         )}
         <ErrorText error={save.error} />

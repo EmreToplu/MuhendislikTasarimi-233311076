@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { ExamProject, GradesData, ProjectMode } from "../../api/types";
 import { errorText, useConfirm, useToast } from "../../components/feedback";
+import { GradeHistoryModal, HistoryButton, useReasonPrompt } from "../../components/GradeHistory"; // [SINAV]
 import { ErrorText, FileDrop, Spinner, StatTile } from "../../components/ui";
 import { fmt, parseNum } from "../../lib/labels";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
@@ -60,7 +61,12 @@ function stats(values: number[]) {
 function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const isOpen = d.method === "OpenEnded";
+  const isMixed = d.method === "Mixed"; // [SINAV] karma: ÇS (optik) + açık uçlu
+  const isOpen = d.method === "OpenEnded" || isMixed; // açık uçlu puan kutuları var
+  const mcCount = d.mcQuestionCount ?? 0;
+  const [askReason, reasonModal] = useReasonPrompt();
+  const [historyOf, setHistoryOf] = useState<{ studentNo: string; fullName: string } | null>(null);
+  const completed = exam.completedStep >= 5; // TODO-AUDIT: tamamlanmış sınavda değişiklik gerekçesi zorunlu
 
   const [dr, setDr, clearDraft] = useDraft<Draft>(`${exam.id}:grades`, () => ({
     bonus: Object.fromEntries(d.rows.map((r) => [r.resultId, r.bonus])),
@@ -82,14 +88,16 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
   const computed = useMemo(() => d.rows.map((r) => {
     const indiv = dr.bonus[r.resultId] ?? 0;
     const qs = dr.q[r.resultId] ?? [];
-    const raw = isOpen ? Math.round(qs.reduce((s, x) => s + (parseNum(x) ?? 0), 0) * 100) / 100 : r.rawScore;
-    // Açık uçluda tüm puan kutuları boşsa öğrenci sınava girmedi (G) sayılır; çoktan seçmelide optik eşleşmesine göre
-    const absent = isOpen ? qs.every((x) => x.trim() === "") : r.absent;
+    const openSum = qs.reduce((s, x) => s + (parseNum(x) ?? 0), 0);
+    const raw = isOpen ? Math.round(((isMixed ? (r.mcScore ?? 0) : 0) + openSum) * 100) / 100 : r.rawScore;
+    // Açık uçluda tüm puan kutuları boşsa öğrenci sınava girmedi (G) sayılır; çoktan seçmelide optik eşleşmesine göre.
+    // Karmada optik kaydı olan öğrenci girmiş sayılır; optik kaydı yoksa açık uç puanı girilmişse girmiş sayılır.
+    const absent = isMixed ? !r.hasOptical && qs.every((x) => x.trim() === "") : isOpen ? qs.every((x) => x.trim() === "") : r.absent;
     const final = absent ? null : finalScore(raw,
       activeProjects.map((p) => ({ mode: p.mode, weight: p.weight, score: r.projectScores[p.id] ?? null })),
       dr.common + indiv);
     return { row: r, raw, final, absent, totalBonus: dr.common + indiv };
-  }), [d.rows, dr, isOpen, activeProjects]);
+  }), [d.rows, dr, isOpen, isMixed, activeProjects]);
 
   // ---- sıralama
   const sorted = useMemo(() => {
@@ -170,16 +178,25 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
   }));
 
   const save = useMutation({
-    mutationFn: () => api.put(`/exams/${exam.id}/grades`, {
+    mutationFn: async () => {
+      let reason: string | null = null;
+      if (completed) {
+        reason = await askReason("Sınav sonuçları tamamlanmıştı; bu değişiklik not geçmişine gerekçesiyle kaydedilecek.");
+        if (reason === null) throw new Error("Kaydetme iptal edildi.");
+      }
+      return api.put(`/exams/${exam.id}/grades`, {
+      reason,
       commonBonus: dr.common,
       rows: d.rows.map((r) => ({
         resultId: r.resultId,
         bonus: dr.bonus[r.resultId] ?? 0,
         questionScores: isOpen ? (dr.q[r.resultId] ?? []).map((x) => parseNum(x) ?? 0) : null,
         // açık uçlu: hiç puan girilmemişse "girmedi"; boş bırakılan tek tük kutular 0 sayılır
-        absent: isOpen ? (dr.q[r.resultId] ?? []).every((x) => x.trim() === "") : null,
+        absent: isMixed ? !r.hasOptical && (dr.q[r.resultId] ?? []).every((x) => x.trim() === "")
+          : isOpen ? (dr.q[r.resultId] ?? []).every((x) => x.trim() === "") : null,
       })),
-    }),
+      });
+    },
     onSuccess: async () => {
       clearDraft();
       qc.removeQueries({ queryKey: ["grades", exam.id] });
@@ -215,14 +232,16 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
 
   return (
     <div className="card p-6 sm:p-8">
-      <StepHeader no={4} title={isOpen ? "Puan Girişi" : "Not Düzenleme"}
+      <StepHeader no={4} title={isOpen && !isMixed ? "Puan Girişi" : "Not Düzenleme"}
         actions={
           <div className="rounded-xl bg-orange-50 px-4 py-2 text-right">
             <div className="text-xs font-medium text-orange-700">Sınıf Ortalaması</div>
             <div className="text-xl font-semibold tabular-nums text-stone-900">{fmt(st.mean)}</div>
           </div>
         }>
-        {isOpen
+        {isMixed
+          ? "Çoktan seçmeli kısım optikten otomatik hesaplandı (ÇS puanı). Açık uçlu sorulardan alınan puanları kutulara girin; ham puan = ÇS + açık uçlu. Optik kaydı olmayan öğrenci, açık uçlu puanı girilirse sınava girmiş sayılır."
+          : isOpen
           ? "Her öğrencinin her sorudan aldığı puanı girin. Hiç puan girilmeyen öğrenci sınava girmedi (G) sayılır; sıfır alan öğrenci için 0 yazın."
           : "Ham puanlar cevap anahtarıyla otomatik hesaplandı. İtiraz veya iptal durumlarında bonus sütunundan + / − puan verebilirsiniz."}
       </StepHeader>
@@ -259,11 +278,11 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
         )}
 
         <div className="ml-auto">
-          <ProjectToggle examId={exam.id} projects={d.projects} open={projectOpen} setOpen={setProjectOpen} />
+          <ProjectToggle examId={exam.id} projects={d.projects} open={projectOpen} setOpen={setProjectOpen} getReason={completed ? askReason : undefined} />
         </div>
       </div>
 
-      {projectOpen && <ProjectsPanel examId={exam.id} projects={d.projects} onEmptyClose={() => setProjectOpen(false)} />}
+      {projectOpen && <ProjectsPanel examId={exam.id} projects={d.projects} onEmptyClose={() => setProjectOpen(false)} getReason={completed ? askReason : undefined} />}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <div className="relative w-full max-w-xs">
@@ -285,14 +304,14 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
             <tr>
               <SortHead k="no" label="Öğrenci No" />
               <SortHead k="name" label="Ad Soyad" />
-              {isOpen ? (
-                d.questionPoints.map((p, i) => <th key={i} className="text-center">S{i + 1}<span className="ml-0.5 font-normal text-stone-400">/{fmt(p)}</span></th>)
-              ) : (
+              {(!isOpen || isMixed) && (
                 <>
                   <SortHead k="booklet" label="Kitapçık" className="text-center" />
                   <th className="text-center">D / Y / B</th>
+                  {isMixed && <th className="text-center" title="Çoktan seçmeli kısmın otomatik puanı">ÇS puanı{d.mcTotalPoints != null && <span className="ml-0.5 font-normal text-stone-400">/{fmt(d.mcTotalPoints)}</span>}</th>}
                 </>
               )}
+              {isOpen && d.questionPoints.map((p, i) => <th key={i} className="text-center">S{(isMixed ? mcCount : 0) + i + 1}<span className="ml-0.5 font-normal text-stone-400">/{fmt(p)}</span></th>)}
               <SortHead k="raw" label="Ham Puan" className="text-right" />
               <th className="text-center">Bonus</th>
               {activeProjects.map((p) => (
@@ -309,8 +328,21 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
                 <tr key={row.resultId} onClick={() => toggleRow(row.resultId)} aria-selected={sel}
                   className={`cursor-pointer select-none ${absent ? "text-stone-400" : ""} ${sel ? "[&>td]:!bg-orange-50 [&>td:first-child]:shadow-[inset_3px_0_0_#f97316]" : ""}`}>
                   <td className="font-mono text-[13px]">{row.studentNo}</td>
-                  <td className={`whitespace-nowrap ${absent ? "" : "text-stone-900"}`}>{row.fullName}</td>
-                  {isOpen ? (
+                  <td className={`whitespace-nowrap ${absent ? "" : "text-stone-900"}`}>
+                    <span className="inline-flex items-center gap-1.5">{row.fullName}
+                      <HistoryButton onClick={() => setHistoryOf({ studentNo: row.studentNo, fullName: row.fullName })} />
+                    </span>
+                  </td>
+                  {(!isOpen || isMixed) && (
+                    <>
+                      <td className="text-center">{row.booklet ?? "—"}</td>
+                      <td className="whitespace-nowrap text-center tabular-nums">
+                        {!row.hasOptical && isMixed ? "—" : <><span className="text-emerald-600">{row.correct}</span><span className="text-stone-300"> / </span><span className="text-red-500">{row.wrong}</span><span className="text-stone-300"> / </span><span className="text-stone-500">{row.blank}</span></>}
+                      </td>
+                      {isMixed && <td className="text-center tabular-nums">{row.hasOptical ? fmt(row.mcScore ?? 0) : "—"}</td>}
+                    </>
+                  )}
+                  {isOpen && (
                     qs.map((x, i) => {
                       const n = parseNum(x);
                       const bad = n !== null && (n < 0 || n > d.questionPoints[i]);
@@ -321,13 +353,6 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
                         </td>
                       );
                     })
-                  ) : (
-                    <>
-                      <td className="text-center">{row.booklet ?? "—"}</td>
-                      <td className="whitespace-nowrap text-center tabular-nums">
-                        {absent ? "—" : <><span className="text-emerald-600">{row.correct}</span><span className="text-stone-300"> / </span><span className="text-red-500">{row.wrong}</span><span className="text-stone-300"> / </span><span className="text-stone-500">{row.blank}</span></>}
-                      </td>
-                    </>
                   )}
                   <td className="text-right tabular-nums">{absent ? <AbsentMark /> : fmt(raw)}</td>
                   <td className="text-center" onClick={(e) => e.stopPropagation()}>
@@ -361,6 +386,8 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
       </div>
 
       <div className="mt-4"><ErrorText error={save.error} /></div>
+      {reasonModal}
+      <GradeHistoryModal examId={exam.id} student={historyOf} onClose={() => setHistoryOf(null)} />
       <StepFooter onBack={onBack}>
         <button className="btn-primary" disabled={save.isPending || invalidQ} onClick={() => save.mutate()}>Kaydet ve İlerle →</button>
       </StepFooter>
@@ -422,8 +449,10 @@ function BonusInput({ value, disabled, onChange }: { value: number; disabled?: b
 // ================================================================ Proje notları
 
 /** Aç-kapa düğmesi: açıkken (turuncu) projeler sınava yansır; kapatınca devre dışı kalır ama silinmez. */
-function ProjectToggle({ examId, projects, open, setOpen }: {
-  examId: number; projects: ExamProject[]; open: boolean; setOpen: (v: boolean) => void;
+type ReasonFn = (message?: import("react").ReactNode) => Promise<string | null>;
+
+function ProjectToggle({ examId, projects, open, setOpen, getReason }: {
+  examId: number; projects: ExamProject[]; open: boolean; setOpen: (v: boolean) => void; getReason?: ReasonFn;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -431,10 +460,15 @@ function ProjectToggle({ examId, projects, open, setOpen }: {
   const [busy, setBusy] = useState(false);
 
   const setAll = async (isActive: boolean) => {
+    let reason: string | null = null;
+    if (getReason) {
+      reason = await getReason("Proje notlarının açılıp kapatılması nihai puanları değiştirir.");
+      if (reason === null) return;
+    }
     setBusy(true);
     try {
       for (const p of projects.filter((x) => x.isActive !== isActive))
-        await api.put(`/exams/${examId}/projects/${p.id}`, { name: p.name, mode: p.mode, weight: p.weight, isActive });
+        await api.put(`/exams/${examId}/projects/${p.id}`, { name: p.name, mode: p.mode, weight: p.weight, isActive, reason });
       await qc.invalidateQueries({ queryKey: ["grades", examId] });
     } catch (e) {
       toast.error(errorText(e));
@@ -473,7 +507,7 @@ const MODES: { value: ProjectMode; title: string; text: string }[] = [
   { value: "Include", title: "Sınav puanına dahil et", text: "Proje, sınav puanının etkisi kadar kısmının yerine geçer." },
 ];
 
-function ProjectsPanel({ examId, projects, onEmptyClose }: { examId: number; projects: ExamProject[]; onEmptyClose: () => void }) {
+function ProjectsPanel({ examId, projects, onEmptyClose, getReason }: { examId: number; projects: ExamProject[]; onEmptyClose: () => void; getReason?: ReasonFn }) {
   const [adding, setAdding] = useState(projects.length === 0);
   useEffect(() => {
     if (projects.length === 0) setAdding(true);
@@ -483,12 +517,12 @@ function ProjectsPanel({ examId, projects, onEmptyClose }: { examId: number; pro
     <div className="mt-4 rounded-2xl border border-orange-200 bg-orange-50/40 p-4 sm:p-5">
       {projects.length > 0 && (
         <div className="space-y-2">
-          {projects.map((p) => <ProjectRow key={p.id} examId={examId} p={p} />)}
+          {projects.map((p) => <ProjectRow key={p.id} examId={examId} p={p} getReason={getReason} />)}
         </div>
       )}
 
       {adding ? (
-        <AddProjectForm examId={examId} nextName={`Proje ${projects.length + 1}`}
+        <AddProjectForm examId={examId} getReason={getReason} nextName={`Proje ${projects.length + 1}`}
           onCancel={projects.length === 0 ? onEmptyClose : () => setAdding(false)}
           onAdded={() => setAdding(false)} />
       ) : (
@@ -500,7 +534,7 @@ function ProjectsPanel({ examId, projects, onEmptyClose }: { examId: number; pro
   );
 }
 
-function ProjectRow({ examId, p }: { examId: number; p: ExamProject }) {
+function ProjectRow({ examId, p, getReason }: { examId: number; p: ExamProject; getReason?: ReasonFn }) {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
@@ -509,7 +543,12 @@ function ProjectRow({ examId, p }: { examId: number; p: ExamProject }) {
 
   const update = async (patch: Partial<ExamProject>) => {
     try {
-      await api.put(`/exams/${examId}/projects/${p.id}`, { name: p.name, mode: p.mode, weight: p.weight, isActive: p.isActive, ...patch });
+      let reason: string | null = null;
+      if (getReason) {
+        reason = await getReason(`"${p.name}" proje notu değiştiriliyor.`);
+        if (reason === null) { setWeight(String(p.weight)); setName(p.name); return; }
+      }
+      await api.put(`/exams/${examId}/projects/${p.id}`, { name: p.name, mode: p.mode, weight: p.weight, isActive: p.isActive, ...patch, reason });
       await qc.invalidateQueries({ queryKey: ["grades", examId] });
     } catch (e) {
       toast.error(errorText(e));
@@ -522,7 +561,13 @@ function ProjectRow({ examId, p }: { examId: number; p: ExamProject }) {
     const ok = await confirm({ title: "Proje notu silinsin mi?", message: `"${p.name}" ve yüklenen notları silinecek.`, confirmText: "Sil", tone: "danger" });
     if (!ok) return;
     try {
-      await api.del(`/exams/${examId}/projects/${p.id}`);
+      let reason = "";
+      if (getReason) {
+        const r = await getReason(`"${p.name}" proje notu siliniyor.`);
+        if (r === null) return;
+        reason = r;
+      }
+      await api.del(`/exams/${examId}/projects/${p.id}${reason ? `?reason=${encodeURIComponent(reason)}` : ""}`);
       await qc.invalidateQueries({ queryKey: ["grades", examId] });
       toast.success(`"${p.name}" silindi.`);
     } catch (e) {
@@ -561,7 +606,7 @@ function ProjectRow({ examId, p }: { examId: number; p: ExamProject }) {
   );
 }
 
-function AddProjectForm({ examId, nextName, onCancel, onAdded }: { examId: number; nextName: string; onCancel: () => void; onAdded: () => void }) {
+function AddProjectForm({ examId, nextName, onCancel, onAdded, getReason }: { examId: number; nextName: string; onCancel: () => void; onAdded: () => void; getReason?: ReasonFn }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [file, setFile] = useState<File | null>(null);
@@ -571,8 +616,13 @@ function AddProjectForm({ examId, nextName, onCancel, onAdded }: { examId: numbe
   const w = parseNum(weight) ?? 0;
 
   const add = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const fd = new FormData();
+      if (getReason) {
+        const reason = await getReason("Yeni proje notu eklenmesi nihai puanları değiştirir.");
+        if (reason === null) throw new Error("Ekleme iptal edildi.");
+        fd.append("reason", reason);
+      }
       fd.append("file", file!);
       fd.append("name", name);
       fd.append("mode", mode);

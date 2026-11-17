@@ -13,7 +13,7 @@ public record MessageResponse(string Message);
 
 // ---------------------------------------------------------------- Dersler
 public record ExamSummaryDto(int Id, ExamType Type, ExamMethod Method, int CompletedStep, bool IsCompleted,
-    int StudentCount, double? Average, DateTime UpdatedAt);
+    int StudentCount, double? Average, DateTime UpdatedAt, string? Title = null, int Sequence = 0); // [SINAV] Title/Sequence
 
 public record CourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester,
     string Department, string EducationType, string ClassLevel,
@@ -22,13 +22,14 @@ public record CourseDto(int Id, string Code, string Name, string AcademicYear, S
 /// <summary>Ders ekleme/düzenleme. Title: dersi açan öğretim üyesinin unvanı (kullanıcıya kaydedilir).</summary>
 public record CreateCourseRequest(string Code, string Name, string AcademicYear, Semester Semester,
     string? Department, string? EducationType, string? ClassLevel, string? Title);
-public record CreateExamRequest(ExamType Type, ExamMethod Method);
+public record CreateExamRequest(ExamType Type, ExamMethod Method, string? Title = null); // [SINAV] Title: bileşen adı
 
 // ---------------------------------------------------------------- Sınav
 public record ExamDto(int Id, int CourseId, string CourseCode, string CourseName, string AcademicYear,
     ExamType Type, ExamMethod Method, int CompletedStep, double TotalPoints, int QuestionCount, int BookletCount,
     double[] QuestionPoints, double CommonBonus,
-    string? OpticalFileName, string? ClassListFileName, string? ExamTypeWarning);
+    string? OpticalFileName, string? ClassListFileName, string? ExamTypeWarning,
+    string? Title = null, int Sequence = 0, int McQuestionCount = 0); // [SINAV]
 
 public record UploadResultDto(int StudentCount, int OpticalRecordCount, int AnswerKeyCount, int DetectedQuestionCount,
     string? EncodingName, List<string> Warnings, string? ExamTypeWarning);
@@ -36,38 +37,48 @@ public record UploadResultDto(int StudentCount, int OpticalRecordCount, int Answ
 public record BookletKeyDto(string Booklet, string[] Answers);
 
 public record AnswerKeyDto(double TotalPoints, int QuestionCount, int BookletCount, List<BookletKeyDto> Keys,
-    List<BookletKeyDto> OpticalKeys, double[] QuestionPoints, int DetectedQuestionCount, int DetectedChoiceCount);
+    List<BookletKeyDto> OpticalKeys, double[] QuestionPoints, int DetectedQuestionCount, int DetectedChoiceCount,
+    int McQuestionCount = 0, List<string>? PointWarnings = null); // [SINAV]
 
+/// <summary>[SINAV] McQuestionCount: karmada çoktan seçmeli soru sayısı (K). QuestionPoints: çoktan seçmelide boşsa eşit dağıtım; karmada tüm sorular için.</summary>
 public record SaveAnswerKeyRequest(double TotalPoints, int QuestionCount, int BookletCount, List<BookletKeyDto> Keys,
-    double[]? QuestionPoints);
+    double[]? QuestionPoints, int? McQuestionCount = null);
 
 public record OpticalRecordDto(int Id, string StudentNo, string Name, string Booklet);
 
+/// <summary>[SINAV] Suggested/SuggestedNote: şüpheli (bulanık) eşleşme önerisi; onaylanmadan uygulanmaz.</summary>
 public record MatchingRowDto(int ResultId, string StudentNo, string FullName, int? RecordId, MatchStatus MatchType,
-    string? RecordStudentNo, string? RecordName, string? MatchNote, List<OpticalRecordDto> Suggestions);
+    string? RecordStudentNo, string? RecordName, string? MatchNote, List<OpticalRecordDto> Suggestions,
+    OpticalRecordDto? Suggested = null, string? SuggestedNote = null);
+public record InvalidRecordDto(int Id, string StudentNoRaw, string Name, string Booklet, string Reason);
 
 /// <summary>AllRecords: optikteki tüm öğrenci kayıtları (anahtar satırları hariç); bir öğrenci "girmedi" yapılınca serbest kalan kayıt buradan gösterilir.</summary>
 public record MatchingDto(int TotalStudents, int ExactCount, int FuzzyCount, int ManualCount, int UnmatchedCount,
-    List<MatchingRowDto> Students, List<OpticalRecordDto> UnusedRecords, List<OpticalRecordDto> AllRecords);
+    List<MatchingRowDto> Students, List<OpticalRecordDto> UnusedRecords, List<OpticalRecordDto> AllRecords,
+    List<InvalidRecordDto>? InvalidRecords = null, int SuggestionCount = 0, int ExpectedNoLength = 0); // [SINAV]
 
-public record MatchEditDto(int ResultId, int? RecordId);
+/// <summary>Confirmed: numarası birebir olmayan (şüpheli) eşleşme kullanıcı tarafından onaylandı; yoksa sunucu 400 MATCH_UNCONFIRMED döner. [SINAV]</summary>
+public record MatchEditDto(int ResultId, int? RecordId, bool Confirmed = false);
 public record SaveMatchingRequest(List<MatchEditDto> Matches);
 
 public record GradeRowDto(int ResultId, string StudentNo, string FullName, bool Absent, string? Booklet,
     int Correct, int Wrong, int Blank, double RawScore, double Bonus,
-    Dictionary<int, double?> ProjectScores, double FinalScore, double[] QuestionScores);
+    Dictionary<int, double?> ProjectScores, double FinalScore, double[] QuestionScores,
+    double McScore = 0, bool HasOptical = false); // [SINAV] karmada çoktan seçmeli puan; optik kaydı var mı
 
 public record ExamProjectDto(int Id, string Name, ProjectMode Mode, double Weight, bool IsActive, int ScoreCount);
 
+/// <summary>[SINAV] Karmada QuestionCount/QuestionPoints/QuestionScores yalnızca açık uçlu kısmı kapsar; McQuestionCount ve McTotalPoints çoktan seçmeli kısım içindir.</summary>
 public record GradesDto(ExamMethod Method, int QuestionCount, double[] QuestionPoints, double TotalPoints,
-    double CommonBonus, List<ExamProjectDto> Projects, List<GradeRowDto> Rows);
+    double CommonBonus, List<ExamProjectDto> Projects, List<GradeRowDto> Rows, int McQuestionCount = 0, double McTotalPoints = 0);
 
 /// <summary>Bonus: öğrenciye özel bonus (ortak bonusa ek). Absent null ise değiştirilmez.</summary>
 public record GradeEditDto(int ResultId, double Bonus, double[]? QuestionScores, bool? Absent);
 
-public record SaveGradesRequest(List<GradeEditDto> Rows, double CommonBonus);
+/// <summary>[SINAV] Reason: not değişikliği gerekçesi (sınav tamamlandıktan sonra zorunlu).</summary>
+public record SaveGradesRequest(List<GradeEditDto> Rows, double CommonBonus, string? Reason = null);
 
-public record SaveProjectRequest(string Name, ProjectMode Mode, double Weight, bool IsActive);
+public record SaveProjectRequest(string Name, ProjectMode Mode, double Weight, bool IsActive, string? Reason = null);
 
 public record ProjectImportResultDto(int Matched, List<string> Unmatched, ExamProjectDto Project);
 
@@ -106,7 +117,8 @@ public record ReportStudentDto(string StudentNo, string FullName, bool Absent, s
 public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, List<HistogramBin> Histogram,
     List<BookletStatsDto> Booklets, List<OutcomeStatDto> Outcomes, List<ReportStudentDto> Students,
     string ChoiceLetters, BookletStatsDto? AllBooklets = null, List<string>? AllNotes = null, List<int>? AllMissing = null,
-    ExamAnalysisDto? Analysis = null);
+    ExamAnalysisDto? Analysis = null,
+    List<QuestionStatDto>? OpenQuestions = null, List<string>? PointWarnings = null); // [SINAV] karma: açık uçlu soru istatistikleri; puan uyarıları
 
 /// <summary>Yapay zekâ sınav analizi. Stale: analizden sonra sınav verisi değişti. Edited: öğretim üyesi metni düzenledi.</summary>
 public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited,
@@ -117,8 +129,15 @@ public record SaveExamAnalysisRequest(string Summary, string Action);
 public record GradeRangeDto(string Letter, int Min, int Max, string Description, double Coefficient);
 public record LetterCountDto(string Letter, int Count);
 
+/// <summary>
+/// [SINAV] Components: plan bileşenleri (anahtar, ad, ağırlık); Finalized: kesinleşmiş sonuç (snapshot'tan okunur);
+/// Stale: kesinleştirmeden sonra not değişikliği oldu; StaleCount: etkilenen öğrenci sayısı; RulesInfo: kullanılan kuralların açıklaması.
+/// </summary>
 public record TermDto(bool Available, string? Reason, double MidtermWeight, double FinalWeight, MakeupRule MakeupRule,
-    bool HasMakeup, List<GradeRangeDto> Ranges, List<TermRow> Rows, List<LetterCountDto> LetterCounts);
+    bool HasMakeup, List<GradeRangeDto> Ranges, List<TermRow> Rows, List<LetterCountDto> LetterCounts,
+    List<TermComponentDto>? Components = null, bool Finalized = false, DateTime? FinalizedAt = null, string? FinalizedBy = null,
+    string? FinalizeReason = null, bool Stale = false, int StaleCount = 0, bool CustomPlan = false);
+public record TermComponentDto(string Key, string Label, double Weight);
 
 // ---------------------------------------------------------------- Yönetim
 public record PasswordRequestDto(int Id, int UserId, string FullName, string Email, string StaffNo,
@@ -139,8 +158,11 @@ public record AdminCourseDto(int Id, string Code, string Name, string AcademicYe
 
 public record GradingSchemeDto(int Id, string Name, bool IsActive, List<GradeRangeDto> Ranges);
 public record GradingDto(double MidtermWeight, double FinalWeight, MakeupRule MakeupRule, List<GradingSchemeDto> Schemes);
-public record SaveWeightsRequest(double MidtermWeight, double FinalWeight, MakeupRule MakeupRule);
-public record SaveSchemeRequest(string Name, List<GradeRangeDto> Ranges);
+/// <summary>[SINAV] EffectiveYear/EffectiveSemester: kuralın yürürlük dönemi ("2026-2027", Guz/Bahar/Yaz); yoksa içinde bulunulan dönem.</summary>
+public record SaveWeightsRequest(double MidtermWeight, double FinalWeight, MakeupRule MakeupRule,
+    string? EffectiveYear = null, Semester? EffectiveSemester = null);
+public record SaveSchemeRequest(string Name, List<GradeRangeDto> Ranges, string? EffectiveYear = null, Semester? EffectiveSemester = null);
+public record ActivateSchemeRequest(string? EffectiveYear = null, Semester? EffectiveSemester = null);
 
 // ---------------------------------------------------------------- Sınav ile otomatik eşleştirme (Word + Gemini)
 public record AutoQuestionDto(int No, string Stem, List<string> Options);

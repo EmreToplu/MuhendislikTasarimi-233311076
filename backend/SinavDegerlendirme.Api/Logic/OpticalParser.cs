@@ -131,7 +131,12 @@ public static class OpticalParser
     {
         ExamType.Vize => "Vize",
         ExamType.Final => "Final",
-        _ => "Bütünleme"
+        ExamType.Butunleme => "Bütünleme",
+        ExamType.Proje => "Proje",
+        ExamType.Odev => "Ödev",
+        ExamType.Uygulama => "Uygulama",
+        ExamType.KisaSinav => "Kısa Sınav",
+        _ => t.ToString()
     };
 
     public static string CodeFor(ExamType t, OpticalLayout layout) => t switch
@@ -146,6 +151,8 @@ public static class OpticalParser
     /// </summary>
     public static string? CheckExamType(IEnumerable<ParsedOpticalLine> students, ExamType selected, OpticalLayout layout)
     {
+        // [SINAV] Optikteki "sınav türü" harfi yalnızca Vize/Final/Bütünleme için denetlenir
+        if (selected is not (ExamType.Vize or ExamType.Final or ExamType.Butunleme)) return null;
         var mostCommon = students
             .Select(s => s.ExamTypeCode)
             .Where(c => c.Length > 0)

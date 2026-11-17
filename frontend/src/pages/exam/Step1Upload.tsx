@@ -11,7 +11,7 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  const isMc = exam.method === "MultipleChoice";
+  const isMc = exam.method !== "OpenEnded"; // [SINAV] çoktan seçmeli ve karma optik dosya kullanır
   const [optical, setOptical] = useState<File | null>(null);
   const [classList, setClassList] = useState<File | null>(null);
 

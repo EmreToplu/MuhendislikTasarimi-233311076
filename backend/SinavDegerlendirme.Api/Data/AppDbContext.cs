@@ -23,6 +23,11 @@ public class AppDbContext : DbContext
     public DbSet<GradeRange> GradeRanges => Set<GradeRange>();
     public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
     public DbSet<OpticalLayout> OpticalLayouts => Set<OpticalLayout>();
+    // [SINAV]
+    public DbSet<GradeChange> GradeChanges => Set<GradeChange>();
+    public DbSet<CourseEvaluationPlan> CourseEvaluationPlans => Set<CourseEvaluationPlan>();
+    public DbSet<RuleVersion> RuleVersions => Set<RuleVersion>();
+    public DbSet<TermResultSnapshot> TermResultSnapshots => Set<TermResultSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -50,8 +55,8 @@ public class AppDbContext : DbContext
 
         b.Entity<Exam>(e =>
         {
-            // Bir derste her sınav türünden yalnızca bir tane bulunur.
-            e.HasIndex(x => new { x.CourseId, x.Type }).IsUnique();
+            // Vize/Final/Bütünleme bir derste tek (Sequence = 0); Proje/Ödev/Uygulama/Kısa sınav için Sequence 1, 2, 3… [SINAV]
+            e.HasIndex(x => new { x.CourseId, x.Type, x.Sequence }).IsUnique();
             e.HasMany(x => x.AnswerKeys).WithOne().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.OpticalRecords).WithOne().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Results).WithOne().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
@@ -74,5 +79,11 @@ public class AppDbContext : DbContext
             e.HasMany(x => x.Ranges).WithOne().HasForeignKey(x => x.GradingSchemeId).OnDelete(DeleteBehavior.Cascade));
 
         b.Entity<SystemSettings>(e => e.Property(x => x.Id).ValueGeneratedNever());
+
+        // [SINAV]
+        b.Entity<GradeChange>(e => e.HasIndex(x => new { x.ExamId, x.StudentNo }));
+        b.Entity<CourseEvaluationPlan>(e => e.HasIndex(x => x.CourseId).IsUnique());
+        b.Entity<RuleVersion>(e => e.HasIndex(x => new { x.Kind, x.EffectiveYear }));
+        b.Entity<TermResultSnapshot>(e => e.HasIndex(x => x.CourseId));
     }
 }

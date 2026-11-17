@@ -4,11 +4,31 @@ export const examTypeLabel: Record<ExamType, string> = {
   Vize: "Vize",
   Final: "Final",
   Butunleme: "Bütünleme",
+  Proje: "Proje",
+  Odev: "Ödev",
+  Uygulama: "Uygulama",
+  KisaSinav: "Kısa Sınav",
 };
+
+/** [SINAV] Vize/Final/Bütünleme bir derste tek; diğer bileşenler birden fazla olabilir. */
+export const SINGLE_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
+export const COMPONENT_TYPES: ExamType[] = ["Proje", "Odev", "Uygulama", "KisaSinav"];
+export const isSingleType = (t: ExamType) => SINGLE_TYPES.includes(t);
+
+/** Sınavın görünen adı: bileşen adı ("Kısa Sınav 1") ya da tür adı. */
+export const examName = (e: { type: ExamType; title?: string | null }) => (e.title && e.title.trim()) || examTypeLabel[e.type];
+
+/** Başlıkta kullanılan ad: Vize/Final/Bütünleme için "Vize Sınavı", diğer bileşenler için başlığın kendisi. */
+export const examHeading = (e: { type: ExamType; title?: string | null }) =>
+  isSingleType(e.type) && !(e.title && e.title.trim()) ? `${examTypeLabel[e.type]} Sınavı` : examName(e);
+
+/** Çoktan seçmeli kısmı olan (optik dosya kullanan) yöntemler. */
+export const usesOptical = (m: ExamMethod) => m !== "OpenEnded";
 
 export const methodLabel: Record<ExamMethod, string> = {
   MultipleChoice: "Çoktan seçmeli",
   OpenEnded: "Açık uçlu",
+  Mixed: "Karma",
 };
 
 /** Kullanıcının ekranda gösterilen adı: unvan + ad soyad ("Prof. Dr. Emre Toplu"). */

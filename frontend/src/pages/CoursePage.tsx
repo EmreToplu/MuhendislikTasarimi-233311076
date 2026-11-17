@@ -8,7 +8,8 @@ import { CourseFormModal } from "../components/CourseFormModal";
 import { OutcomesModal } from "../components/OutcomesModal";
 import { errorText, useConfirm, useToast } from "../components/feedback";
 import { clearDraft } from "./exam/draft";
-import { examTypeLabel, fmt, methodLabel, semesterLabel } from "../lib/labels";
+import { COMPONENT_TYPES, examName, examTypeLabel, fmt, methodLabel, semesterLabel } from "../lib/labels";
+import { EvaluationPlanModal } from "../components/EvaluationPlanModal";
 
 const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
 
@@ -16,6 +17,8 @@ const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
 export default function CoursePage() {
   const { courseId } = useParams();
   const [startType, setStartType] = useState<ExamType | null>(null);
+  const [startComponent, setStartComponent] = useState(false); // [SINAV] "+ Bileşen ekle"
+  const [planOpen, setPlanOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [outcomesOpen, setOutcomesOpen] = useState(false);
 
@@ -40,6 +43,12 @@ export default function CoursePage() {
               </svg>
               Öğrenim çıktıları
             </button>
+            <button className="btn-outline" onClick={() => setPlanOpen(true)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-orange-600" aria-hidden>
+                <path d="M4 20V10m6 10V4m6 16v-7m4 7H2" />
+              </svg>
+              Değerlendirme planı
+            </button>
           </>
         }
       />
@@ -53,6 +62,7 @@ export default function CoursePage() {
       )}
       <CourseFormModal open={infoOpen} onClose={() => setInfoOpen(false)} year={c.academicYear} course={c} />
       <OutcomesModal courseId={c.id} open={outcomesOpen} onClose={() => setOutcomesOpen(false)} />
+      <EvaluationPlanModal courseId={c.id} open={planOpen} onClose={() => setPlanOpen(false)} />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {EXAM_TYPES.map((t) => (
@@ -61,16 +71,37 @@ export default function CoursePage() {
         <TermCard course={c} />
       </div>
 
+      {/* [SINAV] Proje / Ödev / Uygulama / Kısa sınav bileşenleri: birden fazla olabilir */}
+      <section className="mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2>Diğer bileşenler</h2>
+            <p className="text-sm text-stone-500">Proje, ödev, uygulama ve kısa sınavlar; her türden birden fazla eklenebilir. Ağırlıkları “Değerlendirme planı”ndan belirleyin.</p>
+          </div>
+          <button className="btn-gold" onClick={() => { setStartComponent(true); setStartType("KisaSinav"); }}>+ Bileşen ekle</button>
+        </div>
+        {c.exams.filter((e) => COMPONENT_TYPES.includes(e.type)).length === 0 ? (
+          <p className="mt-3 rounded-xl border border-dashed border-stone-300 px-4 py-6 text-center text-sm text-stone-500">Henüz bileşen eklenmedi.</p>
+        ) : (
+          <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {c.exams.filter((e) => COMPONENT_TYPES.includes(e.type)).map((e) => (
+              <ExamCard key={e.id} type={e.type} exam={e} label={examName(e)} onStart={() => undefined} />
+            ))}
+          </div>
+        )}
+      </section>
+
       <StartExamModal
         courseId={c.id}
         type={startType}
-        onClose={() => setStartType(null)}
+        component={startComponent}
+        onClose={() => { setStartType(null); setStartComponent(false); }}
       />
     </div>
   );
 }
 
-function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary; onStart: () => void }) {
+function ExamCard({ type, exam, onStart, label }: { type: ExamType; exam?: ExamSummary; onStart: () => void; label?: string }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -82,14 +113,14 @@ function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary;
       ["answer-key", "matching", "grades"].forEach((k) => clearDraft(`${id}:${k}`));
       qc.removeQueries({ queryKey: ["exam", String(id)] });
       await qc.invalidateQueries({ queryKey: ["course"] });
-      toast.success(`${examTypeLabel[type]} girişi sıfırlandı. Yeni giriş başlatabilirsiniz.`);
+      toast.success(`${label ?? examTypeLabel[type]} girişi sıfırlandı. Yeni giriş başlatabilirsiniz.`);
     },
     onError: (e) => toast.error(errorText(e)),
   });
   const askReset = async () => {
     if (!exam) return;
     const ok = await confirm({
-      title: `${examTypeLabel[type]} girişi sıfırlansın mı?`,
+      title: `${label ?? examTypeLabel[type]} girişi sıfırlansın mı?`,
       message: "Bu girişte yüklenen dosyalar ve yapılan tüm işlemler silinir. Ardından yöntemi (çoktan seçmeli / açık uçlu) yeniden seçerek baştan başlayabilirsiniz.",
       confirmText: "Sıfırla",
       tone: "danger",
@@ -105,7 +136,7 @@ function ExamCard({ type, exam, onStart }: { type: ExamType; exam?: ExamSummary;
   return (
     <div className="card flex flex-col p-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-xl">{examTypeLabel[type]}</h2>
+        <h2 className="text-xl">{label ?? examTypeLabel[type]}</h2>
         <span className={`badge ${status.cls}`}>{status.text}</span>
       </div>
       <div className="mt-3 flex-1 space-y-1 text-sm text-stone-600">
@@ -161,20 +192,25 @@ function TermCard({ course }: { course: Course }) {
   );
 }
 
-/** Yeni sınav girişi: önce çoktan seçmeli / açık uçlu seçimi. */
-function StartExamModal({ courseId, type, onClose }: {
+/** Yeni sınav girişi: önce yöntem (çoktan seçmeli / açık uçlu / karma) seçimi. component=true: "+ Bileşen ekle" (tür ve ad da seçilir). */
+function StartExamModal({ courseId, type, component, onClose }: {
   courseId: number;
   type: ExamType | null;
+  component: boolean;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [method, setMethod] = useState<ExamMethod>("MultipleChoice");
+  const [compType, setCompType] = useState<ExamType>("KisaSinav");
+  const [title, setTitle] = useState("");
+  const effType = component ? compType : type;
 
   const start = useMutation({
-    mutationFn: () => api.post<Exam>(`/courses/${courseId}/exams`, { type, method }),
+    mutationFn: () => api.post<Exam>(`/courses/${courseId}/exams`, { type: effType, method, title: component ? title.trim() || null : null }),
     onSuccess: (exam) => {
       qc.invalidateQueries({ queryKey: ["course", String(courseId)] });
+      setTitle("");
       onClose();
       navigate(`/sinav/${exam.id}`);
     },
@@ -183,10 +219,11 @@ function StartExamModal({ courseId, type, onClose }: {
   const options: { value: ExamMethod; title: string; text: string }[] = [
     { value: "MultipleChoice", title: "Çoktan seçmeli", text: "Optik okuyucu dosyası ve cevap anahtarıyla otomatik puanlama." },
     { value: "OpenEnded", title: "Açık uçlu", text: "Sorular tek tek, puanlar elle girilir." },
+    { value: "Mixed", title: "Karma", text: "İlk sorular çoktan seçmeli (optikten), kalanlar açık uçlu (elle puan)." },
   ];
 
   return (
-    <Modal open={type !== null} title={`${type ? examTypeLabel[type] : ""} · Yeni sınav girişi`} onClose={onClose}
+    <Modal open={type !== null} wide title={component ? "Bileşen ekle" : `${type ? examTypeLabel[type] : ""} · Yeni sınav girişi`} onClose={onClose}
       footer={
         <>
           <button className="btn-outline" onClick={onClose}>Vazgeç</button>
@@ -194,8 +231,22 @@ function StartExamModal({ courseId, type, onClose }: {
         </>
       }>
       <div className="space-y-4">
+        {component && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label">Bileşen türü</label>
+              <select className="input" value={compType} onChange={(e) => setCompType(e.target.value as ExamType)}>
+                {COMPONENT_TYPES.map((t) => <option key={t} value={t}>{examTypeLabel[t]}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">Ad (isteğe bağlı)</label>
+              <input className="input" value={title} maxLength={80} placeholder={`Örn. ${examTypeLabel[compType]} 1`} onChange={(e) => setTitle(e.target.value)} />
+            </div>
+          </div>
+        )}
         <p className="text-sm text-stone-600">Sınav nasıl değerlendirilecek? Sonraki tüm adımlar bu seçime göre şekillenir.</p>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           {options.map((o) => (
             <button key={o.value} type="button" onClick={() => setMethod(o.value)}
               className={`rounded-xl border-2 p-4 text-left transition ${

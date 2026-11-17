@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SinavDegerlendirme.Api.Domain;
 using SinavDegerlendirme.Api.Logic;
+using SinavDegerlendirme.Api.Services;
 
 namespace SinavDegerlendirme.Api.Data;
 
@@ -64,6 +65,7 @@ public static class Seed
             db.BolognaOutcomes.AddRange(ReadBologna(logger));
 
         await db.SaveChangesAsync();
+        await RuleService.EnsureInitialAsync(db); // [SINAV] sürümlü kuralların ilk sürümü
     }
 
     private static User NewUser(string name, string email, string staffNo, UserRole role) => new()

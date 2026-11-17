@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SinavDegerlendirme.Api.Data;
 using SinavDegerlendirme.Api.Domain;
 using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Logic;
 using SinavDegerlendirme.Api.Services;
 
 namespace SinavDegerlendirme.Api.Controllers;
@@ -62,7 +63,9 @@ public class CoursesController : ControllerBase
             .Where(c => (allYears || c.AcademicYear == year) && c.Instructors.Any(i => i.UserId == userId));
 
         var courses = await q.OrderBy(c => c.Code).ToListAsync();
-        return courses.Select(c => ToDto(c, userId)).ToList();
+        var ids = courses.Select(c => c.Id).ToList();
+        var plans = await _db.CourseEvaluationPlans.Where(p => ids.Contains(p.CourseId)).ToDictionaryAsync(p => p.CourseId); // [SINAV]
+        return courses.Select(c => ToDto(c, userId, plans.TryGetValue(c.Id, out var pl) ? EvaluationPlans.ParseWeights(pl.WeightsJson) : null)).ToList();
     }
 
     [HttpGet("{id:int}")]
@@ -74,7 +77,8 @@ public class CoursesController : ControllerBase
             .Include(c => c.Instructors).ThenInclude(i => i.User)
             .Include(c => c.Exams).ThenInclude(e => e.Results)
             .FirstAsync(c => c.Id == id);
-        return ToDto(course, User.UserId());
+        var plan = await _db.CourseEvaluationPlans.FirstOrDefaultAsync(p => p.CourseId == id); // [SINAV]
+        return ToDto(course, User.UserId(), plan == null ? null : EvaluationPlans.ParseWeights(plan.WeightsJson));
     }
 
     [HttpPost]
@@ -152,10 +156,24 @@ public class CoursesController : ControllerBase
     {
         EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
-        if (await _db.Exams.AnyAsync(e => e.CourseId == id && e.Type == req.Type))
-            throw new ApiException(409, "Bu ders için bu sınavın girişi zaten yapılmış. Yeni giriş açılamaz; mevcut girişi düzenleyebilirsiniz.");
-
+        // [SINAV] "Aynı türde sınav varsa 409" kuralı yalnızca Vize/Final/Bütünleme için; Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir.
         var exam = new Exam { CourseId = id, Course = course, Type = req.Type, Method = req.Method };
+        if (EvaluationPlans.IsSingle(req.Type))
+        {
+            if (await _db.Exams.AnyAsync(e => e.CourseId == id && e.Type == req.Type))
+                throw new ApiException(409, "Bu ders için bu sınavın girişi zaten yapılmış. Yeni giriş açılamaz; mevcut girişi düzenleyebilirsiniz.");
+        }
+        else
+        {
+            var existing = await _db.Exams.Where(e => e.CourseId == id && e.Type == req.Type).Select(e => new { e.Sequence, e.Title }).ToListAsync();
+            exam.Sequence = existing.Count == 0 ? 1 : existing.Max(e => e.Sequence) + 1;
+            var title = (req.Title ?? "").Trim();
+            if (title.Length == 0) title = $"{OpticalParser.ExamTypeName(req.Type)} {exam.Sequence}";
+            if (title.Length > 80) throw ApiException.BadRequest("Bileşen adı en çok 80 karakter olabilir.");
+            if (existing.Any(e => string.Equals(e.Title, title, StringComparison.OrdinalIgnoreCase)))
+                throw ApiException.BadRequest($"\"{title}\" adlı bir bileşen zaten var.");
+            exam.Title = title;
+        }
         _db.Exams.Add(exam);
         await _db.SaveChangesAsync();
         return ExamService.ToDto(exam);
@@ -241,20 +259,20 @@ public class CoursesController : ControllerBase
 
     // ------------------------------------------------------------- Dönüşüm
 
-    public static CourseDto ToDto(Course c, int userId)
+    public static CourseDto ToDto(Course c, int userId, IReadOnlyDictionary<string, double>? planWeights = null)
     {
-        var exams = c.Exams.OrderBy(e => e.Type).Select(e =>
+        var exams = c.Exams.OrderBy(e => e.Type).ThenBy(e => e.Sequence).Select(e =>
         {
             var present = e.Results.Where(r => !r.Absent).ToList();
             double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
-            return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt);
+            return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence);
         }).ToList();
 
         return new CourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester,
             c.Department, c.EducationType, c.ClassLevel,
             c.Instructors.Select(i => i.User.DisplayName).ToList(),
             exams,
-            TermService.CanEvaluate(c.Exams),
+            EvaluationPlans.CanEvaluate(c.Exams, planWeights is { Count: > 0 } ? planWeights : EvaluationPlans.DefaultWeights), // [SINAV] plana göre
             c.Instructors.Any(i => i.UserId == userId));
     }
 }

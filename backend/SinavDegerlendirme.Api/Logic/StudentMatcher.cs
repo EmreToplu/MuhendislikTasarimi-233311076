@@ -83,6 +83,53 @@ public static class StudentMatcher
         return pairs;
     }
 
+    // ------------------------------------------------------------------ [SINAV] Şüpheli eşleşmeler onay ister
+
+    /// <summary>Yalnızca birebir öğrenci numarası eşleşmeleri (otomatik uygulanabilir olanlar).</summary>
+    public static List<MatchPair> MatchExact(IReadOnlyList<MatchStudent> students, IReadOnlyList<MatchRecord> records)
+        => Match(students, records).Where(p => p.Type == MatchStatus.Exact).ToList();
+
+    /// <summary>
+    /// Şüpheli (Levenshtein/isim) eşleşmeler: kullanıcı onaylayana kadar uygulanmaz. Birebir eşleşenler çıkarıldıktan
+    /// sonra kalan öğrenci ve kayıtlar üzerinden öneri üretilir.
+    /// </summary>
+    public static List<MatchPair> Suggestions(IReadOnlyList<MatchStudent> students, IReadOnlyList<MatchRecord> records)
+    {
+        var exact = MatchExact(students, records);
+        var usedS = exact.Select(p => p.StudentId).ToHashSet();
+        var usedR = exact.Select(p => p.RecordId).ToHashSet();
+        var remS = students.Where(s => !usedS.Contains(s.Id)).ToList();
+        var remR = records.Where(r => !usedR.Contains(r.Id)).ToList();
+        return Match(remS, remR).Where(p => p.Type == MatchStatus.Fuzzy).ToList();
+    }
+
+    /// <summary>Optik numarası, sınıf listesindeki numarayla birebir aynı değilse eşleşme şüphelidir ve onay ister.</summary>
+    public static bool RequiresConfirmation(string studentNo, string recordNo)
+        => studentNo.Trim() != recordNo.Trim();
+
+    /// <summary>Sınıf listesindeki numaraların en yaygın uzunluğu (okunmuş numaraların beklenen hane sayısı); yoksa varsayılan.</summary>
+    public static int ExpectedNumberLength(IEnumerable<string> listNumbers, int fallback = 9)
+    {
+        var g = listNumbers.Select(n => n.Trim()).Where(n => n.Length > 0)
+            .GroupBy(n => n.Length).OrderByDescending(x => x.Count()).FirstOrDefault();
+        return g?.Key ?? fallback;
+    }
+
+    /// <summary>
+    /// Optikten okunan öğrenci numarası hatalı mı? Rakam dışı karakter (boşluk, '*', '?', harf…), boş ya da
+    /// eksik/fazla hane. Hatalı değilse null, hatalıysa nedeni döner.
+    /// </summary>
+    public static string? InvalidNumberReason(string rawNo, int expectedLength)
+    {
+        var no = (rawNo ?? "").Trim();
+        if (no.Length == 0) return "Öğrenci numarası okunamadı (boş).";
+        if (no.Any(c => !char.IsAsciiDigit(c))) return "Numarada rakam olmayan karakter var (okunamayan hane).";
+        if (no.Length != expectedLength) return no.Length < expectedLength
+            ? $"Numara eksik: {no.Length} hane okundu, {expectedLength} bekleniyor."
+            : $"Numara fazla: {no.Length} hane okundu, {expectedLength} bekleniyor.";
+        return null;
+    }
+
     /// <summary>Eşleşmeyen bir öğrenci için en yakın optik kayıtlarını önerir.</summary>
     public static List<MatchRecord> Suggest(MatchStudent student, IEnumerable<MatchRecord> records, int take = 3)
         => records

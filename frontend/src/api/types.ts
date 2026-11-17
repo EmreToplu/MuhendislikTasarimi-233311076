@@ -1,8 +1,10 @@
 // Sunucu (ASP.NET Core) DTO'larının TypeScript karşılıkları.
 
 export type UserRole = "Admin" | "AdminInstructor" | "Instructor";
-export type ExamType = "Vize" | "Final" | "Butunleme";
-export type ExamMethod = "MultipleChoice" | "OpenEnded";
+// [SINAV] Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir (bileşen)
+export type ExamType = "Vize" | "Final" | "Butunleme" | "Proje" | "Odev" | "Uygulama" | "KisaSinav";
+// [SINAV] Mixed = karma (ilk K soru çoktan seçmeli, kalanı açık uçlu)
+export type ExamMethod = "MultipleChoice" | "OpenEnded" | "Mixed";
 export type ProjectMode = "None" | "AddOnTop" | "Include";
 export type MatchStatus = "None" | "Exact" | "Fuzzy" | "Manual";
 export type Semester = "Guz" | "Bahar" | "Yaz";
@@ -29,6 +31,9 @@ export interface ExamSummary {
   studentCount: number;
   average: number | null;
   updatedAt: string;
+  /** [SINAV] Bileşen adı (ör. "Kısa Sınav 1"); Vize/Final/Bütünlemede boş */
+  title?: string | null;
+  sequence?: number;
 }
 
 export interface Course {
@@ -63,6 +68,11 @@ export interface Exam {
   opticalFileName: string | null;
   classListFileName: string | null;
   examTypeWarning: string | null;
+  /** [SINAV] */
+  title?: string | null;
+  sequence?: number;
+  /** Karmada çoktan seçmeli soru sayısı (K) */
+  mcQuestionCount?: number;
 }
 
 export interface UploadResult {
@@ -86,6 +96,9 @@ export interface AnswerKeyData {
   detectedQuestionCount: number;
   /** Optikte ve anahtarda geçen en büyük şıkka göre şık sayısı (0 = bilinmiyor) */
   detectedChoiceCount: number;
+  /** [SINAV] Karmada çoktan seçmeli soru sayısı; kitapçık karşılığı bilinmeyen farklı puanlı sorular için uyarılar */
+  mcQuestionCount?: number;
+  pointWarnings?: string[] | null;
 }
 
 export interface OpticalRecord { id: number; studentNo: string; name: string; booklet: string }
@@ -99,7 +112,11 @@ export interface MatchingRow {
   recordName: string | null;
   matchNote: string | null;
   suggestions: OpticalRecord[];
+  /** [SINAV] Şüpheli (bulanık) eşleşme önerisi; onaylanmadan uygulanmaz */
+  suggested?: OpticalRecord | null;
+  suggestedNote?: string | null;
 }
+export interface InvalidRecord { id: number; studentNoRaw: string; name: string; booklet: string; reason: string }
 export interface MatchingData {
   totalStudents: number;
   exactCount: number;
@@ -110,6 +127,10 @@ export interface MatchingData {
   unusedRecords: OpticalRecord[];
   /** Optikteki tüm öğrenci kayıtları (serbest kalanları göstermek için) */
   allRecords: OpticalRecord[];
+  /** [SINAV] Numarası hatalı/okunamayan, hiçbir öğrenciye atanmamış kayıtlar */
+  invalidRecords?: InvalidRecord[] | null;
+  suggestionCount?: number;
+  expectedNoLength?: number;
 }
 
 export interface GradeRow {
@@ -127,7 +148,11 @@ export interface GradeRow {
   /** Proje id → proje notu */
   projectScores: Record<string, number | null>;
   finalScore: number;
+  /** Karmada: açık uçlu soru puanları (çoktan seçmeli kısım mcScore'dadır) */
   questionScores: number[];
+  /** [SINAV] karmada çoktan seçmeli puan; optik kaydı var mı */
+  mcScore?: number;
+  hasOptical?: boolean;
 }
 export interface ExamProject {
   id: number;
@@ -145,6 +170,9 @@ export interface GradesData {
   commonBonus: number;
   projects: ExamProject[];
   rows: GradeRow[];
+  /** [SINAV] Karmada: questionCount/questionPoints/questionScores açık uçlu kısmı kapsar */
+  mcQuestionCount?: number;
+  mcTotalPoints?: number;
 }
 
 export interface Outcome { id: number; code: string; description: string }
@@ -245,6 +273,9 @@ export interface Report {
   allMissing?: number[] | null;
   /** Yapay zekâ sınav analizi (oluşturulduysa) */
   analysis?: ExamAnalysis | null;
+  /** [SINAV] Karma: açık uçlu soruların istatistikleri; puan uyarıları */
+  openQuestions?: QuestionStat[] | null;
+  pointWarnings?: string[] | null;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }
@@ -260,6 +291,8 @@ export interface TermRow {
   usedMakeup: boolean;
   termScore: number | null;
   letter: string | null;
+  /** [SINAV] Plan bileşenlerine göre hücreler (Vize, Final, Proje, Odev, Uygulama, KisaSinav) */
+  components?: Record<string, { score: number | null; absent: boolean; registered: boolean }> | null;
 }
 export interface TermData {
   available: boolean;
@@ -271,6 +304,15 @@ export interface TermData {
   ranges: GradeRange[];
   rows: TermRow[];
   letterCounts: { letter: string; count: number }[];
+  /** [SINAV] Plan bileşenleri, kesinleştirme durumu */
+  components?: { key: string; label: string; weight: number }[] | null;
+  finalized?: boolean;
+  finalizedAt?: string | null;
+  finalizedBy?: string | null;
+  finalizeReason?: string | null;
+  stale?: boolean;
+  staleCount?: number;
+  customPlan?: boolean;
 }
 
 // ---------------------------------------------------------------- Yönetim
