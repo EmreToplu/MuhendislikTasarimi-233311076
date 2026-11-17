@@ -4,12 +4,16 @@ import PasswordRequestsTab from "./PasswordRequestsTab";
 import UsersTab from "./UsersTab";
 import GradingTab from "./GradingTab";
 import OpticalTab from "./OpticalTab";
+import BolognaTab from "./BolognaTab"; // [YZ]
+import YzSettingsTab from "./YzSettingsTab"; // [YZ]
 
 const TABS = [
   { id: "sifre", title: "Şifre Sıfırlama", Component: PasswordRequestsTab },
   { id: "kullanici", title: "Kullanıcı İşlemleri", Component: UsersTab },
   { id: "not", title: "Notlandırma Yönetmeliği", Component: GradingTab },
   { id: "optik", title: "Optik Form Ayarları", Component: OpticalTab },
+  { id: "bologna", title: "Bologna", Component: BolognaTab }, // [YZ]
+  { id: "yz", title: "Yapay Zekâ", Component: YzSettingsTab }, // [YZ]
 ] as const;
 
 export default function AdminPage() {

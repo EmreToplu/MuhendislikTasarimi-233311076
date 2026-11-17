@@ -172,7 +172,7 @@ public class CoursesController : ControllerBase
         var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code && o.IsActive).OrderBy(o => o.Code)
             .Select(o => new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive)).ToListAsync(); // [YZ] yalnızca etkin sürümler
         var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == course.Code);
-        return new CourseOutcomesDto(course.Code, list, bologna);
+        return new CourseOutcomesDto(course.Code, list, bologna, course.OutcomeThreshold); // [YZ]
     }
 
     /// <summary>Bir çıktının daha önce tamamlanmış (5 adımı bitmiş) bir sınavda kullanılıp kullanılmadığı.</summary>

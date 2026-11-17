@@ -76,7 +76,7 @@ public record ProjectImportResultDto(int Matched, List<string> Unmatched, ExamPr
 
 public record OutcomeDto(int Id, string Code, string Description, int Version = 1, bool IsActive = true); // [YZ] sürüm
 public record CreateOutcomeRequest(string Code, string Description);
-public record CourseOutcomesDto(string CourseCode, List<OutcomeDto> Outcomes, int BolognaAvailable);
+public record CourseOutcomesDto(string CourseCode, List<OutcomeDto> Outcomes, int BolognaAvailable, double? OutcomeThreshold = null); // [YZ] OutcomeThreshold: derse özel eşik
 /// <summary>Bir kitapçıktaki bir sorunun bağlı olduğu çıktılar. Booklet boşsa "A" kabul edilir.</summary>
 public record QuestionOutcomeMapDto(int QuestionNo, int[] OutcomeIds, string? Booklet = null,
     List<OutcomeLinkDto>? Links = null); // [YZ] Links: ilişki türü / ağırlık / gerekçe / kaynak / onay

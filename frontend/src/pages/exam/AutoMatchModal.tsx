@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { AutoAiPairs, AutoBooklet, AutoOutcomeItem, AutoOutcomeResult, AutoPair, AutoParseResult, Exam, MasterQuestion, Outcome } from "../../api/types";
 import { useToast } from "../../components/feedback";
 import { Alert, ErrorDetails as ErrorBox } from "../../components/ui";
+import { AiDisclaimer } from "../../components/yz";
 import { AiModelNote, AiWaiting, formatElapsed, useElapsed } from "../../components/ai";
 
 /**
@@ -467,6 +468,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                     Kontrol edip <b>Kaydet ve Analizi Gör</b> ile kaydedin.
                   </Alert>
                   <AiModelNote what="Bu eşleştirmede" model={result.model} notes={result.notes} />
+                  <AiDisclaimer />
                   {result.warnings.map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
                   <div className="flex flex-wrap gap-2">
                     {outcomes.map((o) => (
@@ -488,7 +490,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                             </td>
                             <td className="px-2 py-2">
                               <div className="flex flex-wrap gap-1">
-                                {it.matched_lo_codes.map((c) => <span key={c} className="whitespace-nowrap rounded-md bg-orange-50 px-1.5 py-0.5 text-xs font-semibold text-orange-700">{c}</span>)}
+                                {it.matched_lo_codes.map((c, ci) => <span key={c} title={ci === 0 ? "Birincil" : "İkincil"} className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${ci === 0 ? "bg-orange-500 text-white" : "border border-orange-400 bg-white text-orange-700"}`}>{c}</span>)}
                               </div>
                             </td>
                             <td className="px-2 py-2 pr-4 text-xs text-stone-600">{it.confidence_reason}</td>

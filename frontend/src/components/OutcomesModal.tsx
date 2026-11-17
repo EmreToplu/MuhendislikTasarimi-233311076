@@ -5,7 +5,7 @@ import type { Outcome } from "../api/types";
 import { errorText, useConfirm, useToast } from "./feedback";
 import { ErrorText, Modal, Spinner } from "./ui";
 
-interface CourseOutcomes { courseCode: string; outcomes: Outcome[]; bolognaAvailable: number }
+interface CourseOutcomes { courseCode: string; outcomes: Outcome[]; bolognaAvailable: number; outcomeThreshold?: number | null }
 
 /** Ders sayfasından açılan küçük pencere: dersin öğrenim çıktılarını listeler, ekler, düzenler, siler. */
 export function OutcomesModal({ courseId, open, onClose }: { courseId: number; open: boolean; onClose: () => void }) {
@@ -23,9 +23,10 @@ export function OutcomesModal({ courseId, open, onClose }: { courseId: number; o
   const [editing, setEditing] = useState<number | null>(null);
   const [code, setCode] = useState("");
   const [desc, setDesc] = useState("");
+  const [thr, setThr] = useState<string | null>(null); // [YZ] derse özel başarı eşiği (boş = sistem varsayılanı)
 
   useEffect(() => {
-    if (!open) { setEditing(null); setCode(""); setDesc(""); }
+    if (!open) { setEditing(null); setCode(""); setDesc(""); setThr(null); }
   }, [open]);
 
   // Sınav sihirbazındaki (5. adım) çıktı listesi de tazelensin
@@ -52,6 +53,14 @@ export function OutcomesModal({ courseId, open, onClose }: { courseId: number; o
   const remove = useMutation({
     mutationFn: (id: number) => api.del(`/courses/${courseId}/outcomes/${id}`),
     onSuccess: refresh,
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const saveThr = useMutation({
+    mutationFn: () => {
+      const t = (thr ?? "").trim() === "" ? null : Number((thr ?? "").replace(",", "."));
+      return api.put(`/courses/${courseId}/outcome-threshold`, { threshold: t });
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["courses"] }); refresh(); setThr(null); toast.success("Eşik kaydedildi."); },
     onError: (e) => toast.error(errorText(e)),
   });
   const bologna = useMutation({
@@ -103,6 +112,7 @@ export function OutcomesModal({ courseId, open, onClose }: { courseId: number; o
                 : (
                   <li key={o.id} className="group flex items-start gap-3 bg-white px-4 py-3 transition hover:bg-stone-50/70">
                     <span className="mt-0.5 shrink-0 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700 ring-1 ring-inset ring-orange-200/70">{o.code}</span>
+                    {o.version && o.version > 1 && <span className="mt-0.5 shrink-0 text-[11px] text-stone-400">v{o.version}</span>}
                     <p className="min-w-0 flex-1 text-sm leading-relaxed text-stone-800">{o.description}</p>
                     <div className="flex shrink-0 gap-0.5 opacity-60 transition group-hover:opacity-100">
                       <IconButton label={`${o.code} düzenle`} onClick={() => setEditing(o.id)}>
@@ -116,6 +126,18 @@ export function OutcomesModal({ courseId, open, onClose }: { courseId: number; o
                 ))}
             </ul>
           )}
+
+          {/* [YZ] Başarı eşiği */}
+          <div className="flex flex-wrap items-end gap-2 rounded-xl border border-stone-200 bg-stone-50/60 p-3">
+            <div>
+              <label className="label">Çıktı başarı eşiği (%)</label>
+              <input className="input w-28" inputMode="decimal" placeholder="sistem" aria-label="Çıktı başarı eşiği"
+                value={thr ?? (d.outcomeThreshold ?? "").toString()} onChange={(e) => setThr(e.target.value)} />
+            </div>
+            <button className="btn-outline btn-sm" disabled={thr === null || saveThr.isPending} onClick={() => saveThr.mutate()}>Eşiği kaydet</button>
+            <p className="text-[11px] text-stone-400">Boş bırakırsanız yönetim panelindeki varsayılan eşik kullanılır. Eşiğin altındaki çıktılar raporda kırmızı gösterilir.</p>
+          </div>
+          <p className="text-[11px] text-stone-400">Sınavda kullanılmış bir çıktıyı düzenlerseniz yeni sürüm oluşturulur; eski sınavların raporları eski sürümle kalır.</p>
 
           {/* Yeni çıktı */}
           <form className="rounded-xl border border-dashed border-stone-300 p-3"
