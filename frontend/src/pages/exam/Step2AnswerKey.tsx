@@ -7,6 +7,7 @@ import { Alert, ErrorText, Spinner } from "../../components/ui";
 import { fmt, parseNum } from "../../lib/labels";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 import { useDraft } from "./draft";
+import AiKeyPanel, { type AiKeyApplied } from "./AiKeyPanel"; // [YZ]
 
 /** Desteklenen şıklar: en fazla 8 (A–H) */
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -49,6 +50,8 @@ interface McDraft {
   /** [SINAV] Karma: açık uçlu soru sayısı ve puanları */
   openCount?: number;
   openPoints?: string[];
+  /** [YZ] Anahtar YZ önizlemesinden onaylanarak aktarıldı */
+  aiApproved?: boolean;
 }
 
 const eq = (total: number, n: number) => Array.from({ length: n }, () => String(Math.round((total / Math.max(1, n)) * 10000) / 10000));
@@ -188,6 +191,24 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
   const pointsOk = qOk && openOk;
   const equalPts = tp && d.questionCount ? Math.round((tp / d.questionCount) * 100) / 100 : 0;
 
+  /** [YZ] Onaylanan YZ önizlemesini anahtar alanlarına aktarır; kaydederken keySource="ai", approved=true gönderilir. */
+  const applyAi = (res: AiKeyApplied[]) => {
+    const qc2 = Math.max(1, ...res.map((b) => b.answers.length));
+    const bc = Math.min(4, Math.max(d.bookletCount, ...res.map((b) => BOOKLETS.indexOf(b.booklet) + 1)));
+    const first = res[0]?.points ?? [];
+    const sum = first.length > 0 && first.every((x) => x !== null) ? first.reduce<number>((a, x) => a + (x ?? 0), 0) : null;
+    setD((p) => ({
+      ...p, questionCount: qc2, bookletCount: bc, aiApproved: true,
+      totalPoints: sum !== null && sum > 0 ? String(sum) : p.totalPoints,
+      choiceCount: Math.max(p.choiceCount ?? 5, detectCount(res.flatMap((b) => b.answers))),
+      keys: BOOKLETS.slice(0, bc).map((b) => ({
+        booklet: b,
+        answers: resize(res.find((r) => r.booklet === b)?.answers ?? p.keys.find((k) => k.booklet === b)?.answers ?? [], qc2),
+      })),
+    }));
+    toast.info("YZ anahtarı forma aktarıldı. Kontrol edip kaydedin.", 10000);
+  };
+
   const save = useMutation({
     mutationFn: () => {
       const mcPts = custom ? qNums.map((n) => n ?? 0) : Array.from({ length: d.questionCount }, () => (tp ?? 0) / d.questionCount);
@@ -196,10 +217,12 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
           totalPoints: Math.round((mcPts.reduce((a, b) => a + b, 0) + openSum) * 100) / 100,
           questionCount: d.questionCount + (d.openCount ?? 0), mcQuestionCount: d.questionCount,
           bookletCount: d.bookletCount, keys: d.keys, questionPoints: [...mcPts, ...openNums.map((n) => n ?? 0)],
+          ...(d.aiApproved ? { keySource: "ai", approved: true } : {}), // [YZ]
         });
       return api.put(`/exams/${exam.id}/answer-key`, {
         totalPoints: tp, questionCount: d.questionCount, bookletCount: d.bookletCount, keys: d.keys,
         questionPoints: custom ? qNums.map((n) => n ?? 0) : null,
+        ...(d.aiApproved ? { keySource: "ai", approved: true } : {}), // [YZ]
       });
     },
     onSuccess: async () => {
@@ -333,6 +356,14 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
         })}
       </div>
 
+      {/* [YZ] */}
+      <div className="mt-6 space-y-2">
+        {data.aiSourced && !data.approvedAt && !d.aiApproved && (
+          <Alert kind="warning">Bu sınavın cevap anahtarı yapay zekâdan geldi ve henüz onaylanmadı. Onaylanana kadar 3. adıma geçilemez.</Alert>
+        )}
+        <AiKeyPanel examId={exam.id} fileCount={data.questionFiles?.length ?? 0} multipleChoice onApprove={applyAi} />
+      </div>
+
       {current && (
         <div className="mt-4 rounded-2xl border border-stone-200 p-4">
           <QuickEntry key={`${d.active}-${current.answers.join(",")}`} answers={current.answers} choices={choices}
@@ -440,6 +471,8 @@ function OpenEndedQuestions({ exam, data, onDone, onBack }: StepProps & { data: 
     setD((p) => (p.points.length === p.count ? p : { ...p, points: Array.from({ length: p.count }, (_, i) => p.points[i] ?? "") }));
   }, [d.count, setD]);
 
+  const toast = useToast();
+  const [aiApproved, setAiApproved] = useState(false); // [YZ]
   const nums = d.points.map(parseNum);
   const valid = nums.every((n) => n !== null && n > 0);
   const total = nums.reduce<number>((s, n) => s + (n ?? 0), 0);
@@ -447,6 +480,7 @@ function OpenEndedQuestions({ exam, data, onDone, onBack }: StepProps & { data: 
   const save = useMutation({
     mutationFn: () => api.put(`/exams/${exam.id}/answer-key`, {
       totalPoints: total, questionCount: d.count, bookletCount: 1, keys: [], questionPoints: nums,
+      ...(aiApproved ? { keySource: "ai", approved: true } : {}), // [YZ]
     }),
     onSuccess: async () => {
       clearDraft();
@@ -462,6 +496,19 @@ function OpenEndedQuestions({ exam, data, onDone, onBack }: StepProps & { data: 
   return (
     <div className="card p-6 sm:p-8">
       <StepHeader no={2} title="Sorular">Soru sayısını ve her sorunun kaç puan olduğunu girin.</StepHeader>
+      {/* [YZ] */}
+      <div className="mt-6 space-y-2">
+        {data.aiSourced && !data.approvedAt && !aiApproved && (
+          <Alert kind="warning">Bu sınavın soru puanları yapay zekâdan geldi ve henüz onaylanmadı. Onaylanana kadar 3. adıma geçilemez.</Alert>
+        )}
+        <AiKeyPanel examId={exam.id} fileCount={data.questionFiles?.length ?? 0} multipleChoice={false}
+          onApprove={(res) => {
+            const pts = res[0]?.points ?? [];
+            if (pts.length > 0) setD({ count: pts.length, points: pts.map((x) => (x == null ? "" : String(x))) });
+            setAiApproved(true);
+            toast.info("YZ puanları forma aktarıldı. Boş puanları doldurup kaydedin.", 10000);
+          }} />
+      </div>
       <div className="mt-6 flex flex-wrap items-end gap-4">
         <div className="w-40">
           <label className="label">Soru sayısı</label>

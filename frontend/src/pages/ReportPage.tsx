@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
 import { api, download } from "../api/client";
+import { OutcomeSection, SuggestionsSection } from "./report/YzSections";
+import { AiDisclaimer, AI_DISABLED_TEXT } from "../components/yz";
 import type { ExamAnalysis, QuestionStat, Report, ReportStudent } from "../api/types";
 import { errorText, useToast } from "../components/feedback";
 import { Alert, ErrorDetails, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
@@ -106,7 +108,7 @@ export default function ReportPage() {
       {(r!.pointWarnings ?? []).map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
 
       {/* Yapay zekâ ile kısa sınav analizi */}
-      <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} />
+      <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} />
 
       {/* Grafikler yan yana */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
@@ -159,33 +161,9 @@ export default function ReportPage() {
       {/* Şık dağılımı: kayan kartlar */}
       {isMc && bk && <ChoiceCarousel questions={missing.size ? bk.questions.filter((q) => !missing.has(q.questionNo)) : bk.questions} booklet={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
 
-      {/* Öğrenme çıktıları */}
-      {r!.outcomes.length > 0 && (
-        <section className="card p-5">
-          <h2>Öğrenme çıktısı başarısı</h2>
-          <p className="text-xs text-stone-500">Her çıktıyı ölçen soruların ortalama başarı oranı{r!.booklets.length > 1 && " · her kitapçık kendi eşleştirmesiyle hesaplanır"}</p>
-          <div className="mt-4 space-y-3">
-            {r!.outcomes.map((o) => (
-              <div key={o.code} className="grid grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] items-center gap-3">
-                <span className="badge justify-center bg-orange-50 text-orange-700">{o.code}</span>
-                <div>
-                  <div className="text-sm text-stone-800">{o.description}</div>
-                  <div className="mt-1.5 h-1.5 rounded-full bg-stone-100">
-                    <div className="h-1.5 rounded-full" style={{ width: `${Math.min(100, o.successRate)}%`, background: o.successRate < 40 ? LOW : BAR }} />
-                  </div>
-                  <div className="mt-1 text-xs text-stone-400">
-                    Sorular:{" "}
-                    {r!.booklets.length > 1 && o.bookletQuestions && Object.keys(o.bookletQuestions).length > 0
-                      ? Object.entries(o.bookletQuestions).sort().map(([b, qs]) => `${b}: ${qs.join(", ")}`).join("  ·  ")
-                      : o.questions.join(", ")}
-                  </div>
-                </div>
-                <span className="text-right text-sm font-semibold tabular-nums text-stone-900">%{fmt(o.successRate, 1)}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      {/* [YZ] Öğrenme çıktıları (ağırlıklı başarı, eşik, nasıl hesaplandı) ve iyileştirme önerileri */}
+      <OutcomeSection r={r!} />
+      <SuggestionsSection r={r!} examId={e.id} />
 
       <StudentCompare students={r!.students} selected={compare} onChange={setCompare} mc={isMc} onHistory={setHistoryOf} />
       <GradeHistoryModal examId={e.id} student={historyOf} onClose={() => setHistoryOf(null)} />
@@ -195,7 +173,7 @@ export default function ReportPage() {
 
 // ------------------------------------------------------------------ sınav analizi
 
-function AnalysisCard({ examId, analysis, canAnalyze }: { examId: number; analysis: ExamAnalysis | null; canAnalyze: boolean }) {
+function AnalysisCard({ examId, analysis, canAnalyze, aiEnabled }: { examId: number; analysis: ExamAnalysis | null; canAnalyze: boolean; aiEnabled: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [editing, setEditing] = useState(false);
@@ -247,8 +225,8 @@ function AnalysisCard({ examId, analysis, canAnalyze }: { examId: number; analys
         {!editing && (
           <div className="no-print flex gap-2">
             {analysis && <button className="btn-outline btn-sm" disabled={busy} onClick={startEdit}>Düzenle</button>}
-            <button className="btn-outline btn-sm gap-1.5" disabled={busy || !canAnalyze} onClick={() => generate.mutate()}
-              title={canAnalyze ? undefined : "Sınava giren öğrenci yok"}>
+            <button className="btn-outline btn-sm gap-1.5" disabled={busy || !canAnalyze || !aiEnabled} onClick={() => generate.mutate()}
+              title={!aiEnabled ? AI_DISABLED_TEXT : canAnalyze ? undefined : "Sınava giren öğrenci yok"}>
               {sparkle}
               {generate.isPending ? "Analiz ediliyor…" : analysis ? "Yeniden oluştur" : "Analiz oluştur"}
             </button>
@@ -300,6 +278,8 @@ function AnalysisCard({ examId, analysis, canAnalyze }: { examId: number; analys
           <p className="no-print mt-3 text-sm text-stone-500">Henüz analiz oluşturulmadı. <b>Analiz oluştur</b> ile tek tıkla hazırlayın.</p>
         )
       )}
+      {analysis && <AiDisclaimer className="mt-2" />}
+      {!aiEnabled && <p className="no-print mt-2 text-xs text-stone-500">{AI_DISABLED_TEXT}</p>}
     </section>
   );
 }

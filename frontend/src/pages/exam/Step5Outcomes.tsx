@@ -5,17 +5,22 @@ import { api } from "../../api/client";
 import type { AutoOutcomeItem, Outcome, OutcomesData } from "../../api/types";
 import { useConfirm } from "../../components/feedback";
 import AutoMatchModal from "./AutoMatchModal";
-import { Alert, ErrorText, Spinner } from "../../components/ui";
+import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
+import { AiDisclaimer, AI_DISABLED_TEXT, useAiStatus } from "../../components/yz";
+import { effectiveWeights, manualLink, resetWeights, toDto, type LinkMap, type LinkMeta } from "./outcomeLinks";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 
 export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const ai = useAiStatus();
   const key = ["outcomes", exam.id];
   const data = useQuery({ queryKey: key, queryFn: () => api.get<OutcomesData>(`/exams/${exam.id}/outcomes`), staleTime: 0 });
 
   // kitapçık → soru no → seçili çıktı id'leri (kitapçıklarda soru sırası farklı olduğu için ayrı ayrı)
-  const [maps, setMaps] = useState<Record<string, Record<number, Set<number>>>>({});
+  const [maps, setMaps] = useState<LinkMap>({});
+  const [detail, setDetail] = useState<number | null>(null);   // [YZ] ayrıntı/ağırlık penceresi: soru no
+  const [warnOpen, setWarnOpen] = useState(false);              // [YZ] onaysız öneri uyarısı
   const [booklet, setBooklet] = useState("A");
   // Kitapçıklar arası soru karşılıkları (Sınav ile Otomatik Eşleştir'den): kitapçık → (ilk kitapçık soru → o kitapçık soru)
   const [links, setLinks] = useState<Record<string, Record<number, number>> | null>(null);
@@ -28,14 +33,14 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
    */
   const change = (qs: number[], id: number, on: boolean) =>
     setMaps((all) => {
-      const next = { ...all };
+      const next: LinkMap = {};
+      for (const [b, m] of Object.entries(all)) next[b] = Object.fromEntries(Object.entries(m).map(([q, o]) => [q, { ...o }]));
       const apply = (b: string, q: number) => {
-        const m = { ...(next[b] ?? {}) };
-        const s = new Set(m[q] ?? []);
-        if (on) s.add(id);
-        else s.delete(id);
-        m[q] = s;
-        next[b] = m;
+        const m = (next[b] ??= {});
+        const cur = (m[q] ??= {});
+        if (on) { if (!cur[id]) cur[id] = manualLink(); }
+        else delete cur[id];
+        resetWeights(cur);   // bağlantı kümesi değişince ağırlıklar varsayılana döner
       };
       for (const q of qs) {
         apply(booklet, q);
@@ -43,6 +48,15 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
           for (const [b, l] of Object.entries(links)) if (l[q]) apply(b, l[q]);
       }
       return next;
+    });
+  /** [YZ] Bir sorudaki tek bağlantıyı günceller (ilişki türü, ağırlık, onay); YZ önerisi düzenlenirse "YZ düzenlendi" olur. */
+  const patch = (q: number, id: number, f: (l: LinkMeta) => void) =>
+    setMaps((all) => {
+      const cur = { ...(all[booklet]?.[q] ?? {}) };
+      for (const k of Object.keys(cur)) cur[Number(k)] = { ...cur[Number(k)] };
+      if (!cur[id]) return all;
+      f(cur[id]);
+      return { ...all, [booklet]: { ...(all[booklet] ?? {}), [q]: cur } };
     });
   const [code, setCode] = useState("");
   const [desc, setDesc] = useState("");
@@ -61,11 +75,14 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
     setBooklet((b) => (bks.includes(b) ? b : bks[0]));
     setMaps((prev) => {
       if (Object.keys(prev).length > 0) return prev; // ekrandaki seçimleri koru
-      const all: Record<string, Record<number, Set<number>>> = {};
+      const all: LinkMap = {};
       bks.forEach((b) => (all[b] = {}));
       data.data.map.forEach((x) => {
         const b = x.booklet || "A";
-        (all[b] ??= {})[x.questionNo] = new Set(x.outcomeIds);
+        const row: Record<number, LinkMeta> = {};
+        if (x.links?.length) for (const l of x.links) row[l.outcomeId] = { relation: l.relation, weight: l.weight, source: l.source, approved: l.approved, rationale: l.rationale ?? "" };
+        else for (const id of x.outcomeIds) row[id] = manualLink();
+        (all[b] ??= {})[x.questionNo] = row;
       });
       return all;
     });
@@ -87,7 +104,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
     mutationFn: (id: number) => api.del(`/courses/${exam.courseId}/outcomes/${id}`),
     onSuccess: (_r, id) => {
       setMaps((all) => Object.fromEntries(Object.entries(all).map(([b, m]) => [b,
-        Object.fromEntries(Object.entries(m).map(([q, s]) => [q, new Set([...s].filter((x) => x !== id))]))])));
+        Object.fromEntries(Object.entries(m).map(([q, s]) => [q, Object.fromEntries(Object.entries(s).filter(([k]) => Number(k) !== id))]))])));
       refresh();
     },
   });
@@ -96,9 +113,12 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
     onSuccess: refresh,
   });
   const save = useMutation({
-    mutationFn: () => api.put(`/exams/${exam.id}/outcomes`, {
+    mutationFn: (approveAll: boolean) => api.put(`/exams/${exam.id}/outcomes`, {
       map: Object.entries(maps).flatMap(([b, m]) =>
-        Object.entries(m).map(([q, s]) => ({ booklet: b, questionNo: Number(q), outcomeIds: [...s] }))),
+        Object.entries(m).map(([q, s]) => ({
+          booklet: b, questionNo: Number(q), outcomeIds: Object.keys(s).map(Number),
+          links: Object.entries(s).map(([id, l]) => toDto(Number(id), approveAll ? { ...l, approved: true } : l)),
+        }))),
       links: links ?? undefined,
     }),
     onSuccess: async () => {
@@ -119,7 +139,8 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
     return Array.from({ length: n }, (_, i) => i + 1);
   };
   const questions = qsOf(booklet);
-  const mappedIn = (b: string) => qsOf(b).filter((q) => maps[b]?.[q]?.size).length;
+  const mappedIn = (b: string) => qsOf(b).filter((q) => Object.keys(maps[b]?.[q] ?? {}).length).length;
+  const pending = Object.values(maps).reduce((a, m) => a + Object.values(m).reduce((c, o) => c + Object.values(o).filter((l) => !l.approved).length, 0), 0);
 
   /** Gemini sonucunu seçimlere işler: her kitapçıktaki soruya Gemini'nin seçtiği çıktılar (öncekinin yerine). */
   const applyAuto = (items: AutoOutcomeItem[]) => {
@@ -137,7 +158,12 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
       for (const it of items)
         for (const [b, q] of Object.entries(it.booklet_mappings)) {
           if (!booklets.includes(b) || q < 1 || q > d.questionCount) continue;
-          next[b] = { ...(next[b] ?? {}), [q]: new Set(it.outcome_ids) };
+          // YZ önerisi: birincil + ikincil, gerekçeyle; öğretim elemanı onaylayana kadar "öneri"
+          const row: Record<number, LinkMeta> = {};
+          const primary = it.primary_outcome_id ?? it.outcome_ids[0];
+          for (const id of it.outcome_ids)
+            row[id] = { relation: id === primary ? 0 : 1, weight: null, source: 1, approved: false, rationale: it.rationale ?? it.confidence_reason ?? "" };
+          next[b] = { ...(next[b] ?? {}), [q]: row };
         }
       return next;
     });
@@ -153,7 +179,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   };
 
   const canAdd = code.trim() !== "" && desc.trim() !== "" && !add.isPending;
-  const unmapped = questions.filter((q) => !(map[q]?.size));
+  const unmapped = questions.filter((q) => !Object.keys(map[q] ?? {}).length);
   const mappedCount = questions.length - unmapped.length;
   const otherIncomplete = booklets.filter((b) => b !== booklet && mappedIn(b) < qsOf(b).length);
 
@@ -182,8 +208,8 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
               Bologna'dan getir ({d.bolognaAvailable})
             </button>
           )}
-          <button className="btn-outline btn-sm gap-1.5" disabled={d.outcomes.length === 0} onClick={() => setAutoOpen(true)}
-            title={d.outcomes.length === 0 ? "Önce dersin öğrenme çıktılarını ekleyin" : "Sınav kitapçıklarını (Word) yükleyip soruları çıktılarla otomatik eşleştirin"}>
+          <button className="btn-outline btn-sm gap-1.5" disabled={d.outcomes.length === 0 || !ai.enabled} onClick={() => setAutoOpen(true)}
+            title={!ai.enabled ? AI_DISABLED_TEXT : d.outcomes.length === 0 ? "Önce dersin öğrenme çıktılarını ekleyin" : "Sınav kitapçıklarını (Word) yükleyip soruları çıktılarla otomatik eşleştirin"}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-orange-500">
               <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
             </svg>
@@ -222,7 +248,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
 
       <div className="mt-4 space-y-3 select-none">
         {d.outcomes.map((o) => {
-          const count = questions.filter((q) => map[q]?.has(o.id)).length;
+          const count = questions.filter((q) => map[q]?.[o.id]).length;
           return (
             <div key={o.id} className="rounded-xl border border-stone-200 bg-white p-4 transition hover:border-stone-300">
               <div className="flex flex-wrap items-start gap-3">
@@ -241,15 +267,23 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5" aria-label={multi ? `${booklet} kitapçığı soruları` : undefined}>
                 {questions.map((q) => {
-                  const on = map[q]?.has(o.id) ?? false;
+                  const l = map[q]?.[o.id];
+                  const on = !!l;
+                  // birincil: dolu turuncu · ikincil: turuncu çerçeveli · onaysız öneri: kesikli çerçeve
+                  const style = !l
+                    ? "border border-stone-200 bg-white text-stone-500 hover:border-orange-300 hover:text-orange-700"
+                    : !l.approved
+                      ? "border border-dashed border-orange-400 bg-orange-50/60 text-orange-700 hover:bg-orange-100"
+                      : l.relation === 1
+                        ? "border-2 border-orange-500 bg-white text-orange-700 hover:bg-orange-50"
+                        : "bg-orange-500 text-white shadow-sm hover:bg-orange-600";
                   return (
                     <button key={q} type="button" aria-pressed={on} aria-label={`${q}. soru ${o.code}`}
-                      onMouseDown={(e) => { e.preventDefault(); drag.current = { id: o.id, on: !on }; setOne(q, o.id, !on); }}
+                      title={l ? `${l.relation === 1 ? "İkincil" : "Birincil"}${l.approved ? "" : " (öneri)"} — ayrıntı için tıklayın` : undefined}
+                      onMouseDown={(e) => { e.preventDefault(); if (on) { setDetail(q); return; } drag.current = { id: o.id, on: true }; setOne(q, o.id, true); }}
                       onMouseEnter={() => { const g = drag.current; if (g && g.id === o.id) setOne(q, o.id, g.on); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOne(q, o.id, !on); } }}
-                      className={`h-8 w-9 rounded-md text-xs font-medium tabular-nums transition ${on
-                        ? "bg-orange-500 text-white shadow-sm hover:bg-orange-600"
-                        : "border border-stone-200 bg-white text-stone-500 hover:border-orange-300 hover:text-orange-700"}`}>
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (on) setDetail(q); else setOne(q, o.id, true); } }}
+                      className={`h-8 w-9 rounded-md text-xs font-medium tabular-nums transition ${style}`}>
                       {q}
                     </button>
                   );
@@ -290,13 +324,96 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
         <ErrorText error={save.error} />
       </div>
 
+      {(d.retired?.length ?? 0) > 0 && (
+        <p className="mt-3 text-xs text-stone-500">
+          Eski sürümlerde eşleşmiş çıktılar korunur (raporlarda eski sürüm gösterilir):{" "}
+          {d.retired!.map((r) => `${r.code} v${r.version} (${r.booklet}: ${r.questions.join(", ")})`).join(" · ")}
+        </p>
+      )}
+      {pending > 0 && <p className="mt-3 text-xs text-orange-700">{pending} yapay zekâ önerisi onay bekliyor (kesikli çerçeveli sorular). Soruya tıklayarak kabul edin, düzenleyin ya da silin.</p>}
+      {Object.values(maps).some((m) => Object.values(m).some((o) => Object.values(o).some((l) => l.source > 0))) && <AiDisclaimer className="mt-2" />}
+
+      <Modal wide open={detail != null} title={detail != null ? `${detail}. soru — çıktı eşleştirmesi` : ""} onClose={() => setDetail(null)}
+        footer={<>
+          <button className="btn-outline btn-sm" onClick={() => detail != null && setMaps((all) => {
+            const cur = { ...(all[booklet]?.[detail] ?? {}) };
+            for (const k of Object.keys(cur)) cur[Number(k)] = { ...cur[Number(k)], weight: null };
+            return { ...all, [booklet]: { ...(all[booklet] ?? {}), [detail]: cur } };
+          })}>Ağırlıkları varsayılana döndür</button>
+          <button className="btn-primary btn-sm" onClick={() => setDetail(null)}>Tamam</button>
+        </>}>
+        {detail != null && (() => {
+          const row = map[detail] ?? {};
+          const ids = Object.keys(row).map(Number);
+          const w = effectiveWeights(ids.map((id) => row[id]));
+          if (ids.length === 0) return <p className="text-sm text-stone-500">Bu soruda eşleştirme kalmadı.</p>;
+          return (
+            <div className="space-y-3">
+              <p className="text-xs text-stone-500">Bir sorunun çıktı ağırlıkları toplamı %100'dür (değiştirirseniz otomatik normalize edilir). Varsayılan: yalnız birincil varsa eşit; birincil + ikincil varsa %70 / %30.</p>
+              {ids.map((id, i) => {
+                const l = row[id];
+                const oc = d.outcomes.find((x) => x.id === id);
+                return (
+                  <div key={id} className={`rounded-lg border p-3 ${l.approved ? "border-stone-200" : "border-dashed border-orange-400 bg-orange-50/40"}`}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700 ring-1 ring-inset ring-orange-200/70">{oc?.code}</span>
+                      <select className="input w-28 py-1 text-xs" value={l.relation} aria-label="İlişki türü"
+                        onChange={(e) => {
+                          const rel = Number(e.target.value) as 0 | 1;
+                          setMaps((all) => {
+                            const cur = { ...(all[booklet]?.[detail] ?? {}) };
+                            for (const k of Object.keys(cur)) cur[Number(k)] = { ...cur[Number(k)], weight: null };
+                            cur[id] = { ...cur[id], relation: rel, approved: true, source: cur[id].source === 1 ? 2 : cur[id].source };
+                            return { ...all, [booklet]: { ...(all[booklet] ?? {}), [detail]: cur } };
+                          });
+                        }}>
+                        <option value={0}>Birincil</option><option value={1}>İkincil</option>
+                      </select>
+                      <label className="flex items-center gap-1 text-xs text-stone-600">Ağırlık %
+                        <input type="number" min={0} max={100} step={1} className="input w-20 py-1 text-xs" value={Math.round(w[i] * 1000) / 10}
+                          onChange={(e) => {
+                            const v = Math.min(100, Math.max(0, Number(e.target.value))) / 100;
+                            setMaps((all) => {
+                              const cur = { ...(all[booklet]?.[detail] ?? {}) };
+                              ids.forEach((k, j) => (cur[k] = { ...cur[k], weight: k === id ? v : w[j] }));
+                              cur[id] = { ...cur[id], approved: true, source: cur[id].source === 1 ? 2 : cur[id].source };
+                              return { ...all, [booklet]: { ...(all[booklet] ?? {}), [detail]: cur } };
+                            });
+                          }} />
+                      </label>
+                      <span className="text-[11px] text-stone-400">{["Elle", "Yapay zekâ önerisi", "Yapay zekâ önerisi (düzenlendi)"][l.source]}{!l.approved && " · onay bekliyor"}</span>
+                      <div className="ml-auto flex gap-1">
+                        {!l.approved && <button className="btn-outline btn-sm" onClick={() => patch(detail, id, (x) => { x.approved = true; })}>Kabul et</button>}
+                        <button className="btn-outline btn-sm text-red-600" onClick={() => change([detail], id, false)}>Sil</button>
+                      </div>
+                    </div>
+                    {l.rationale && <p className="mt-2 text-xs text-stone-600">Gerekçe: {l.rationale}</p>}
+                  </div>
+                );
+              })}
+              {ids.some((id) => row[id].source > 0) && <AiDisclaimer />}
+            </div>
+          );
+        })()}
+      </Modal>
+
+      <Modal open={warnOpen} title="Onaylanmamış öneriler var" onClose={() => setWarnOpen(false)}
+        footer={<>
+          <button className="btn-outline" onClick={() => setWarnOpen(false)}>Geri dön</button>
+          <button className="btn-primary" disabled={save.isPending} onClick={() => { setWarnOpen(false); save.mutate(true); }}>Tümünü onayla ve kaydet</button>
+        </>}>
+        <p className="text-sm text-stone-700">{pending} yapay zekâ önerisi henüz onaylanmadı. Onaylanmamış öneriler raporda çıktı başarısına katılmaz. Hepsini onaylayıp kaydetmek ister misiniz, yoksa geri dönüp tek tek inceleyecek misiniz?</p>
+        <AiDisclaimer className="mt-2" />
+      </Modal>
+
       {autoOpen && (
         <AutoMatchModal exam={exam} outcomes={d.outcomes} examBooklets={booklets} questionCount={d.questionCount}
           onClose={() => setAutoOpen(false)} onApply={applyAuto} />
       )}
 
       <StepFooter onBack={onBack}>
-        <button className="btn-primary" disabled={d.outcomes.length === 0 || save.isPending} onClick={() => save.mutate()}>
+        <button className="btn-primary" disabled={d.outcomes.length === 0 || save.isPending}
+          onClick={() => (pending > 0 ? setWarnOpen(true) : save.mutate(false))}>
           Kaydet ve Analizi Gör →
         </button>
       </StepFooter>

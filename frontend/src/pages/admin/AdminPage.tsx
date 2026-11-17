@@ -8,6 +8,8 @@ import OpticalTab from "./OpticalTab";
 import TermsTab from "./TermsTab";
 import OrganizationTab from "./OrganizationTab";
 import AuditTab from "./AuditTab";
+import BolognaTab from "./BolognaTab"; // [YZ]
+import YzSettingsTab from "./YzSettingsTab"; // [YZ]
 
 const TABS = [
   { id: "sifre", title: "Şifre Sıfırlama", Component: PasswordRequestsTab },
@@ -18,6 +20,8 @@ const TABS = [
   { id: "donem", title: "Dönemler", Component: TermsTab },
   { id: "bolum", title: "Fakülte / Bölümler", Component: OrganizationTab },
   { id: "islem", title: "İşlem Kayıtları", Component: AuditTab },
+  { id: "bologna", title: "Bologna", Component: BolognaTab }, // [YZ]
+  { id: "yz", title: "Yapay Zekâ", Component: YzSettingsTab }, // [YZ]
 ] as const;
 
 export default function AdminPage() {

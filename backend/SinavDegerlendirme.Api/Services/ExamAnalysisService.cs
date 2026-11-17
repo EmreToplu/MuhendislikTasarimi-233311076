@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -24,8 +25,10 @@ public class ExamAnalysisService
     private readonly ReportService _reports;
     private readonly GeminiService _gemini;
 
-    public ExamAnalysisService(AppDbContext db, ReportService reports, GeminiService gemini)
+    private readonly AuditService? _audit;
+    public ExamAnalysisService(AppDbContext db, ReportService reports, GeminiService gemini, AuditService? audit = null)
     {
+        _audit = audit;
         _db = db;
         _reports = reports;
         _gemini = gemini;
@@ -45,16 +48,35 @@ public class ExamAnalysisService
             {
                 ["genel_degerlendirme"] = new JsonObject { ["type"] = "STRING" },
                 ["iyilestirme"] = new JsonObject { ["type"] = "STRING" },
+                // [YZ] yapılandırılmış öneriler (sunucu gerçek istatistikle doğrular)
+                ["oneriler"] = new JsonObject
+                {
+                    ["type"] = "ARRAY",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "OBJECT",
+                        ["properties"] = new JsonObject
+                        {
+                            ["tur"] = new JsonObject { ["type"] = "STRING", ["enum"] = new JsonArray("konu_tekrari", "ornek_soru", "soru_ifadesi", "diger") },
+                            ["metin"] = new JsonObject { ["type"] = "STRING" },
+                            ["soru_nolari"] = new JsonObject { ["type"] = "ARRAY", ["items"] = new JsonObject { ["type"] = "INTEGER" } },
+                            ["oran"] = new JsonObject { ["type"] = "NUMBER" },
+                            ["cikti_kodlari"] = new JsonObject { ["type"] = "ARRAY", ["items"] = new JsonObject { ["type"] = "STRING" } },
+                        },
+                        ["required"] = new JsonArray("tur", "metin", "soru_nolari", "oran", "cikti_kodlari"),
+                        ["propertyOrdering"] = new JsonArray("tur", "metin", "soru_nolari", "oran", "cikti_kodlari"),
+                    },
+                },
             },
-            ["required"] = new JsonArray("genel_degerlendirme", "iyilestirme"),
-            ["propertyOrdering"] = new JsonArray("genel_degerlendirme", "iyilestirme"),
+            ["required"] = new JsonArray("genel_degerlendirme", "iyilestirme", "oneriler"),
+            ["propertyOrdering"] = new JsonArray("genel_degerlendirme", "iyilestirme", "oneriler"),
         };
 
         static string? Get(JsonNode node, string k) => (node[k] as JsonValue)?.TryGetValue<string>(out var v) == true ? v.Trim() : null;
         var ai = await _gemini.GenerateJsonAsync(prompt, schema, node =>
             string.IsNullOrWhiteSpace(Get(node, "genel_degerlendirme")) || string.IsNullOrWhiteSpace(Get(node, "iyilestirme"))
                 ? throw new ApiException(502, "Gemini analiz metnini eksik döndürdü. Tekrar deneyin.") { Code = "GEMINI_BAD_SHAPE", Detail = node.ToJsonString() }
-                : node);
+                : node, feature: "sinav_analizi", studentNames: exam.Results.Select(r => r.FullName));
         var summary = Get(ai.Json, "genel_degerlendirme")!;
         var action = Get(ai.Json, "iyilestirme")!;
 
@@ -63,8 +85,122 @@ public class ExamAnalysisService
         exam.AiGeneratedAt = DateTime.UtcNow;
         exam.AiEdited = false;
         exam.AiModel = ai.ModelName;
+
+        // [YZ] Öneriler: gerçek istatistikle doğrulanır; doğrulanamayanlar atılır ve notlara yazılır
+        var notes = new List<string>(ai.Notes);
+        var validation = SuggestionValidator.Validate(ReadSuggestions(ai.Json), FactsOf(exam, report), OutcomeQuestionsOf(report),
+            exam.Method == ExamMethod.MultipleChoice);
+        var existing = await _db.ImprovementSuggestions.Where(x => x.ExamId == exam.Id).ToListAsync();
+        _db.ImprovementSuggestions.RemoveRange(existing.Where(x => x.Status == SuggestionStatus.Suggested));
+        var decided = existing.Where(x => x.Status != SuggestionStatus.Suggested).Select(x => x.Kind + "|" + string.Join(",", x.QuestionNos)).ToHashSet();
+        foreach (var a in validation.Accepted.Where(a => !decided.Contains(a.Kind + "|" + string.Join(",", a.QuestionNos))))
+            _db.ImprovementSuggestions.Add(new ImprovementSuggestion
+            {
+                ExamId = exam.Id, Kind = a.Kind, Text = a.Text, QuestionNos = a.QuestionNos, Rate = a.Rate, OutcomeCodes = a.OutcomeCodes,
+                Note = a.Note, Status = SuggestionStatus.Suggested, Model = ai.ModelName, ModelVersion = ai.ModelVersion, CreatedAt = DateTime.UtcNow,
+            });
+        foreach (var r in validation.Rejected.Take(6))
+            notes.Add($"Doğrulanamayan öneri atıldı: \"{r.Text}\" — {r.Reason}");
+        if (validation.Rejected.Count > 6) notes.Add($"… ve doğrulanamayan {validation.Rejected.Count - 6} öneri daha atıldı.");
+        if (_audit != null)
+            await _audit.LogAsync("AiAnalysisGenerated", "Exam", exam.Id.ToString(), null,
+                new { Model = ai.ModelName, ai.ModelVersion, Accepted = validation.Accepted.Count, Rejected = validation.Rejected.Count }, null, exam.Course?.DepartmentId);
+
         await _db.SaveChangesAsync();
-        return ReportService.AnalysisOf(exam)! with { Notes = ai.Notes };
+        return ReportService.AnalysisOf(exam)! with { Notes = notes };
+    }
+
+    // =====================================================================
+    // [YZ] İyileştirme önerileri: doğrulama bağlamı, karar, öğretim elemanı değerlendirmesi
+    // =====================================================================
+    private static List<RawSuggestion> ReadSuggestions(JsonNode json)
+    {
+        var res = new List<RawSuggestion>();
+        foreach (var it in (json["oneriler"] as JsonArray) ?? new JsonArray())
+        {
+            static string? Str(JsonNode? n) => (n as JsonValue)?.TryGetValue<string>(out var s) == true ? s : null;
+            static double? Dbl(JsonNode? n)
+            {
+                if (n is not JsonValue v) return null;
+                if (v.TryGetValue<double>(out var d)) return d;
+                if (v.TryGetValue<string>(out var s) && double.TryParse(s.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var p)) return p;
+                return null;
+            }
+            var qs = ((it?["soru_nolari"] as JsonArray) ?? new JsonArray()).Select(Dbl).Where(x => x != null).Select(x => (int)x!.Value).ToList();
+            var codes = ((it?["cikti_kodlari"] as JsonArray) ?? new JsonArray()).Select(Str).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList();
+            res.Add(new RawSuggestion(Str(it?["tur"]), Str(it?["metin"]), qs, Dbl(it?["oran"]), codes));
+        }
+        return res;
+    }
+
+    /// <summary>Doğrulayıcının kullanacağı gerçek soru istatistikleri (rapordaki "Tümü"/ilk kitapçık numaralamasıyla).</summary>
+    public static Dictionary<int, QuestionFacts> FactsOf(Exam exam, ReportDto r)
+    {
+        var mc = exam.Method == ExamMethod.MultipleChoice;
+        var stats = r.AllBooklets ?? r.Booklets.FirstOrDefault();
+        var missing = (r.AllMissing ?? new()).ToHashSet();
+        var facts = new Dictionary<int, QuestionFacts>();
+        foreach (var q in (stats?.Questions ?? new()).Where(q => !missing.Contains(q.QuestionNo)))
+        {
+            double? topWrong = null;
+            if (mc)
+            {
+                int total = q.Choices.Values.Sum();
+                var wrong = q.Choices.Where(c => c.Key.Length == 1 && !q.CorrectAnswer.Contains(c.Key) && c.Value > 0).Select(c => c.Value).DefaultIfEmpty(0).Max();
+                if (total > 0) topWrong = 100.0 * wrong / total;
+            }
+            facts[q.QuestionNo] = new QuestionFacts(q.QuestionNo, q.CorrectRate, topWrong, mc && IsVoided(q));
+        }
+        return facts;
+    }
+
+    /// <summary>Çıktı kodu → bağlı sorular (yalnızca ölçülen çıktılar, onaylı bağlantılar).</summary>
+    public static Dictionary<string, HashSet<int>> OutcomeQuestionsOf(ReportDto r)
+    {
+        var d = new Dictionary<string, HashSet<int>>();
+        foreach (var o in r.Outcomes.Where(o => o.Status != "NotMeasured"))
+        {
+            if (!d.TryGetValue(o.Code, out var set)) d[o.Code] = set = new();
+            foreach (var q in o.Questions) set.Add(q);
+        }
+        return d;
+    }
+
+    public static SuggestionDto ToDto(ImprovementSuggestion s)
+    {
+        var parts = new List<string>();
+        if (s.QuestionNos.Length > 0) parts.Add(string.Join(", ", s.QuestionNos.Select(q => $"S{q}")));
+        if (s.Rate != null) parts.Add($"doğru oranı %{F(s.Rate.Value)}");
+        if (s.OutcomeCodes.Length > 0) parts.Add(string.Join(", ", s.OutcomeCodes));
+        return new SuggestionDto(s.Id, s.Kind, s.Text, s.QuestionNos, s.Rate, s.OutcomeCodes, s.Note, (int)s.Status,
+            s.InstructorText, s.DecidedAt, s.Model, s.ModelVersion, string.Join(" · ", parts));
+    }
+
+    /// <summary>Öğretim elemanı öneriyi kabul eder (1), düzenler (2: kendi metniyle), reddeder (3) ya da kararı geri alır (0).</summary>
+    public async Task<SuggestionDto> DecideAsync(Exam exam, int suggestionId, DecideSuggestionRequest req, int userId)
+    {
+        var s = await _db.ImprovementSuggestions.FirstOrDefaultAsync(x => x.Id == suggestionId && x.ExamId == exam.Id)
+                ?? throw ApiException.NotFound("Öneri bulunamadı.");
+        if (req.Status is < 0 or > 3) throw ApiException.BadRequest("Geçersiz karar.");
+        var text = (req.InstructorText ?? "").Trim();
+        if (req.Status == (int)SuggestionStatus.Edited && text.Length == 0) throw ApiException.BadRequest("Düzenlenen öneri metni boş olamaz.");
+        if (text.Length > 1000) throw ApiException.BadRequest("Metin çok uzun.");
+        s.Status = (SuggestionStatus)req.Status;
+        s.InstructorText = s.Status == SuggestionStatus.Edited ? text : null;
+        s.DecidedBy = s.Status == SuggestionStatus.Suggested ? null : userId;
+        s.DecidedAt = s.Status == SuggestionStatus.Suggested ? null : DateTime.UtcNow;
+        if (_audit != null)
+            await _audit.LogAsync("SuggestionDecided", "ImprovementSuggestion", s.Id.ToString(), null, new { s.ExamId, s.Status, s.InstructorText }, null);
+        await _db.SaveChangesAsync();
+        return ToDto(s);
+    }
+
+    public async Task SaveEvaluationAsync(Exam exam, string? text)
+    {
+        var t = (text ?? "").Trim();
+        if (t.Length > 4000) throw ApiException.BadRequest("Değerlendirme çok uzun (en fazla 4000 karakter).");
+        exam.InstructorEvaluation = t.Length == 0 ? null : t;
+        await _db.SaveChangesAsync();
     }
 
     public async Task<ExamAnalysisDto> SaveAsync(Exam exam, SaveExamAnalysisRequest req)
@@ -105,12 +241,17 @@ public class ExamAnalysisService
         var s = r.Summary;
         var sb = new StringBuilder();
         sb.AppendLine("Sen bir üniversitede ölçme-değerlendirme uzmanısın. Aşağıdaki sınav sonuçlarını, dersin öğretim üyesi adına resmi bir sınav analiz formuna yazılacak biçimde yorumla.");
-        sb.AppendLine("İki alan üret, ikisi de Türkçe, resmî ve sade dille:");
+        sb.AppendLine("Üç alan üret, hepsi Türkçe, resmî ve sade dille:");
         sb.AppendLine("1) genel_degerlendirme: Öğrencilerin sınavdaki genel performansını 1–2 cümlede yorumla (en fazla 350 karakter). Ortalama/dağılım düzeyini değerlendir; " +
                       "yanlış bir şıkkın doğru şıktan daha çok seçildiği sorular varsa öğrencilerin çeldiricilere yöneldiğini belirt. Gereksiz sayı yığma, en önemli 1–2 bulguyu söyle.");
         sb.AppendLine("2) iyilestirme: 1–2 cümle (en fazla 350 karakter). En düşük oranda doğru cevaplanan soruların numaralarını ve ilgili konuları (öğrenme çıktısı açıklamalarından kısa konu adı çıkararak) belirt; " +
                       "bu konuların derste tekrar edileceğini ve ders içi performans çalışmalarına yer verileceğini gelecek zaman, edilgen yapıyla yaz. " +
                       "Örnek kalıp: \"Sınavda en düşük oranda doğru cevaplanan 4., 11. ve 16. soruların yer aldığı ... konuları derste tekrar edilecek ve ders içi performans çalışmalarına yer verilecektir.\"");
+        sb.AppendLine("3) oneriler: 2–6 somut iyileştirme önerisi. Her öneri: tur (konu_tekrari | ornek_soru | soru_ifadesi | diger), metin (Türkçe, tek cümle, en fazla 200 karakter), " +
+                      "soru_nolari (ilgili soruların numaraları, aşağıdaki S numaraları), oran (bu soruların doğru oranının ortalaması, 0–100, aşağıdaki verilerden), " +
+                      "cikti_kodlari (YALNIZCA bu sorulara bağlı ÖÇ kodları; yoksa boş liste). Yalnızca aşağıdaki verilere dayan; olmayan soru, oran ya da çıktı uydurma. " +
+                      "soru_ifadesi türünü YALNIZCA \"(doğru şıktan fazla seçilmiş)\" notu olan sorular için kullan (sorunun ifadesinin gözden geçirilmesi önerisi). " +
+                      "Sunucu önerileri gerçek istatistikle doğrular; tutarsız olanlar atılır.");
         sb.AppendLine("Çeldirici yorumunu YALNIZCA \"(doğru şıktan fazla seçilmiş)\" notu olan sorular için yap; bu not hiçbir soruda yoksa çeldiriciden söz etme.");
         sb.AppendLine("\"iptal\" olarak işaretlenen sorular tüm öğrencilere doğru sayılmıştır: onların doğru oranını başarı, şık dağılımını çeldirici olarak yorumlama.");
         sb.AppendLine("Başlık, madde işareti, emoji kullanma. Verilmeyen bilgi uydurma.");

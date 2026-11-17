@@ -1,5 +1,6 @@
 // Sunucu (ASP.NET Core) DTO'larının TypeScript karşılıkları.
 import type { CourseRole } from "./rolesTypes"; // [ROLLER]
+import type { OutcomeContribution, OutcomeLink, OutcomeStatus, QuestionFile, RetiredLink, Suggestion } from "./yzTypes"; // [YZ]
 
 export type UserRole = "Admin" | "AdminInstructor" | "Instructor" | "DepartmentHead"; // [ROLLER] DepartmentHead eklendi
 // [SINAV] Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir (bileşen)
@@ -56,6 +57,11 @@ export interface Course {
   canWrite?: boolean;
   isResponsible?: boolean;
   departmentId?: number | null;
+  // [YZ] Bologna'dan dolan ders bilgisi ve derse özel çıktı başarı eşiği
+  credit?: number | null;
+  ects?: number | null;
+  curriculumSemester?: number | null;
+  outcomeThreshold?: number | null;
 }
 
 export interface Exam {
@@ -106,6 +112,10 @@ export interface AnswerKeyData {
   /** [SINAV] Karmada çoktan seçmeli soru sayısı; kitapçık karşılığı bilinmeyen farklı puanlı sorular için uyarılar */
   mcQuestionCount?: number;
   pointWarnings?: string[] | null;
+  // [YZ] 1. adımda yüklenen soru dosyaları; YZ kaynaklı anahtar onay durumu
+  questionFiles?: QuestionFile[] | null;
+  aiSourced?: boolean;
+  approvedAt?: string | null;
 }
 
 export interface OpticalRecord { id: number; studentNo: string; name: string; booklet: string }
@@ -182,8 +192,9 @@ export interface GradesData {
   mcTotalPoints?: number;
 }
 
-export interface Outcome { id: number; code: string; description: string }
-export interface QuestionOutcomeMap { questionNo: number; outcomeIds: number[]; booklet?: string | null }
+/** version / isActive [YZ]: Bologna sürümleme (etkin sürüm gösterilir) */
+export interface Outcome { id: number; code: string; description: string; version?: number; isActive?: boolean }
+export interface QuestionOutcomeMap { questionNo: number; outcomeIds: number[]; booklet?: string | null; links?: OutcomeLink[] | null }
 export interface OutcomesData {
   courseCode: string;
   questionCount: number;
@@ -194,6 +205,8 @@ export interface OutcomesData {
   booklets: string[];
   /** Kitapçıklar arası soru karşılıkları: kitapçık → (ilk kitapçık soru no → o kitapçıktaki soru no) */
   links?: Record<string, Record<string, number>>;
+  /** [YZ] Eski (pasif) sürümlere bağlı eşleştirmeler (yalnızca bilgi) */
+  retired?: RetiredLink[] | null;
 }
 
 // ---------------------------------------------------------------- Sınav ile otomatik eşleştirme
@@ -225,6 +238,12 @@ export interface AutoOutcomeItem {
   matched_lo_codes: string[];
   confidence_reason: string;
   outcome_ids: number[];
+  // [YZ] birincil / ikincil çıktı ve gerekçe
+  primary_lo?: string | null;
+  secondary_los?: string[] | null;
+  rationale?: string | null;
+  primary_outcome_id?: number | null;
+  secondary_outcome_ids?: number[] | null;
 }
 /** model: yanıtı veren Gemini modeli; notes: kota/yoğunluk nedeniyle yapılan yeniden denemeler ve model geçişleri. */
 export interface AutoAiPairs { pairs: AutoPair[]; model: string; notes: string[] }
@@ -249,7 +268,12 @@ export interface QuestionStat {
   averageScore: number;
 }
 export interface BookletStats { booklet: string; studentCount: number; questions: QuestionStat[] }
-export interface OutcomeStat { code: string; description: string; questions: number[]; successRate: number; bookletQuestions?: Record<string, number[]> }
+export interface OutcomeStat {
+  code: string; description: string; questions: number[]; successRate: number; bookletQuestions?: Record<string, number[]>;
+  // [YZ] sürüm, durum, ölçen soru sayısı, toplam puan, ilişkili öğrenci sayısı, hesap ayrıntısı
+  outcomeId?: number; version?: number; isActive?: boolean; status?: OutcomeStatus;
+  measuringQuestions?: number; totalPoints?: number; relatedStudents?: number; details?: OutcomeContribution[] | null;
+}
 export interface StudentAnswer { questionNo: number; given: string; correct: string; status: string; score: number; maxPoints: number }
 export interface ReportStudent {
   studentNo: string;
@@ -283,6 +307,11 @@ export interface Report {
   /** [SINAV] Karma: açık uçlu soruların istatistikleri; puan uyarıları */
   openQuestions?: QuestionStat[] | null;
   pointWarnings?: string[] | null;
+  // [YZ] iyileştirme önerileri, öğretim elemanının değerlendirmesi, çıktı başarı eşiği (%), YZ açık mı
+  suggestions?: Suggestion[] | null;
+  instructorEvaluation?: string | null;
+  outcomeThreshold?: number;
+  aiEnabled?: boolean;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

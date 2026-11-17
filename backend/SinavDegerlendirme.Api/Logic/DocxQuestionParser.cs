@@ -115,7 +115,7 @@ public static class DocxQuestionParser
     }
 
     // ------------------------------------------------------------------ docx okuma
-    private static List<Para> ReadParagraphs(byte[] docx, out string headerText)
+    private static List<Para> ReadParagraphs(byte[] docx, out string headerText, bool placeholders = false)
     {
         ZipArchive zip;
         try
@@ -146,14 +146,23 @@ public static class DocxQuestionParser
 
             headerText = string.Join("\n", zip.Entries
                 .Where(e => e.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase) && e.FullName.EndsWith(".xml"))
-                .SelectMany(e => Load(e.FullName).Descendants(W + "p").Select(ParaText)));
+                .SelectMany(e => Load(e.FullName).Descendants(W + "p").Select(pp => ParaText(pp))));
 
             var list = new List<Para>();
             var body = doc.Root?.Element(W + "body");
             if (body == null) return list;
+            XElement? lastTable = null;
             foreach (var p in body.Descendants(W + "p"))
             {
-                var text = ParaText(p);
+                var text = ParaText(p, placeholders);
+                if (placeholders)
+                {
+                    // [YZ] Yer tutucular: tablonun ilk paragrafına [TABLO], kod yazı tipli paragrafa [KOD]
+                    var tbl = p.Ancestors(W + "tbl").LastOrDefault();
+                    if (tbl != null && tbl != lastTable) text = "[TABLO] " + text;
+                    lastTable = tbl;
+                    if (IsCodePara(p) && text.Length > 0) text = "[KOD] " + text;
+                }
                 var (style, num, letter) = numbering.Next(p);
                 list.Add(new Para(list.Count, text, style, num, letter));
             }
@@ -161,8 +170,71 @@ public static class DocxQuestionParser
         }
     }
 
-    private static string ParaText(XElement p)
+    private static readonly XNamespace M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+    private static readonly XNamespace Mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    private static readonly string[] CodeFonts = { "consolas", "courier", "lucida console", "monaco", "menlo", "source code", "fira code", "cascadia" };
+
+    private static bool IsCodePara(XElement p)
     {
+        var style = p.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val")?.Value ?? "";
+        if (style.Contains("code", StringComparison.OrdinalIgnoreCase) || style.Contains("kod", StringComparison.OrdinalIgnoreCase)) return true;
+        var runs = p.Elements(W + "r").Where(r => r.Elements(W + "t").Any()).ToList();
+        return runs.Count > 0 && runs.All(r =>
+        {
+            var f = r.Element(W + "rPr")?.Element(W + "rFonts");
+            var name = (f?.Attribute(W + "ascii")?.Value ?? f?.Attribute(W + "hAnsi")?.Value ?? "").ToLowerInvariant();
+            return CodeFonts.Any(name.Contains);
+        });
+    }
+
+    /// <summary>Yer tutuculu metin: görsel → [GÖRSEL], denklem → [DENKLEM: …].</summary>
+    private static void WalkWithPlaceholders(XElement e, StringBuilder sb)
+    {
+        foreach (var c in e.Elements())
+        {
+            var n = c.Name;
+            if (n == W + "t") sb.Append(c.Value);
+            else if (n == W + "tab") sb.Append(' ');
+            else if (n == W + "br" || n == W + "cr") sb.Append('\n');
+            else if (n == W + "drawing" || n == W + "pict" || n == W + "object") sb.Append("[GÖRSEL]");
+            else if (n == M + "oMathPara" || n == M + "oMath")
+            {
+                if (n == M + "oMathPara") { WalkWithPlaceholders(c, sb); continue; }
+                sb.Append("[DENKLEM: ").Append(string.Concat(c.Descendants(M + "t").Select(t => t.Value))).Append(']');
+            }
+            else if (n == Mc + "AlternateContent")
+            {
+                var choice = c.Element(Mc + "Choice") ?? c.Element(Mc + "Fallback");
+                if (choice != null) WalkWithPlaceholders(choice, sb);
+            }
+            else WalkWithPlaceholders(c, sb);
+        }
+    }
+
+    /// <summary>
+    /// [YZ] Tüm belge metni (soru + üstbilgi dışı gövde), yer tutucularla ve Word otomatik numaralarıyla; yapay zekâ ayrıştırması için.
+    /// </summary>
+    public static string ExtractText(byte[] docx)
+    {
+        var paras = ReadParagraphs(docx, out _, placeholders: true);
+        var sb = new StringBuilder();
+        foreach (var p in paras)
+        {
+            if (string.IsNullOrWhiteSpace(p.Text)) continue;
+            var prefix = p.AutoNumber != null ? $"{p.AutoNumber}. " : p.AutoLetter != null ? $"{p.AutoLetter}) " : "";
+            sb.Append(prefix).AppendLine(p.Text);
+        }
+        return sb.ToString();
+    }
+
+    private static string ParaText(XElement p, bool placeholders = false)
+    {
+        if (placeholders)
+        {
+            var psb = new StringBuilder();
+            WalkWithPlaceholders(p, psb);
+            return psb.ToString().Replace('\u00A0', ' ').Trim();
+        }
         var sb = new StringBuilder();
         foreach (var e in p.Descendants())
         {

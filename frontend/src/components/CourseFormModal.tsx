@@ -182,6 +182,14 @@ export function CourseFormModal({ open, onClose, year, course, onSaved }: {
             </div>
           </div>
         </div>
+        {/* [YZ] Bologna'dan gelen ders bilgisi (salt okunur; yönetim panelindeki Bologna sekmesinden güncellenir) */}
+        {edit && (course?.credit != null || course?.ects != null || course?.curriculumSemester != null) && (
+          <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3 text-sm text-stone-600">
+            <span className="mr-4">Kredi: <b>{course?.credit ?? "—"}</b></span>
+            <span className="mr-4">AKTS: <b>{course?.ects ?? "—"}</b></span>
+            <span>Müfredat dönemi: <b>{course?.curriculumSemester ?? "—"}</b></span>
+          </div>
+        )}
         <ErrorText error={save.error} />
       </div>
     </Modal>

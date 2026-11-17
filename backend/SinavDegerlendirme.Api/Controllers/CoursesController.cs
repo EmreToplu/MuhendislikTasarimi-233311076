@@ -242,28 +242,47 @@ public class CoursesController : ControllerBase
     public async Task<CourseOutcomesDto> GetOutcomes(int id)
     {
         var course = await _access.GetCourseForViewAsync(User, id);
-        var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code)
-            .Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToListAsync();
+        var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code && o.IsActive).OrderBy(o => o.Code)
+            .Select(o => new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive)).ToListAsync(); // [YZ] yalnızca etkin sürümler
         var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == course.Code);
-        return new CourseOutcomesDto(course.Code, list, bologna);
+        return new CourseOutcomesDto(course.Code, list, bologna, course.OutcomeThreshold); // [YZ]
     }
 
+    /// <summary>Bir çıktının daha önce tamamlanmış (5 adımı bitmiş) bir sınavda kullanılıp kullanılmadığı.</summary>
+    private Task<bool> UsedInCompletedExamAsync(int outcomeId) =>
+        _db.QuestionOutcomes.AnyAsync(q => q.LearningOutcomeId == outcomeId && _db.Exams.Any(e => e.Id == q.ExamId && e.CompletedStep >= 5));
+
+    /// <summary>
+    /// [YZ] Elle düzenleme sürüm kuralına uyar: çıktı tamamlanmış bir sınavda kullanıldıysa yeni sürüm açılır (eski kayıt pasif olur,
+    /// eski sınavlar ve raporlar eski sürüme bağlı kalır); kullanılmadıysa yerinde düzenlenir.
+    /// </summary>
     [HttpPut("{id:int}/outcomes/{outcomeId:int}")]
     public async Task<OutcomeDto> UpdateOutcome(int id, int outcomeId, CreateOutcomeRequest req)
     {
         EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
-        var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code)
+        var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code && x.IsActive)
                 ?? throw ApiException.NotFound("Öğrenme çıktısı bulunamadı.");
         var code = (req.Code ?? "").Trim();
         var desc = (req.Description ?? "").Trim();
         if (code.Length == 0 || desc.Length == 0) throw ApiException.BadRequest("Çıktı kodu ve açıklaması zorunludur.");
-        if (await _db.LearningOutcomes.AnyAsync(x => x.CourseCode == course.Code && x.Code == code && x.Id != outcomeId))
+        if (await _db.LearningOutcomes.AnyAsync(x => x.CourseCode == course.Code && x.Code == code && x.IsActive && x.Id != outcomeId))
             throw ApiException.BadRequest($"{code} kodlu çıktı zaten tanımlı.");
-        o.Code = code;
-        o.Description = desc;
-        await _db.SaveChangesAsync();
-        return new OutcomeDto(o.Id, o.Code, o.Description);
+
+        var maxVersion = await _db.LearningOutcomes.Where(x => x.CourseCode == course.Code && x.Code == code).Select(x => (int?)x.Version).MaxAsync() ?? o.Version;
+        var (cur, created) = BolognaDiff.EditOutcome(o, code, desc, await UsedInCompletedExamAsync(o.Id), maxVersion, DateTime.UtcNow);
+        if (created)
+        {
+            _db.LearningOutcomes.Add(cur);
+            await _db.SaveChangesAsync();
+            // Yarım kalan sınavların bağlantıları yeni sürüme taşınır; tamamlanmış sınavlar eski sürümde kalır
+            await _db.QuestionOutcomes.Where(q => q.LearningOutcomeId == o.Id && _db.Exams.Any(e => e.Id == q.ExamId && e.CompletedStep < 5))
+                .ExecuteUpdateAsync(set => set.SetProperty(q => q.LearningOutcomeId, cur.Id));
+            await _audit.LogAsync("OutcomeVersioned", "LearningOutcome", o.Id.ToString(), new { o.Code, o.Description, o.Version },
+                new { cur.Code, cur.Description, cur.Version }, null, course.DepartmentId);
+        }
+        else await _db.SaveChangesAsync();
+        return new OutcomeDto(cur.Id, cur.Code, cur.Description, cur.Version, cur.IsActive);
     }
 
     [HttpPost("{id:int}/outcomes")]
@@ -274,23 +293,38 @@ public class CoursesController : ControllerBase
         var code = (req.Code ?? "").Trim();
         var desc = (req.Description ?? "").Trim();
         if (code.Length == 0 || desc.Length == 0) throw ApiException.BadRequest("Çıktı kodu ve açıklaması zorunludur.");
-        if (await _db.LearningOutcomes.AnyAsync(o => o.CourseCode == course.Code && o.Code == code))
+        if (await _db.LearningOutcomes.AnyAsync(o => o.CourseCode == course.Code && o.Code == code && o.IsActive))
             throw ApiException.BadRequest($"{code} kodlu çıktı zaten tanımlı.");
 
-        var o = new LearningOutcome { CourseCode = course.Code, Code = code, Description = desc };
+        var maxVersion = await _db.LearningOutcomes.Where(x => x.CourseCode == course.Code && x.Code == code).Select(x => (int?)x.Version).MaxAsync() ?? 0;
+        var o = new LearningOutcome { CourseCode = course.Code, Code = code, Description = desc, Version = maxVersion + 1, ValidFrom = DateTime.UtcNow, IsActive = true };
         _db.LearningOutcomes.Add(o);
         await _db.SaveChangesAsync();
-        return new OutcomeDto(o.Id, o.Code, o.Description);
+        return new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive);
     }
 
+    /// <summary>Tamamlanmış bir sınavda kullanılan çıktı silinmez, pasifleştirilir (eski raporlar bozulmaz).</summary>
     [HttpDelete("{id:int}/outcomes/{outcomeId:int}")]
     public async Task<IActionResult> DeleteOutcome(int id, int outcomeId)
     {
         EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
-        var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code)
+        var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code && x.IsActive)
                 ?? throw ApiException.NotFound("Öğrenme çıktısı bulunamadı.");
-        _db.LearningOutcomes.Remove(o);
+        if (await UsedInCompletedExamAsync(o.Id)) o.IsActive = false;
+        else _db.LearningOutcomes.Remove(o);
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Dersin çıktı başarı eşiği (%). null = sistem varsayılanı.</summary>
+    [HttpPut("{id:int}/outcome-threshold")]
+    public async Task<IActionResult> SetThreshold(int id, CourseThresholdRequest req)
+    {
+        EnsureNotPureAdmin();
+        var course = await _access.GetCourseAsync(User, id);
+        if (req.Threshold is { } t && (double.IsNaN(t) || t < 0 || t > 100)) throw ApiException.BadRequest("Eşik 0 ile 100 arasında olmalıdır.");
+        course.OutcomeThreshold = req.Threshold;
         await _db.SaveChangesAsync();
         return NoContent();
     }
@@ -304,13 +338,17 @@ public class CoursesController : ControllerBase
         var bologna = await _db.BolognaOutcomes.Where(b => b.CourseCode == course.Code).ToListAsync();
         if (bologna.Count == 0) throw ApiException.NotFound($"{course.Code} dersi için Bologna listesinde öğrenme çıktısı bulunamadı.");
 
-        var existing = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).Select(o => o.Code).ToListAsync();
-        foreach (var b in bologna.Where(b => !existing.Contains(b.Code)))
-            _db.LearningOutcomes.Add(new LearningOutcome { CourseCode = course.Code, Code = b.Code, Description = b.Description });
+        var existing = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).ToListAsync();
+        foreach (var b in bologna.Where(b => !existing.Any(e => e.IsActive && e.Code == b.Code)))
+            _db.LearningOutcomes.Add(new LearningOutcome
+            {
+                CourseCode = course.Code, Code = b.Code, Description = b.Description,
+                Version = existing.Where(e => e.Code == b.Code).Select(e => e.Version).DefaultIfEmpty(0).Max() + 1, ValidFrom = DateTime.UtcNow, IsActive = true,
+            });
         await _db.SaveChangesAsync();
 
-        return await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code)
-            .Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToListAsync();
+        return await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code && o.IsActive).OrderBy(o => o.Code)
+            .Select(o => new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive)).ToListAsync();
     }
 
     // ------------------------------------------------------------- Dönüşüm
@@ -332,6 +370,7 @@ public class CoursesController : ControllerBase
             exams,
             EvaluationPlans.CanEvaluate(c.Exams, planWeights is { Count: > 0 } ? planWeights : EvaluationPlans.DefaultWeights), // [SINAV] plana göre
             mine != null,
-            mine?.Role, mine != null, mine?.Role == CourseRole.Responsible, c.DepartmentId);
+            mine?.Role, mine != null, mine?.Role == CourseRole.Responsible, c.DepartmentId,
+            c.Credit, c.Ects, c.CurriculumSemester, c.OutcomeThreshold); // [YZ]
     }
 }

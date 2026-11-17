@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using SinavDegerlendirme.Api.Logic;
 
 namespace SinavDegerlendirme.Api.Services;
 
@@ -29,7 +30,10 @@ public class GeminiOptions
 }
 
 /// <summary>Gemini yanıtı: JSON, yanıtı veren model ve kullanıcıya gösterilecek deneme notları.</summary>
-public record GeminiResult(JsonNode Json, string Model, string ModelName, List<string> Notes);
+public record GeminiResult(JsonNode Json, string Model, string ModelName, List<string> Notes, string? ModelVersion = null);
+
+/// <summary>[YZ] İsteğe eklenen dosya (ör. PDF) — Gemini'ye inline_data olarak gönderilir.</summary>
+public record GeminiAttachment(string MimeType, byte[] Data);
 
 /// <summary>
 /// Gemini'ye yapılandırılmış (JSON) istek gönderen istemci. Model sırası: ana model → yedekler.
@@ -43,13 +47,15 @@ public class GeminiService
     private readonly HttpClient _http;
     private readonly GeminiOptions _opt;
     private readonly ILogger<GeminiService> _log;
+    private readonly AiSupport? _support;   // [YZ] yapay zekâ açık/kapalı denetimi ve istek kaydı (testlerde null)
     private static readonly TimeZoneInfo Istanbul = FindTz("Europe/Istanbul", "Turkey Standard Time");
 
-    public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log)
+    public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log, AiSupport? support = null)
     {
         _http = http;
         _opt = opt;
         _log = log;
+        _support = support;
         _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, opt.TimeoutSeconds) + 10); // asıl sınır deneme başına CancelAfter ile
     }
 
@@ -103,8 +109,14 @@ public class GeminiService
     /// <paramref name="validate"/> verilirse yanıt ona da uymalıdır (uymazsa sıradaki model denenir).
     /// </summary>
     public async Task<GeminiResult> GenerateJsonAsync(string prompt, JsonObject responseSchema,
-        Func<JsonNode, JsonNode>? validate = null, CancellationToken ct = default, int? budgetSeconds = null)
+        Func<JsonNode, JsonNode>? validate = null, CancellationToken ct = default, int? budgetSeconds = null,
+        string feature = "genel", IEnumerable<string>? studentNames = null, IReadOnlyList<GeminiAttachment>? attachments = null)
     {
+        // [YZ] Yönetici YZ'yi kapattıysa hiçbir istek gitmez
+        if (_support != null) await _support.EnsureEnabledAsync();
+        // [YZ] Gizlilik: istemden öğrenci numarası ve (verilirse) sınıf listesindeki adlar temizlenir
+        prompt = Anonymizer.Clean(prompt, studentNames);
+
         if (!IsConfigured)
             throw Fail(503, "GEMINI_KEY_MISSING",
                 "Gemini API anahtarı tanımlı değil. Proje klasöründeki .env dosyasına GEMINI_API_KEY=... satırını ekleyip guncelle.bat ile sistemi yeniden başlatın.");
@@ -125,11 +137,11 @@ public class GeminiService
                 {
                     // Deneme süresi, kalan toplam süreyi aşmasın
                     var limit = TimeSpan.FromSeconds(Math.Max(10, Math.Min(_opt.TimeoutSeconds, Left())));
-                    var json = await TryModelAsync(model, prompt, responseSchema, limit, ct);
+                    var (json, version) = await TryModelAsync(model, prompt, responseSchema, limit, ct, feature, attachments);
                     if (validate != null) json = validate(json);
                     if (failures.Count > 0)
                         _log.LogInformation("Gemini: {Model} ile yanıt alındı ({Count} başarısız denemeden sonra)", model, failures.Count);
-                    return new GeminiResult(json, model, DisplayName(model), notes);
+                    return new GeminiResult(json, model, DisplayName(model), notes, version);
                 }
                 catch (ApiException ex)
                 {
@@ -202,33 +214,58 @@ public class GeminiService
     }
 
     /// <summary>Tek modelle istek; Google bir alanı reddederse (400) daha sade biçimlerle en fazla 2 kez yeniden dener.</summary>
-    private async Task<JsonNode> TryModelAsync(string model, string prompt, JsonObject schema, TimeSpan limit, CancellationToken ct)
+    /// <summary>[YZ] Her deneme (model başına) AiRequestLog'a yazılır: model, yanıttaki modelVersion, boyutlar, sonuç.</summary>
+    private async Task<(JsonNode Json, string? Version)> TryModelAsync(string model, string prompt, JsonObject schema, TimeSpan limit,
+        CancellationToken ct, string feature, IReadOnlyList<GeminiAttachment>? attachments)
     {
         HttpResponseMessage? res = null;
         string raw = "";
-        for (int variant = 0; variant < 3; variant++)
+        string? version = null;
+        try
         {
-            res?.Dispose();
-            (res, raw) = await SendAsync(model, prompt, schema, variant, limit, ct);
-            if ((int)res.StatusCode != 400 || IsKeyError(raw) || variant == 2) break;
-            _log.LogWarning("Gemini {Model} isteği biçim {Variant} ile reddedildi, sade biçimle yeniden deneniyor: {Raw}", model, variant, Trim(raw));
-        }
+            for (int variant = 0; variant < 3; variant++)
+            {
+                res?.Dispose();
+                (res, raw) = await SendAsync(model, prompt, schema, variant, limit, ct, attachments);
+                if ((int)res.StatusCode != 400 || IsKeyError(raw) || variant == 2) break;
+                _log.LogWarning("Gemini {Model} isteği biçim {Variant} ile reddedildi, sade biçimle yeniden deneniyor: {Raw}", model, variant, Trim(raw));
+            }
 
-        using (res!)
-        {
-            if (!res!.IsSuccessStatusCode)
-                throw HttpFailure(model, res.StatusCode, raw);
-            try
+            using (res!)
             {
-                return ParseSuccess(raw);
-            }
-            catch (ApiException) { throw; }
-            catch (Exception ex)
-            {
-                _log.LogError(ex, "Gemini yanıtı işlenemedi");
-                throw Fail(502, "GEMINI_BAD_RESPONSE", "Gemini'den beklenmeyen biçimde bir yanıt geldi.", Trim(ex.Message + " | " + raw));
+                version = ModelVersionOf(raw);
+                if (!res!.IsSuccessStatusCode)
+                    throw HttpFailure(model, res.StatusCode, raw);
+                JsonNode json;
+                try
+                {
+                    json = ParseSuccess(raw);
+                }
+                catch (ApiException) { throw; }
+                catch (Exception ex)
+                {
+                    _log.LogError(ex, "Gemini yanıtı işlenemedi");
+                    throw Fail(502, "GEMINI_BAD_RESPONSE", "Gemini'den beklenmeyen biçimde bir yanıt geldi.", Trim(ex.Message + " | " + raw));
+                }
+                await LogCallAsync(feature, model, version, prompt.Length, raw.Length, true, null);
+                return (json, version);
             }
         }
+        catch (ApiException ex)
+        {
+            await LogCallAsync(feature, model, version, prompt.Length, raw.Length, false, ex.Code);
+            throw;
+        }
+    }
+
+    private Task LogCallAsync(string feature, string model, string? version, int promptChars, int responseChars, bool ok, string? code) =>
+        _support?.LogAsync(feature, model, version, promptChars, responseChars, ok, code) ?? Task.CompletedTask;
+
+    /// <summary>Yanıttaki "modelVersion" alanı (ör. "gemini-3.8-flash-001").</summary>
+    private static string? ModelVersionOf(string raw)
+    {
+        try { return (JsonNode.Parse(raw)?["modelVersion"] as JsonValue)?.GetValue<string>(); }
+        catch (Exception) { return null; }
     }
 
     private static JsonNode ParseSuccess(string raw)
@@ -280,7 +317,7 @@ public class GeminiService
     /// İstek gövdesi. variant 0: modele uygun tam ayarlar; 1: yalnızca JSON + responseSchema;
     /// 2: JSON Şeması (responseJsonSchema, küçük harfli türler).
     /// </summary>
-    private static JsonObject BuildBody(string model, string prompt, JsonObject schema, int variant)
+    private static JsonObject BuildBody(string model, string prompt, JsonObject schema, int variant, IReadOnlyList<GeminiAttachment>? attachments = null)
     {
         var cfg = new JsonObject { ["responseMimeType"] = "application/json" };
         if (variant == 2) cfg["responseJsonSchema"] = ToJsonSchema(schema.DeepClone());
@@ -295,12 +332,17 @@ public class GeminiService
                 cfg["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = 2048 };
             }
         }
+        var parts = new JsonArray();
+        // [YZ] Ekler (ör. PDF) önce, istem metni sonra
+        foreach (var a in attachments ?? Array.Empty<GeminiAttachment>())
+            parts.Add(new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = a.MimeType, ["data"] = Convert.ToBase64String(a.Data) } });
+        parts.Add(new JsonObject { ["text"] = prompt });
         return new JsonObject
         {
             ["contents"] = new JsonArray(new JsonObject
             {
                 ["role"] = "user",
-                ["parts"] = new JsonArray(new JsonObject { ["text"] = prompt }),
+                ["parts"] = parts,
             }),
             ["generationConfig"] = cfg,
         };
@@ -314,7 +356,14 @@ public class GeminiService
             foreach (var key in o.Select(kv => kv.Key).ToList())
             {
                 if (key == "propertyOrdering") { o.Remove(key); continue; }
-                if (key == "type" && o[key] is JsonValue v && v.TryGetValue<string>(out var t)) o[key] = t.ToLowerInvariant();
+                if (key == "type" && o[key] is JsonValue v && v.TryGetValue<string>(out var t))
+                {
+                    // [YZ] nullable: true → type: [tür, "null"]
+                    if (o["nullable"] is JsonValue nv && nv.TryGetValue<bool>(out var nb) && nb)
+                        o[key] = new JsonArray(t.ToLowerInvariant(), "null");
+                    else o[key] = t.ToLowerInvariant();
+                }
+                else if (key == "nullable") o.Remove(key);
                 else ToJsonSchema(o[key]);
             }
         }
@@ -322,12 +371,12 @@ public class GeminiService
         return n;
     }
 
-    private async Task<(HttpResponseMessage Res, string Raw)> SendAsync(string model, string prompt, JsonObject schema, int variant, TimeSpan limit, CancellationToken ct)
+    private async Task<(HttpResponseMessage Res, string Raw)> SendAsync(string model, string prompt, JsonObject schema, int variant, TimeSpan limit, CancellationToken ct, IReadOnlyList<GeminiAttachment>? attachments = null)
     {
         var url = $"{_opt.Endpoint.TrimEnd('/')}/models/{Uri.EscapeDataString(model)}:generateContent";
         using var req = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = new StringContent(BuildBody(model, prompt, schema, variant).ToJsonString(), Encoding.UTF8, "application/json"),
+            Content = new StringContent(BuildBody(model, prompt, schema, variant, attachments).ToJsonString(), Encoding.UTF8, "application/json"),
         };
         req.Headers.Add("x-goog-api-key", _opt.ApiKey.Trim());
 

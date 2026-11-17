@@ -62,11 +62,14 @@ public class ExcelReportService
                              ?? course.Instructors.Select(i => i.User).FirstOrDefault();
         var instructor = instructorUser?.DisplayName ?? "";
 
-        var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code).ToListAsync();
+        // [YZ] Etkin çıktılar + bu sınavda onaylı bağlantısı olan eski sürümler (sınavın bağlı olduğu sürüm gösterilir)
+        var linkedIds = exam.QuestionOutcomes.Where(q => q.ApprovedAt != null).Select(q => q.LearningOutcomeId).ToHashSet();
+        var outcomes = (await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).ToListAsync())
+            .Where(o => o.IsActive || linkedIds.Contains(o.Id)).OrderBy(o => o.Code, StringComparer.Ordinal).ThenBy(o => o.Version).ToList();
         // Soru–çıktı matrisi ilk kitapçığın (A) numaralamasına göre (soru istatistikleri de A'ya göre)
         var firstBooklet = ExamService.BookletsOf(exam)[0];
         var map = outcomes.ToDictionary(o => o.Id, o => exam.QuestionOutcomes
-            .Where(q => q.LearningOutcomeId == o.Id && q.Booklet == firstBooklet).Select(q => q.QuestionNo).ToHashSet());
+            .Where(q => q.LearningOutcomeId == o.Id && q.Booklet == firstBooklet && q.ApprovedAt != null).Select(q => q.QuestionNo).ToHashSet());
 
         var ctx = new Context(exam, course, report, instructor, outcomes, map, Today());
 
@@ -366,10 +369,19 @@ public class ExcelReportService
         int ocRows = Math.Max(c.Outcomes.Count, 1);
         // Her paragrafın başında paragraf girintisi (bölünmez boşluk: Excel baştaki boşlukları silmesin)
         const string Indent = "\u00A0\u00A0\u00A0\u00A0\u00A0";
-        var analysisText = string.IsNullOrWhiteSpace(c.Exam.AiSummary) ? null
-            : string.Join("\n", new[] { c.Exam.AiSummary, c.Exam.AiAction }
-                .Where(t => !string.IsNullOrWhiteSpace(t))
-                .SelectMany(t => t!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        // [YZ] Kutuda: sınav analizi (YZ/öğretim üyesi) + kabul/düzenlenen iyileştirme önerileri + öğretim elemanının kendi değerlendirmesi
+        var evalParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(c.Exam.AiSummary)) evalParts.Add(c.Exam.AiSummary!);
+        if (!string.IsNullOrWhiteSpace(c.Exam.AiAction)) evalParts.Add(c.Exam.AiAction!);
+        var decided = (c.Report.Suggestions ?? new()).Where(x => x.Status is 1 or 2).ToList();
+        if (decided.Count > 0)
+            evalParts.Add("İyileştirme önerileri: " + string.Join(" ", decided.Select(x =>
+                "• " + (x.Status == 2 && !string.IsNullOrWhiteSpace(x.InstructorText) ? x.InstructorText : x.Text) + (x.Evidence.Length > 0 ? $" ({x.Evidence})" : ""))));
+        if (!string.IsNullOrWhiteSpace(c.Report.InstructorEvaluation))
+            evalParts.Add("Öğretim elemanının değerlendirmesi: " + c.Report.InstructorEvaluation);
+        var analysisText = evalParts.Count == 0 ? null
+            : string.Join("\n", evalParts
+                .SelectMany(t => t.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 .Select(p => Indent + p));
 
         // Değerlendirme metni kesilmez. Satır sayısı kelime kaydırmasıyla tahmin edilir. Gerçek Excel metni
@@ -383,7 +395,7 @@ public class ExcelReportService
         // Gerçek Excel'de Calibri 10 ≈ 1,3 karakter / sütun genişlik birimi (büyük harf, "M" gibi geniş karakterler dahil);
         // metnin sağında en az 3 karakterlik boşluk bırakılır. maxChars eski sabit genişliğe göre ≈ 1,15 ile tutucu.
         int maxChars = Math.Max(10, (int)(ColsWidth(2, evalFrom - 2) * 1.15));
-        int longest = Math.Max(40, c.Outcomes.Count == 0 ? 0 : c.Outcomes.Max(o => Math.Min(o.Description.Length, maxChars) + (o.Description.Length > maxChars ? 3 : 0)));
+        int longest = Math.Max(40, c.Outcomes.Count == 0 ? 0 : c.Outcomes.Max(o => { var t = OutcomeText(c, o); return Math.Min(t.Length, maxChars) + (t.Length > maxChars ? 3 : 0); }));
         int narrowLast = evalFrom - 2;
         for (int col = 3; col < evalFrom - 2; col++)
             if (ColsWidth(2, col) * 1.3 >= longest + 3) { narrowLast = col; break; }
@@ -404,7 +416,7 @@ public class ExcelReportService
             var d = ws.Cells[r, 2, r, ocLast];
             d.Merge = true;
             if (o == null) SetOrMissing(d, "", "Bu ders için öğrenim çıktısı girilmemiş");
-            else d.Value = Ellipsis(o.Description, maxChars);
+            else d.Value = Ellipsis(OutcomeText(c, o), maxChars);
             d.Style.WrapText = false;
             Box(ws.Cells[r, 1, r, ocLast]);
             if (i % 2 == 1) Fill(ws.Cells[r, 1, r, ocLast], Zebra);
@@ -819,6 +831,23 @@ public class ExcelReportService
 
     /// <summary>Çıktı satır etiketi (1. ve 2. sayfada aynı): "1. D.Ö.Ç.1".</summary>
     private static string OutcomeLabel(int i, LearningOutcome o) => $"{i + 1}. {o.Code}";
+
+    /// <summary>
+    /// [YZ] Çıktı açıklaması + sürüm (v2'den itibaren) + başarı. Başarı rapor ekranıyla aynı hesaptan gelir
+    /// (<see cref="OutcomeCalculator"/>): "Ölçülmedi", "Yetersiz veri" ya da yüzde.
+    /// </summary>
+    private static string OutcomeText(Context c, LearningOutcome o)
+    {
+        var st = c.Report.Outcomes.FirstOrDefault(x => x.OutcomeId == o.Id);
+        var tail = st == null ? "" : st.Status switch
+        {
+            "NotMeasured" => " — Ölçülmedi",
+            "InsufficientData" => $" — Başarı: %{st.SuccessRate:0.#} (yetersiz veri)",
+            _ => $" — Başarı: %{st.SuccessRate:0.#}",
+        };
+        var ver = o.Version > 1 ? $" (v{o.Version})" : "";
+        return o.Description + ver + tail;
+    }
 
     /// <summary>Metnin kelime kaydırmasıyla kaç satır tutacağı (bir satıra en fazla perLine karakter).</summary>
     internal static int WrappedLines(string text, int perLine)

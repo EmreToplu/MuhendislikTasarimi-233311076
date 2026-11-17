@@ -10,14 +10,16 @@ import { courseRoleLabel, examTypeLabel, fmt, roleLabel, semesterLabel } from ".
 import PasswordRequestsTab from "./admin/PasswordRequestsTab";
 import UsersTab from "./admin/UsersTab";
 import AuditTab from "./admin/AuditTab";
+import BolognaTab from "./admin/BolognaTab";
 
 const EXAMS = ["Vize", "Final", "Butunleme"] as const;
 
-type Tab = "dersler" | "kullanici" | "sifre" | "islem";
+type Tab = "dersler" | "kullanici" | "sifre" | "islem" | "bologna";
 const HEAD_TABS: { id: Tab; title: string }[] = [
   { id: "dersler", title: "Dersler" },
   { id: "kullanici", title: "Öğretim Elemanları" },
   { id: "sifre", title: "Şifre Talepleri" },
+  { id: "bologna", title: "Bologna'dan Dersleri Getir" },
   { id: "islem", title: "İşlem Kayıtları" },
 ];
 
@@ -92,6 +94,7 @@ export default function DepartmentPage() {
       )}
       {isHead && tab === "kullanici" && <UsersTab />}
       {isHead && tab === "sifre" && <PasswordRequestsTab />}
+      {isHead && tab === "bologna" && <BolognaTab />}
       {isHead && tab === "islem" && <AuditTab />}
     </div>
   );

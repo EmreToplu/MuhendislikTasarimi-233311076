@@ -64,6 +64,11 @@ public class Course
     public string ClassLevel { get; set; } = "";     // örn. "1"
     /// <summary>[ROLLER] Bölüm kaydı (nullable). Department metni geriye uyum için kalır ve bölüm adıyla eşitlenir.</summary>
     public int? DepartmentId { get; set; }
+    // [YZ] Bologna'dan dolan ders bilgisi (yoksa null) ve derse özel çıktı başarı eşiği (null = sistem varsayılanı)
+    public double? Credit { get; set; }
+    public double? Ects { get; set; }
+    public int? CurriculumSemester { get; set; }
+    public double? OutcomeThreshold { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<CourseInstructor> Instructors { get; set; } = new();
@@ -150,6 +155,12 @@ public class Exam
     /// <summary>Analizin oluşturulduğu an. Sınav sonradan değişirse (UpdatedAt daha yeni) arayüz "güncel değil" uyarısı verir.</summary>
     public DateTime? AiGeneratedAt { get; set; }
     public bool AiEdited { get; set; }
+    // [YZ] Cevap anahtarı onayı: YZ kaynaklı anahtar onaylanmadan 3. adıma geçilemez (elle girilen anahtar kaydedilince onaylı sayılır).
+    public bool AnswerKeyAiSourced { get; set; }
+    public DateTime? AnswerKeyApprovedAt { get; set; }
+    public int? AnswerKeyApprovedBy { get; set; }
+    // [YZ] Öğretim üyesinin kendi değerlendirmesi (raporda ve Excel'de gösterilir)
+    public string? InstructorEvaluation { get; set; }
     /// <summary>Analizi üreten model (ör. "Gemini 3.6 Flash").</summary>
     public string? AiModel { get; set; }
 
@@ -263,6 +274,11 @@ public class LearningOutcome
     public string CourseCode { get; set; } = "";
     public string Code { get; set; } = "";
     public string Description { get; set; } = "";
+    // [YZ] Sürümleme: açıklaması değişen çıktı yerinde güncellenmez; eski kayıt pasif olur, yeni sürüm eklenir.
+    // Eski sınavların soru bağlantıları eski kayda bağlı kalır (eski raporlar bozulmaz).
+    public int Version { get; set; } = 1;
+    public DateTime ValidFrom { get; set; } = DateTime.UtcNow;
+    public bool IsActive { get; set; } = true;
 }
 
 /// <summary>Soru ↔ öğrenme çıktısı. Kitapçıklarda soru sırası farklı olabildiği için her kitapçık ayrı eşleştirilir.</summary>
@@ -274,6 +290,14 @@ public class QuestionOutcome
     public int QuestionNo { get; set; }
     public int LearningOutcomeId { get; set; }
     public LearningOutcome LearningOutcome { get; set; } = null!;
+
+    // [YZ] İlişki türü, ağırlık (bir sorunun çıktı ağırlıkları toplamı 1), gerekçe ve kaynak/onay bilgisi
+    public OutcomeRelation Relation { get; set; } = OutcomeRelation.Primary;
+    public double Weight { get; set; } = 1;
+    public string Rationale { get; set; } = "";
+    public LinkSource Source { get; set; } = LinkSource.Manual;
+    public int? ApprovedByUserId { get; set; }
+    public DateTime? ApprovedAt { get; set; }
 }
 
 public class BolognaOutcome
@@ -320,6 +344,10 @@ public class SystemSettings
     public double MidtermWeight { get; set; } = 40;
     public double FinalWeight { get; set; } = 60;
     public MakeupRule MakeupRule { get; set; } = MakeupRule.MakeupReplacesFinal;
+    // [YZ] Öğrenme çıktısı başarı eşiği (%); dersin kendi eşiği varsa o kullanılır
+    public double OutcomeThreshold { get; set; } = 60;
+    // [YZ] Yapay zekâ özellikleri açık mı (kapalıysa YZ uçları 409 AI_DISABLED döner)
+    public bool AiEnabled { get; set; } = true;
 }
 
 /// <summary>Optik dosyasındaki alanların yerleri (1 tabanlı, başlangıç ve bitiş dahil).</summary>

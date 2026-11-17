@@ -158,7 +158,7 @@ public class AutoMatchService
             },
         };
 
-        var ai = await _gemini.GenerateJsonAsync(sb.ToString(), schema, ExpectArray);
+        var ai = await _gemini.GenerateJsonAsync(sb.ToString(), schema, ExpectArray, feature: "otomatik_eslestirme_soru", studentNames: exam.Results.Select(r => r.FullName));
         var arr = (JsonArray)ai.Json;
 
         var refNos = refB.Questions.Select(q => q.No).ToHashSet();
@@ -183,7 +183,7 @@ public class AutoMatchService
     public async Task<AutoOutcomeResultDto> OutcomesAsync(Exam exam, AutoOutcomeRequest req)
     {
         ExamService.RequireStep(exam, 5);
-        var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == exam.Course.Code).OrderBy(o => o.Code).ToListAsync();
+        var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == exam.Course.Code && o.IsActive).OrderBy(o => o.Code).ToListAsync(); // [YZ] yalnızca etkin sürümler
         if (outcomes.Count == 0)
             throw new ApiException(400, "Bu dersin öğrenme çıktısı yok. Önce çıktıları ekleyin ya da Bologna'dan getirin.") { Code = "NO_OUTCOMES" };
         if (req.Questions.Count == 0)
@@ -240,7 +240,8 @@ public class AutoMatchService
                 try
                 {
                     var ids = chunk.Select(q => q.Id).ToHashSet();
-                    var ai = await _gemini.GenerateJsonAsync(prompt, schema, node => ExpectCoverage(node, ids), budgetSeconds: budgetSeconds);
+                    var ai = await _gemini.GenerateJsonAsync(prompt, schema, node => ExpectCoverage(node, ids), budgetSeconds: budgetSeconds,
+                        feature: "otomatik_eslestirme_cikti", studentNames: exam.Results.Select(r => r.FullName));
                     return (Label: label, Ai: ai, Error: (ApiException?)null);
                 }
                 catch (ApiException ex) { return (Label: label, Ai: (GeminiResult?)null, Error: ex); }
@@ -263,7 +264,9 @@ public class AutoMatchService
                     if (id == null || !byId.TryGetValue(id.Value, out var q)) { unknownIds++; continue; }
                     if (found.Count == 0) continue;
                     if (items.ContainsKey(id.Value)) { duplicates++; continue; }
-                    items[id.Value] = new AutoOutcomeItemDto(id.Value, q.Mappings, found.Select(o => o.Code).ToList(), reason, found.Select(o => o.Id).ToList());
+                    // [YZ] found[0] = birincil, kalanlar ikincil
+                    items[id.Value] = new AutoOutcomeItemDto(id.Value, q.Mappings, found.Select(o => o.Code).ToList(), reason, found.Select(o => o.Id).ToList(),
+                        found[0].Code, found.Skip(1).Select(o => o.Code).ToList(), reason, found[0].Id, found.Skip(1).Select(o => o.Id).ToList());
                 }
             }
         }
@@ -315,14 +318,14 @@ public class AutoMatchService
     private static string OutcomePrompt(Exam exam, List<LearningOutcome> outcomes, IReadOnlyCollection<MasterQuestionDto> questions)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Sen bir üniversite ölçme-değerlendirme uzmanısın. Görev: her sınav sorusunu, dersin öğrenme çıktılarından (ÖÇ) gerçekten ölçtüğü TÜM çıktılarla eşleştir.");
+        sb.AppendLine("Sen bir üniversite ölçme-değerlendirme uzmanısın. Görev: her sınav sorusunu, dersin öğrenme çıktılarıyla (ÖÇ) eşleştir: bir BİRİNCİL (ana) çıktı ve gerekiyorsa İKİNCİL çıktılar.");
         sb.AppendLine("Kurallar:");
         sb.AppendLine($"- Aşağıdaki {questions.Count} sorunun HER BİRİ için tam olarak bir sonuç döndür (toplam {questions.Count} öğe); hiçbir soruyu atlama. master_question_id değerini aynen kullan.");
-        sb.AppendLine("- matched_lo_codes: sorunun ölçtüğü çıktıların listesi, en güçlü ilişkili olan önce. Soru tek bir konuyu ölçüyorsa tek kod yaz;");
-        sb.AppendLine("  çözümü birden fazla çıktının bilgi/becerisini doğrudan gerektiriyorsa hepsini yaz (2, 3 ya da daha fazla olabilir).");
-        sb.AppendLine("  Yalnızca uzaktan ilgili çıktıları EKLEME; her kod sorunun çözümünde gerçekten kullanılan bir kazanıma karşılık gelmeli. En az 1 kod zorunlu.");
-        sb.AppendLine("- Kodlar yalnızca aşağıdaki listeden olabilir (yazımı birebir aynı), aynı kod bir soruda tekrar etmesin.");
-        sb.AppendLine("- confidence_reason Türkçe, en fazla 1 kısa cümle (15 kelimeyi geçmesin).");
+        sb.AppendLine("- primary_lo: sorunun esas olarak ölçtüğü TEK ana çıktının kodu (zorunlu).");
+        sb.AppendLine("- secondary_los: soru ayrıca başka çıktıların bilgi/becerisini doğrudan gerektiriyorsa ikincil çıktı kodları; yoksa boş liste.");
+        sb.AppendLine("  Yalnızca uzaktan ilgili çıktıları EKLEME; ikincil kod, sorunun çözümünde gerçekten kullanılan bir kazanıma karşılık gelmeli. primary_lo burada tekrar etmesin.");
+        sb.AppendLine("- Kodlar yalnızca aşağıdaki listeden olabilir (yazımı birebir aynı).");
+        sb.AppendLine("- rationale Türkçe, en fazla 1 kısa cümle (15 kelimeyi geçmesin): neden bu çıktı(lar).");
         sb.AppendLine();
         sb.AppendLine($"### DERS: {exam.Course.Code} — {exam.Course.Name}");
         sb.AppendLine("### ÖĞRENME ÇIKTILARI");
@@ -333,40 +336,57 @@ public class AutoMatchService
         return sb.ToString();
     }
 
-    private static JsonObject OutcomeSchema(List<string> codes) => new()
+    private static JsonObject OutcomeSchema(List<string> codes)
     {
-        ["type"] = "ARRAY",
-        ["items"] = new JsonObject
+        JsonObject CodeEnum() => new() { ["type"] = "STRING", ["enum"] = new JsonArray(codes.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()) };
+        return new JsonObject
         {
-            ["type"] = "OBJECT",
-            ["properties"] = new JsonObject
+            ["type"] = "ARRAY",
+            ["items"] = new JsonObject
             {
-                ["master_question_id"] = new JsonObject { ["type"] = "INTEGER" },
-                ["matched_lo_codes"] = new JsonObject
+                ["type"] = "OBJECT",
+                ["properties"] = new JsonObject
                 {
-                    ["type"] = "ARRAY",
-                    ["items"] = new JsonObject { ["type"] = "STRING", ["enum"] = new JsonArray(codes.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()) },
-                    ["minItems"] = 1,
+                    ["master_question_id"] = new JsonObject { ["type"] = "INTEGER" },
+                    ["primary_lo"] = CodeEnum(),
+                    ["secondary_los"] = new JsonObject { ["type"] = "ARRAY", ["items"] = CodeEnum() },
+                    ["rationale"] = new JsonObject { ["type"] = "STRING" },
                 },
-                ["confidence_reason"] = new JsonObject { ["type"] = "STRING" },
+                ["required"] = new JsonArray("master_question_id", "primary_lo", "secondary_los", "rationale"),
+                ["propertyOrdering"] = new JsonArray("master_question_id", "primary_lo", "secondary_los", "rationale"),
             },
-            ["required"] = new JsonArray("master_question_id", "matched_lo_codes", "confidence_reason"),
-            ["propertyOrdering"] = new JsonArray("master_question_id", "matched_lo_codes", "confidence_reason"),
-        },
-    };
+        };
+    }
 
-    /// <summary>Bir yanıt öğesini okur: soru kimliği, geçerli çıktılar, gerekçe, listede olmayan kodlar.</summary>
+    /// <summary>
+    /// Bir yanıt öğesini okur: soru kimliği, geçerli çıktılar (ilki birincil), gerekçe, listede olmayan kodlar.
+    /// Yeni biçim (primary_lo + secondary_los + rationale) ve eski biçim (matched_lo_codes + confidence_reason) okunur.
+    /// </summary>
     private static (int? Id, List<LearningOutcome> Found, string Reason, List<string> Bad) ReadItem(JsonNode? it, Dictionary<string, LearningOutcome> byCode)
     {
         var id = Int(it?["master_question_id"]);
-        // Liste beklenir; model tek metin döndürürse de kabul edilir
-        var rawCodes = it?["matched_lo_codes"] switch
+        static string? Str(JsonNode? n) => (n as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : null;
+        static List<string?> Strs(JsonNode? n) => n switch
         {
-            JsonArray a => a.Select(x => (x as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : null).ToList(),
+            JsonArray a => a.Select(Str).ToList(),
             JsonValue v when v.TryGetValue<string>(out var s) => new List<string?> { s.Trim() },
-            _ => (it?["matched_lo_code"] as JsonValue)?.TryGetValue<string>(out var s1) == true ? new List<string?> { s1.Trim() } : new List<string?>(),
+            _ => new List<string?>(),
         };
-        var reason = (it?["confidence_reason"] as JsonValue)?.TryGetValue<string>(out var r) == true ? r.Trim() : "";
+
+        var rawCodes = new List<string?>();
+        var primary = Str(it?["primary_lo"]);
+        if (primary != null)
+        {
+            rawCodes.Add(primary);
+            rawCodes.AddRange(Strs(it?["secondary_los"]));
+        }
+        else
+        {
+            // eski biçim: ilk kod birincil
+            rawCodes.AddRange(Strs(it?["matched_lo_codes"]));
+            if (rawCodes.Count == 0 && Str(it?["matched_lo_code"]) is { } one) rawCodes.Add(one);
+        }
+        var reason = Str(it?["rationale"]) ?? Str(it?["confidence_reason"]) ?? "";
         var found = new List<LearningOutcome>();
         var bad = new List<string>();
         foreach (var code in rawCodes)

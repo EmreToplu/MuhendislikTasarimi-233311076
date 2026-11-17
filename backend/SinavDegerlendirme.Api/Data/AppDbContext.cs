@@ -33,6 +33,10 @@ public class AppDbContext : DbContext
     public DbSet<CourseEvaluationPlan> CourseEvaluationPlans => Set<CourseEvaluationPlan>();
     public DbSet<RuleVersion> RuleVersions => Set<RuleVersion>();
     public DbSet<TermResultSnapshot> TermResultSnapshots => Set<TermResultSnapshot>();
+    // [YZ]
+    public DbSet<AiRequestLog> AiRequestLogs => Set<AiRequestLog>();
+    public DbSet<ImprovementSuggestion> ImprovementSuggestions => Set<ImprovementSuggestion>();
+    public DbSet<ExamQuestionFile> ExamQuestionFiles => Set<ExamQuestionFile>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -102,5 +106,17 @@ public class AppDbContext : DbContext
         b.Entity<CourseEvaluationPlan>(e => e.HasIndex(x => x.CourseId).IsUnique());
         b.Entity<RuleVersion>(e => e.HasIndex(x => new { x.Kind, x.EffectiveYear }));
         b.Entity<TermResultSnapshot>(e => e.HasIndex(x => x.CourseId));
+        // [YZ]
+        b.Entity<ImprovementSuggestion>(e =>
+        {
+            e.HasIndex(x => x.ExamId);
+            e.HasOne<Exam>().WithMany().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ExamQuestionFile>(e =>
+        {
+            e.HasIndex(x => x.ExamId);
+            e.HasOne<Exam>().WithMany().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<AiRequestLog>(e => e.HasIndex(x => x.At));
     }
 }

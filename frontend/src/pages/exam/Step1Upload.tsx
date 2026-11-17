@@ -14,6 +14,7 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
   const isMc = exam.method !== "OpenEnded"; // [SINAV] çoktan seçmeli ve karma optik dosya kullanır
   const [optical, setOptical] = useState<File | null>(null);
   const [classList, setClassList] = useState<File | null>(null);
+  const [qFiles, setQFiles] = useState<File[]>([]); // [YZ] isteğe bağlı soru dosyaları (_A.docx / _A.pdf)
 
   const alreadyUploaded = exam.completedStep >= 1;
   const hasNewFiles = Boolean(classList || optical);
@@ -24,11 +25,13 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
       const fd = new FormData();
       if (optical) fd.append("optical", optical);
       if (classList) fd.append("classList", classList);
+      qFiles.forEach((f) => fd.append("questionFiles", f)); // [YZ]
       return api.post<UploadResult>(`/exams/${exam.id}/upload`, fd);
     },
     onSuccess: async (r) => {
       setOptical(null);
       setClassList(null);
+      setQFiles([]);
       // Yeni dosyalar sonraki adımların taslaklarını geçersiz kılar
       ["answer-key", "matching", "grades"].forEach((k) => clearDraft(`${exam.id}:${k}`));
       qc.removeQueries({ queryKey: ["answer-key", exam.id] });
@@ -76,6 +79,17 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
         )}
         <FileDrop label="Sınıf listesi" accept=".xlsx" file={classList} onFile={setClassList}
           hint="1. sütun Öğrenci No, 2. sütun Ad Soyad (.xlsx)" existing={exam.classListFileName} />
+      </div>
+
+      {/* [YZ] İsteğe bağlı soru dosyaları: 2. adımda YZ ile cevap anahtarı çıkarmak için */}
+      <div className="mt-4 rounded-2xl border border-stone-200 p-4">
+        <label className="text-sm font-semibold text-stone-900">Soru dosyaları (isteğe bağlı)</label>
+        <p className="mt-0.5 text-xs text-stone-500">
+          Kitapçık başına bir PDF ya da Word dosyası; dosya adı kitapçığı belirtmeli: <code>sinav_A.docx</code>, <code>sinav_B.pdf</code>. 2. adımda yapay zekâ ile cevap anahtarı çıkarmak için kullanılır.
+        </p>
+        <input type="file" multiple accept=".pdf,.docx" className="mt-2 text-sm"
+          onChange={(e) => { setQFiles(Array.from(e.target.files ?? [])); }} />
+        {qFiles.length > 0 && <p className="mt-1 text-xs text-orange-600">{qFiles.map((f) => f.name).join(", ")} • yüklenmeyi bekliyor</p>}
       </div>
 
       {alreadyUploaded && hasNewFiles && (
