@@ -14,6 +14,8 @@ import ReportPage from "./pages/ReportPage";
 import TermPage from "./pages/TermPage";
 import AdminPage from "./pages/admin/AdminPage";
 import DepartmentPage from "./pages/DepartmentPage"; // [ROLLER]
+import QuestionBankPage from "./pages/QuestionBankPage"; // [RAPOR]
+import ImprovementPage from "./pages/ImprovementPage"; // [RAPOR]
 
 /** Rolüne göre başlangıç sayfası: Admin → /admin, Bölüm Başkanı → /bolum, diğerleri → /panel. */
 function HomeRedirect() {
@@ -52,6 +54,8 @@ export default function App() {
         {/* [ROLLER] ders, dönem ve rapor sayfaları okuma için bölüm başkanı ve dekanlığa da açık; yazma yetkisini sunucu denetler */}
         <Route path="/ders/:courseId" element={<RequireRole allow={canViewCourses}><CoursePage /></RequireRole>} />
         <Route path="/ders/:courseId/donem" element={<RequireRole allow={canViewCourses}><TermPage /></RequireRole>} />
+        <Route path="/ders/:courseId/soru-bankasi" element={<RequireRole allow={hasCourses}><QuestionBankPage /></RequireRole>} />{/* [RAPOR] */}
+        <Route path="/ders/:courseId/iyilestirme" element={<RequireRole allow={hasCourses}><ImprovementPage /></RequireRole>} />{/* [RAPOR] */}
         <Route path="/sinav/:examId" element={<RequireRole allow={hasCourses}><ExamWizardPage /></RequireRole>} />
         <Route path="/sinav/:examId/rapor" element={<RequireRole allow={canViewCourses}><ReportPage /></RequireRole>} />
         <Route path="/admin" element={<RequireRole allow={isAdminRole}><AdminPage /></RequireRole>} />

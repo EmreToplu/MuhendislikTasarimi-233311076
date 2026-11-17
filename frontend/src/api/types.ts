@@ -1,6 +1,7 @@
 // Sunucu (ASP.NET Core) DTO'larının TypeScript karşılıkları.
 import type { CourseRole } from "./rolesTypes"; // [ROLLER]
 import type { OutcomeContribution, OutcomeLink, OutcomeStatus, QuestionFile, RetiredLink, Suggestion } from "./yzTypes"; // [YZ]
+import type { ClassAnalysis, Exemplars, ItemStat, OpenDist, OutcomeExtra, StudentOutcomeScore, UnmeasuredOutcome } from "./raporTypes"; // [RAPOR]
 
 export type UserRole = "Admin" | "AdminInstructor" | "Instructor" | "DepartmentHead"; // [ROLLER] DepartmentHead eklendi
 // [SINAV] Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir (bileşen)
@@ -267,7 +268,7 @@ export interface QuestionStat {
   maxPoints: number;
   averageScore: number;
 }
-export interface BookletStats { booklet: string; studentCount: number; questions: QuestionStat[] }
+export interface BookletStats { booklet: string; studentCount: number; questions: QuestionStat[]; items?: ItemStat[] | null; openDist?: OpenDist[] | null } // [RAPOR] items: madde analizi; openDist: açık uçlu puan dağılımı
 export interface OutcomeStat {
   code: string; description: string; questions: number[]; successRate: number; bookletQuestions?: Record<string, number[]>;
   // [YZ] sürüm, durum, ölçen soru sayısı, toplam puan, ilişkili öğrenci sayısı, hesap ayrıntısı
@@ -285,6 +286,8 @@ export interface ReportStudent {
   blank: number;
   finalScore: number;
   answers: StudentAnswer[];
+  /** [RAPOR] öğrencinin çıktı başarısı (ilgili sorulardan alınan puan / maksimum) */
+  outcomeScores?: StudentOutcomeScore[] | null;
 }
 export interface Report {
   exam: Exam;
@@ -312,6 +315,11 @@ export interface Report {
   instructorEvaluation?: string | null;
   outcomeThreshold?: number;
   aiEnabled?: boolean;
+  // [RAPOR]
+  class?: ClassAnalysis | null;
+  exemplars?: Exemplars | null;
+  outcomeExtras?: OutcomeExtra[] | null;
+  unmeasured?: UnmeasuredOutcome[] | null;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

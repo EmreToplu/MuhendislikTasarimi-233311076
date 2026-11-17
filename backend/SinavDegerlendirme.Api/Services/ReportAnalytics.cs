@@ -1,0 +1,181 @@
+using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Logic;
+
+namespace SinavDegerlendirme.Api.Services;
+
+/// <summary>
+/// [RAPOR] Rapor verisine eklenen analizler: madde analizi, açık uçlu puan dağılımı, öğrenci çıktı başarısı,
+/// çıktı ek bilgileri. ReportService.BuildAsync bunları çağırır; saf hesaplama Logic/ klasöründedir.
+/// </summary>
+public static class ReportAnalytics
+{
+    /// <summary>Anahtarı "*" (herkese doğru) ya da birden fazla şıklı (iptal) soru analiz dışıdır.</summary>
+    public static bool IsCancelledKey(string key) => key == "*" || key.Length > 1;
+
+    // ------------------------------------------------------------------ madde analizi
+
+    /// <summary>Kitapçık sekmeleri ve "Tümü" için madde analizi. Anahtar: kitapçık harfi (açık uçluda ""); "Tümü" ayrı döner.</summary>
+    public static (Dictionary<string, List<ItemStatDto>> PerBooklet, List<ItemStatDto>? All) Items(
+        Exam exam, List<ExamResult> present, Dictionary<int, OpticalRecord> recs, List<BookletStatsDto> booklets,
+        Dictionary<string, Dictionary<int, int>> links, List<int> allMissing)
+    {
+        var per = new Dictionary<string, List<ItemStatDto>>();
+        if (exam.Method == ExamMethod.OpenEnded)
+        {
+            var qs = Enumerable.Range(0, exam.QuestionCount).ToList();
+            var max = qs.Select(q => q < exam.QuestionPoints.Length ? exam.QuestionPoints[q] : 0).ToArray();
+            var matrix = present.Select(r => qs.Select(q => q < r.QuestionScores.Length ? r.QuestionScores[q] : 0).ToArray()).ToList();
+            per[""] = ToDtos(ItemAnalysis.Analyze(matrix, max, max.Select(m => m <= 0).ToArray()), i => i + 1);
+            return (per, null);
+        }
+
+        var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
+        if (keys.Count == 0) return (per, null);
+        double ppq = Scoring.PointPerQuestion(exam.TotalPoints, exam.QuestionCount);
+
+        // kitapçık → o kitapçığın öğrencilerinin soru durumları
+        var statuses = present
+            .Where(r => r.OpticalRecordId != null && recs.ContainsKey(r.OpticalRecordId.Value))
+            .Select(r => recs[r.OpticalRecordId!.Value])
+            .GroupBy(rec => ExamService.KeyFor(keys, rec.Booklet).Booklet)
+            .ToDictionary(g => g.Key, g => g.Select(rec => Scoring.Evaluate(rec.Answers, keys[g.Key].Answers).PerQuestion).ToList());
+
+        foreach (var key in keys.Values.OrderBy(k => k.Booklet))
+        {
+            var rows = statuses.GetValueOrDefault(key.Booklet) ?? new();
+            var matrix = rows.Select(st => Enumerable.Range(0, exam.QuestionCount)
+                .Select(q => st[q] == AnswerStatus.Correct ? ppq : 0).ToArray()).ToList();
+            var max = Enumerable.Repeat(ppq, exam.QuestionCount).ToArray();
+            var cancelled = Enumerable.Range(0, exam.QuestionCount).Select(q => IsCancelledKey(key.Answers[q])).ToArray();
+            per[key.Booklet] = ToDtos(ItemAnalysis.Analyze(matrix, max, cancelled), i => i + 1);
+        }
+
+        // "Tümü": ilk kitapçığın soru sırası; diğer kitapçıklar kayıtlı karşılıklarla katılır
+        List<ItemStatDto>? all = null;
+        if (booklets.Count >= 2)
+        {
+            var firstLetter = booklets[0].Booklet;
+            var included = booklets.Skip(1).Where(b => links.TryGetValue(b.Booklet, out var l) && l.Count > 0).Select(b => b.Booklet).ToList();
+            var parts = new List<(string Booklet, List<AnswerStatus[]> Rows)> { (firstLetter, statuses.GetValueOrDefault(firstLetter) ?? new()) };
+            parts.AddRange(included.Select(b => (b, statuses.GetValueOrDefault(b) ?? new())));
+
+            int qc = exam.QuestionCount;
+            var matrix = new List<double[]>();
+            foreach (var (b, rows) in parts)
+                foreach (var st in rows)
+                {
+                    var row = new double[qc];
+                    for (int q = 1; q <= qc; q++)
+                    {
+                        int qq = b == firstLetter ? q : links[b].GetValueOrDefault(q);
+                        row[q - 1] = qq >= 1 && qq <= qc && st[qq - 1] == AnswerStatus.Correct ? ppq : 0;
+                    }
+                    matrix.Add(row);
+                }
+            var cancelled = Enumerable.Range(1, qc).Select(q =>
+                allMissing.Contains(q) ||
+                parts.Any(p =>
+                {
+                    int qq = p.Booklet == firstLetter ? q : links[p.Booklet].GetValueOrDefault(q);
+                    return qq >= 1 && qq <= qc && IsCancelledKey(keys[p.Booklet].Answers[qq - 1]);
+                })).ToArray();
+            all = ToDtos(ItemAnalysis.Analyze(matrix, Enumerable.Repeat(ppq, qc).ToArray(), cancelled), i => i + 1);
+            // Eşleşmeyen sorular iptal değil "Eşleşmedi" olarak işaretlenir
+            all = all.Select(a => allMissing.Contains(a.QuestionNo) ? a with { Status = "Eşleşmedi", P = null, D = null, RPbis = null, PLabel = null, DLabel = null } : a).ToList();
+        }
+        return (per, all);
+    }
+
+    private static List<ItemStatDto> ToDtos(List<ItemResult> res, Func<int, int> no) => res.Select(r => new ItemStatDto(
+        no(r.Index), r.Participants, 0, null, null, r.P, r.D, r.RPbis, r.PLabel, r.DLabel,
+        r.Cancelled ? "İptal" : r.Insufficient ? "Yetersiz veri" : "Tamam")).ToList();
+
+    /// <summary>
+    /// Madde satırlarına doğru/yanlış/boş oranlarını ekler (soru istatistiğindeki şık sayılarından; ekrandaki değerlerle aynı kaynak).
+    /// Doğru oranı QuestionStatDto.CorrectRate'tir. Boş = "Boş" şıkkını işaretleyenler (iptal soruda herkese doğru sayıldığı için 0);
+    /// yanlış = 100 − doğru − boş.
+    /// </summary>
+    public static List<ItemStatDto> WithRates(List<ItemStatDto> items, BookletStatsDto stats, bool multipleChoice)
+    {
+        return items.Select(it =>
+        {
+            var q = stats.Questions.FirstOrDefault(x => x.QuestionNo == it.QuestionNo);
+            if (q == null) return it;
+            if (!multipleChoice) return it with { CorrectRate = q.CorrectRate };
+            int n = q.Choices.Values.Sum();
+            bool voided = q.CorrectAnswer == "Tümü"; // yalnızca "*" anahtarında boş da doğru sayılır
+            double blank = n == 0 || voided ? 0 : Math.Round(100.0 * q.Choices.GetValueOrDefault("Boş") / n, 1, MidpointRounding.AwayFromZero);
+            double wrong = n == 0 ? 0 : Math.Round(Math.Max(0, 100 - q.CorrectRate - blank), 1, MidpointRounding.AwayFromZero);
+            return it with { CorrectRate = q.CorrectRate, WrongRate = wrong, BlankRate = blank };
+        }).ToList();
+    }
+
+    // ------------------------------------------------------------------ açık uçlu puan dağılımı
+
+    public static List<OpenDistDto> OpenDistribution(Exam exam, List<ExamResult> present)
+    {
+        var list = new List<OpenDistDto>();
+        for (int q = 0; q < exam.QuestionCount; q++)
+        {
+            double max = q < exam.QuestionPoints.Length ? exam.QuestionPoints[q] : 0;
+            var vals = present.Select(r => q < r.QuestionScores.Length ? r.QuestionScores[q] : 0).ToList();
+            var hist = new int[5];
+            int zero = 0, full = 0;
+            foreach (var v in vals)
+            {
+                if (v <= 0) zero++;
+                else if (max > 0 && v >= max) full++;
+                if (max > 0) hist[Math.Clamp((int)Math.Floor(v / max * 5), 0, 4)]++;
+            }
+            double mean = vals.Count == 0 ? 0 : vals.Average();
+            double sd = vals.Count > 1 ? Math.Sqrt(vals.Sum(v => (v - mean) * (v - mean)) / (vals.Count - 1)) : 0;
+            list.Add(new OpenDistDto(q + 1, Math.Round(mean, 2, MidpointRounding.AwayFromZero), Math.Round(sd, 2, MidpointRounding.AwayFromZero),
+                zero, vals.Count - zero - full, full, hist));
+        }
+        return list;
+    }
+
+    // ------------------------------------------------------------------ öğrenci çıktı başarısı
+
+    /// <summary>Her öğrencinin çıktı başarısı: kendi kitapçığının soru–çıktı eşleştirmesi (QuestionOutcome) kullanılır.</summary>
+    public static List<ReportStudentDto> WithOutcomeScores(Exam exam, List<ReportStudentDto> students, Dictionary<int, LearningOutcome> outcomes)
+    {
+        var codeOf = outcomes.ToDictionary(o => o.Key, o => o.Value.Code);
+        var maps = exam.QuestionOutcomes.Where(q => codeOf.ContainsKey(q.LearningOutcomeId))
+            .GroupBy(q => q.Booklet)
+            .ToDictionary(g => g.Key, g => g.Select(q => (q.QuestionNo, codeOf[q.LearningOutcomeId])).ToList());
+        if (maps.Count == 0) return students;
+
+        var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
+        return students.Select(s =>
+        {
+            if (s.Absent || s.Answers.Count == 0) return s;
+            var letter = exam.Method == ExamMethod.MultipleChoice && s.Booklet != null && keys.Count > 0
+                ? ExamService.KeyFor(keys, s.Booklet).Booklet : "A";
+            if (!maps.TryGetValue(letter, out var map)) return s;
+            var answers = s.Answers.ToDictionary(a => a.QuestionNo, a => (a.Score, a.MaxPoints));
+            return s with { OutcomeScores = StudentOutcomes.Compute(answers, map) };
+        }).ToList();
+    }
+
+    // ------------------------------------------------------------------ çıktı ek bilgileri
+
+    /// <summary>Çıktı başına ölçen soru sayısı, toplam puan, ilişkili öğrenci sayısı (başarı oranı OutcomeStats'tan okunur).</summary>
+    public static List<OutcomeExtraDto> OutcomeExtras(Exam exam, List<OutcomeStatDto> stats, List<BookletStatsDto> booklets, int presentCount)
+    {
+        string Norm(string b) => string.IsNullOrEmpty(b) ? "A" : b;
+        return stats.Select(o =>
+        {
+            int students = exam.Method == ExamMethod.MultipleChoice
+                ? booklets.Where(b => o.BookletQuestions != null && o.BookletQuestions.ContainsKey(Norm(b.Booklet))).Sum(b => b.StudentCount)
+                : presentCount;
+            // Toplam puan: çıktının ana kitapçıktaki (ilk kitapçık, yoksa eşleştirilen ilk kitapçık) soruları
+            var first = booklets.Count > 0 ? Norm(booklets[0].Booklet) : "A";
+            var mainKey = o.BookletQuestions != null && o.BookletQuestions.ContainsKey(first) ? first : o.BookletQuestions?.Keys.FirstOrDefault() ?? first;
+            var st = booklets.FirstOrDefault(b => Norm(b.Booklet) == mainKey);
+            double points = st == null ? 0 : st.Questions.Where(q => o.Questions.Contains(q.QuestionNo)).Sum(q => q.MaxPoints);
+            return new OutcomeExtraDto(o.Code, o.Questions.Length, Math.Round(points, 2), students, students > 0 ? "Ölçüldü" : "Yetersiz veri");
+        }).ToList();
+    }
+}

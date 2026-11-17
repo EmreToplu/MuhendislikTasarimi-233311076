@@ -70,6 +70,10 @@ builder.Services.AddScoped<BolognaService>();
 builder.Services.AddScoped<AnswerKeyAiService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AiSupport>();
+// [RAPOR]
+builder.Services.AddScoped<SinavDegerlendirme.Api.Services.Reports.ReportExportService>();
+builder.Services.AddScoped<QuestionBankService>();
+builder.Services.AddScoped<ImprovementService>();
 
 // Google Gemini (öğrenme çıktısı otomatik eşleştirme). Anahtar: .env → GEMINI_API_KEY (bkz. README)
 builder.Services.AddSingleton(builder.Configuration.GetSection("Gemini").Get<GeminiOptions>() ?? new GeminiOptions());

@@ -63,6 +63,9 @@ export default function CoursePage() {
               </svg>
               Değerlendirme planı
             </button>}
+            {/* [RAPOR] */}
+            {canWrite && <Link to={`/ders/${c.id}/soru-bankasi`} className="btn-outline">Soru bankası</Link>}
+            {canWrite && <Link to={`/ders/${c.id}/iyilestirme`} className="btn-outline">Sürekli iyileştirme</Link>}
           </>
         }
       />
