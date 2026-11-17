@@ -1,0 +1,42 @@
+using SinavDegerlendirme.Api.Logic;
+
+namespace SinavDegerlendirme.Api.Dtos;
+
+// [YZ] Bologna sürümleme, soru–çıktı eşleştirmesi, YZ cevap anahtarı, öneriler, YZ ayarları.
+
+// ---------------------------------------------------------------- Soru–çıktı eşleştirmesi
+/// <summary>Relation: 0 birincil, 1 ikincil. Weight null ise sunucu varsayılanı uygular. Source: 0 elle, 1 YZ, 2 YZ düzenlendi. Approved: öneri kabul edildi mi.</summary>
+public record OutcomeLinkDto(int OutcomeId, int Relation, double? Weight, string? Rationale, int Source, bool Approved);
+
+/// <summary>Eski (pasif) çıktı sürümüne bağlı eşleştirme özeti; 5. adımda yalnızca bilgi olarak gösterilir.</summary>
+public record RetiredLinkDto(string Code, int Version, string Booklet, int[] Questions);
+
+public record CourseThresholdRequest(double? Threshold);
+
+// ---------------------------------------------------------------- Bologna
+public record BolognaCompareDto(string SourceName, int SourceCourseCount, int SourceOutcomeCount,
+    List<CourseDiffItem> Courses, List<OutcomeDiffItem> Outcomes);
+public record BolognaApplyRequest(List<string> Keys);
+public record BolognaApplyResultDto(int AppliedCourses, int AppliedOutcomes, int Skipped, List<string> Messages);
+
+// ---------------------------------------------------------------- Soru dosyası / YZ cevap anahtarı
+public record QuestionFileDto(int Id, string Booklet, string FileName, long Size);
+
+public record AiKeyBookletDto(string Booklet, string FileName, List<AiKeyQuestion> Questions, List<string> Warnings);
+public record AiKeyParseResultDto(List<AiKeyBookletDto> Booklets, string Model, string? ModelVersion, List<string> Notes,
+    int ExamQuestionCount, bool IsMultipleChoice);
+
+// ---------------------------------------------------------------- İyileştirme önerileri
+/// <summary>Status: 0 öneri, 1 kabul, 2 düzenlendi, 3 reddedildi. Evidence: "S7 · doğru oranı %32 · ÖÇ2".</summary>
+public record SuggestionDto(int Id, string Kind, string Text, int[] QuestionNos, double? Rate, string[] OutcomeCodes,
+    string? Note, int Status, string? InstructorText, DateTime? DecidedAt, string Model, string? ModelVersion, string Evidence);
+
+public record DecideSuggestionRequest(int Status, string? InstructorText);
+public record SaveEvaluationRequest(string? Text);
+
+// ---------------------------------------------------------------- Yönetim ayarları
+public record YzSettingsDto(double OutcomeThreshold, bool AiEnabled, bool GeminiConfigured, string Model, string FallbackModels);
+public record SaveYzSettingsRequest(double OutcomeThreshold, bool AiEnabled);
+public record AiStatusDto(bool Enabled, bool Configured);
+public record AiLogDto(long Id, DateTime At, int? UserId, string Feature, string Model, string? ModelVersion,
+    int PromptChars, int ResponseChars, bool Success, string? ErrorCode);

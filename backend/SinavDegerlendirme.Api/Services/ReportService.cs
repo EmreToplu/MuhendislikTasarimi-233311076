@@ -22,7 +22,11 @@ public class ReportService
         if (exam.CompletedStep < 5)
             throw ApiException.BadRequest("Rapor, sınav girişinin 5 adımı tamamlandıktan sonra açılır.");
 
-        var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == exam.Course.Code).ToDictionaryAsync(o => o.Id);
+        // [YZ] Rapor, sınavın bağlı olduğu çıktı sürümünü gösterir: etkin sürümler + bu sınavda onaylı bağlantısı olan eski sürümler
+        var allOutcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == exam.Course.Code).ToListAsync();
+        var linkedIds = exam.QuestionOutcomes.Where(q => q.ApprovedAt != null).Select(q => q.LearningOutcomeId).ToHashSet();
+        var outcomes = allOutcomes.Where(o => o.IsActive || linkedIds.Contains(o.Id)).ToDictionary(o => o.Id);
+        var settings = await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync();
         var recs = exam.OpticalRecords.ToDictionary(r => r.Id);
         var present = exam.Results.Where(r => !r.Absent).ToList();
         var scores = present.Select(r => r.FinalScore).ToList();
@@ -45,7 +49,12 @@ public class ReportService
             outcomeStats,
             students,
             exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "",
-            all, allNotes, allMissing, AnalysisOf(exam));
+            all, allNotes, allMissing, AnalysisOf(exam),
+            (await _db.ImprovementSuggestions.Where(x => x.ExamId == exam.Id).OrderBy(x => x.Id).ToListAsync())
+                .Select(ExamAnalysisService.ToDto).ToList(),
+            exam.InstructorEvaluation,
+            exam.Course.OutcomeThreshold ?? settings?.OutcomeThreshold ?? 60,
+            settings?.AiEnabled ?? true);
     }
 
     public static ExamAnalysisDto? AnalysisOf(Exam exam) =>
@@ -127,43 +136,38 @@ public class ReportService
     }
 
     /// <summary>
-    /// Öğrenme çıktısı başarısı. Her kitapçık kendi eşleştirmesiyle değerlendirilir:
-    /// kitapçıktaki ilgili soruların doğru oranı ortalaması alınır, kitapçıklar öğrenci sayısıyla ağırlıklandırılır.
+    /// [YZ] Öğrenme çıktısı başarısı (<see cref="OutcomeCalculator"/>): Σ(soru puanı × ağırlık × soru başarı oranı) / Σ(soru puanı × ağırlık).
+    /// Her kitapçık kendi eşleştirmesiyle hesaplanır, kitapçıklar öğrenci sayısıyla ağırlıklandırılır. Yalnızca onaylı bağlantılar sayılır.
+    /// Hiç ölçülmeyen etkin çıktı "NotMeasured", ilişkili öğrenci &lt; 5 ise "InsufficientData".
     /// </summary>
     public static List<OutcomeStatDto> OutcomeStats(Exam exam, List<BookletStatsDto> booklets, Dictionary<int, LearningOutcome> outcomes)
     {
         string Norm(string b) => string.IsNullOrEmpty(b) ? "A" : b;
         var statsByBooklet = booklets.ToDictionary(b => Norm(b.Booklet));
         var first = booklets.Count > 0 ? Norm(booklets[0].Booklet) : "A";
+        var infos = booklets.Select(b => new OutcomeBookletInfo(Norm(b.Booklet), b.StudentCount)).ToList();
+        var approved = exam.QuestionOutcomes.Where(q => q.ApprovedAt != null).ToList();
 
-        return exam.QuestionOutcomes
-            .Where(q => outcomes.ContainsKey(q.LearningOutcomeId))
-            .GroupBy(q => q.LearningOutcomeId)
-            .Select(g =>
-            {
-                var o = outcomes[g.Key];
-                var perBooklet = g.GroupBy(x => x.Booklet)
-                    .OrderBy(x => x.Key)
-                    .ToDictionary(x => x.Key, x => x.Select(y => y.QuestionNo).Distinct().OrderBy(y => y).ToArray());
+        var list = new List<OutcomeStatDto>();
+        foreach (var o in outcomes.Values.OrderBy(o => o.Code, StringComparer.Ordinal).ThenBy(o => o.Version))
+        {
+            var links = approved.Where(q => q.LearningOutcomeId == o.Id).ToList();
+            if (!o.IsActive && links.Count == 0) continue;
 
-                double weighted = 0, weight = 0, plain = 0; int plainN = 0;
-                foreach (var (bk, qs) in perBooklet)
-                {
-                    if (!statsByBooklet.TryGetValue(bk, out var st)) continue;
-                    var rates = st.Questions.Where(m => qs.Contains(m.QuestionNo)).Select(m => m.CorrectRate).ToList();
-                    if (rates.Count == 0) continue;
-                    var avg = rates.Average();
-                    weighted += avg * st.StudentCount;
-                    weight += st.StudentCount;
-                    plain += avg; plainN++;
-                }
-                // Hiç öğrenci yoksa (ör. tüm öğrenciler girmedi) kitapçık ortalamalarının düz ortalaması
-                var rate = weight > 0 ? weighted / weight : plainN > 0 ? plain / plainN : 0;
-                var mainQs = perBooklet.TryGetValue(first, out var f) ? f : perBooklet.Values.FirstOrDefault() ?? Array.Empty<int>();
-                return new OutcomeStatDto(o.Code, o.Description, mainQs, Math.Round(rate, 1), perBooklet);
-            })
-            .OrderBy(o => o.Code)
-            .ToList();
+            var inputs = new List<OutcomeQuestionInput>();
+            foreach (var l in links)
+                if (statsByBooklet.TryGetValue(l.Booklet, out var st) && st.Questions.FirstOrDefault(m => m.QuestionNo == l.QuestionNo) is { } q)
+                    inputs.Add(new OutcomeQuestionInput(l.Booklet, l.QuestionNo, l.Relation, l.Weight, q.MaxPoints, q.CorrectRate));
+            var calc = OutcomeCalculator.Calculate(inputs, infos);
+
+            var perBooklet = links.GroupBy(x => x.Booklet).OrderBy(x => x.Key)
+                .ToDictionary(x => x.Key, x => x.Select(y => y.QuestionNo).Distinct().OrderBy(y => y).ToArray());
+            var mainQs = perBooklet.TryGetValue(first, out var f) ? f : perBooklet.Values.FirstOrDefault() ?? Array.Empty<int>();
+            list.Add(new OutcomeStatDto(o.Code, o.Description, mainQs, calc.SuccessRate ?? 0, perBooklet,
+                o.Id, o.Version, o.IsActive, calc.Status.ToString(), calc.MeasuringQuestionCount, calc.TotalPoints,
+                calc.RelatedStudentCount, calc.Rows));
+        }
+        return list;
     }
 
     private static List<BookletStatsDto> McBookletStats(Exam exam, List<ExamResult> present, Dictionary<int, OpticalRecord> recs)
@@ -265,6 +269,14 @@ public class ReportService
 
     // ------------------------------------------------------------------ Excel
 
+    /// <summary>"Ölçülmedi" / "Yetersiz veri" / başarı yüzdesi (rapor ekranı ve Excel için ortak).</summary>
+    public static object OutcomeStatusText(OutcomeStatDto o) => o.Status switch
+    {
+        "NotMeasured" => "Ölçülmedi",
+        "InsufficientData" => $"Yetersiz veri (%{o.SuccessRate:0.#})",
+        _ => o.SuccessRate,
+    };
+
     public static byte[] ToExcel(ReportDto report)
     {
         using var wb = new XLWorkbook();
@@ -312,8 +324,9 @@ public class ReportService
         }
 
         ExcelService.AddTable(wb, "Öğrenme Çıktıları",
-            new[] { "Çıktı", "Açıklama", "Sorular", "Başarı %" },
-            report.Outcomes.Select(o => new object?[] { o.Code, o.Description, string.Join(", ", o.Questions), o.SuccessRate }));
+            new[] { "Çıktı", "Sürüm", "Açıklama", "Sorular", "Ölçen Soru", "Toplam Puan", "Başarı %", "İlişkili Öğrenci" },
+            report.Outcomes.Select(o => new object?[] { o.Code, o.Version, o.Description, string.Join(", ", o.Questions), o.MeasuringQuestions, o.TotalPoints,
+                OutcomeStatusText(o), o.RelatedStudents })); // [YZ] aynı hesaptan (OutcomeCalculator)
 
         return ExcelService.Save(wb);
     }

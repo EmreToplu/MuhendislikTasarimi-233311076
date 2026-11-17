@@ -59,6 +59,12 @@ builder.Services.AddScoped<TermService>();
 builder.Services.AddScoped<ExcelReportService>();
 builder.Services.AddScoped<AutoMatchService>();
 builder.Services.AddScoped<ExamAnalysisService>();
+// [YZ] Bologna aktarımı (kaynak soyutlaması: şimdilik CSV), YZ cevap anahtarı, YZ kaydı/denetimi
+builder.Services.AddSingleton<IBolognaSource, CsvBolognaSource>();
+builder.Services.AddScoped<BolognaService>();
+builder.Services.AddScoped<AnswerKeyAiService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<AiSupport>();
 
 // Google Gemini (öğrenme çıktısı otomatik eşleştirme). Anahtar: .env → GEMINI_API_KEY (bkz. README)
 builder.Services.AddSingleton(builder.Configuration.GetSection("Gemini").Get<GeminiOptions>() ?? new GeminiOptions());

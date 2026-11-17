@@ -17,7 +17,8 @@ public record ExamSummaryDto(int Id, ExamType Type, ExamMethod Method, int Compl
 
 public record CourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester,
     string Department, string EducationType, string ClassLevel,
-    List<string> Instructors, List<ExamSummaryDto> Exams, bool CanEvaluateTerm, bool IsMine);
+    List<string> Instructors, List<ExamSummaryDto> Exams, bool CanEvaluateTerm, bool IsMine,
+    double? Credit = null, double? Ects = null, int? CurriculumSemester = null, double? OutcomeThreshold = null); // [YZ]
 
 /// <summary>Ders ekleme/düzenleme. Title: dersi açan öğretim üyesinin unvanı (kullanıcıya kaydedilir).</summary>
 public record CreateCourseRequest(string Code, string Name, string AcademicYear, Semester Semester,
@@ -36,10 +37,12 @@ public record UploadResultDto(int StudentCount, int OpticalRecordCount, int Answ
 public record BookletKeyDto(string Booklet, string[] Answers);
 
 public record AnswerKeyDto(double TotalPoints, int QuestionCount, int BookletCount, List<BookletKeyDto> Keys,
-    List<BookletKeyDto> OpticalKeys, double[] QuestionPoints, int DetectedQuestionCount, int DetectedChoiceCount);
+    List<BookletKeyDto> OpticalKeys, double[] QuestionPoints, int DetectedQuestionCount, int DetectedChoiceCount,
+    List<QuestionFileDto>? QuestionFiles = null, bool AiSourced = false, DateTime? ApprovedAt = null); // [YZ]
 
 public record SaveAnswerKeyRequest(double TotalPoints, int QuestionCount, int BookletCount, List<BookletKeyDto> Keys,
-    double[]? QuestionPoints);
+    double[]? QuestionPoints,
+    string? KeySource = null, bool? Approved = null); // [YZ] KeySource: "ai" | "manual"; Approved: YZ anahtarı onaylandı mı
 
 public record OpticalRecordDto(int Id, string StudentNo, string Name, string Booklet);
 
@@ -71,15 +74,17 @@ public record SaveProjectRequest(string Name, ProjectMode Mode, double Weight, b
 
 public record ProjectImportResultDto(int Matched, List<string> Unmatched, ExamProjectDto Project);
 
-public record OutcomeDto(int Id, string Code, string Description);
+public record OutcomeDto(int Id, string Code, string Description, int Version = 1, bool IsActive = true); // [YZ] sürüm
 public record CreateOutcomeRequest(string Code, string Description);
 public record CourseOutcomesDto(string CourseCode, List<OutcomeDto> Outcomes, int BolognaAvailable);
 /// <summary>Bir kitapçıktaki bir sorunun bağlı olduğu çıktılar. Booklet boşsa "A" kabul edilir.</summary>
-public record QuestionOutcomeMapDto(int QuestionNo, int[] OutcomeIds, string? Booklet = null);
+public record QuestionOutcomeMapDto(int QuestionNo, int[] OutcomeIds, string? Booklet = null,
+    List<OutcomeLinkDto>? Links = null); // [YZ] Links: ilişki türü / ağırlık / gerekçe / kaynak / onay
 /// <summary>Booklets: sınavın kitapçıkları (cevap anahtarından; açık uçluda ["A"]).</summary>
 /// <summary>Links: kitapçıklar arası soru karşılıkları (ilk kitapçık soru no → diğer kitapçık soru no); bilinmiyorsa boş.</summary>
 public record OutcomesDto(string CourseCode, int QuestionCount, List<OutcomeDto> Outcomes, int BolognaAvailable,
-    List<QuestionOutcomeMapDto> Map, List<string> Booklets, Dictionary<string, Dictionary<int, int>> Links);
+    List<QuestionOutcomeMapDto> Map, List<string> Booklets, Dictionary<string, Dictionary<int, int>> Links,
+    List<RetiredLinkDto>? Retired = null); // [YZ] eski (pasif) sürümlere bağlı eşleştirmeler
 /// <summary>Links null ise kayıtlı karşılıklar değişmez.</summary>
 public record SaveOutcomesRequest(List<QuestionOutcomeMapDto> Map, Dictionary<string, Dictionary<int, int>>? Links = null);
 
@@ -91,7 +96,10 @@ public record BookletStatsDto(string Booklet, int StudentCount, List<QuestionSta
 
 /// <summary>Questions: ilk kitapçığa (A) göre soru numaraları. BookletQuestions: her kitapçıktaki soru numaraları.</summary>
 public record OutcomeStatDto(string Code, string Description, int[] Questions, double SuccessRate,
-    Dictionary<string, int[]> BookletQuestions);
+    Dictionary<string, int[]> BookletQuestions,
+    // [YZ] sürüm, durum (Ok | NotMeasured | InsufficientData), ölçen soru sayısı, toplam puan, ilişkili öğrenci sayısı, hesap ayrıntısı
+    int OutcomeId = 0, int Version = 1, bool IsActive = true, string Status = "Ok", int MeasuringQuestions = 0,
+    double TotalPoints = 0, int RelatedStudents = 0, List<OutcomeContribution>? Details = null);
 
 public record StudentAnswerDto(int QuestionNo, string Given, string Correct, string Status, double Score, double MaxPoints);
 
@@ -106,7 +114,9 @@ public record ReportStudentDto(string StudentNo, string FullName, bool Absent, s
 public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, List<HistogramBin> Histogram,
     List<BookletStatsDto> Booklets, List<OutcomeStatDto> Outcomes, List<ReportStudentDto> Students,
     string ChoiceLetters, BookletStatsDto? AllBooklets = null, List<string>? AllNotes = null, List<int>? AllMissing = null,
-    ExamAnalysisDto? Analysis = null);
+    ExamAnalysisDto? Analysis = null,
+    // [YZ] iyileştirme önerileri, öğretim elemanının değerlendirmesi, çıktı başarı eşiği (%), YZ açık mı
+    List<SuggestionDto>? Suggestions = null, string? InstructorEvaluation = null, double OutcomeThreshold = 60, bool AiEnabled = true);
 
 /// <summary>Yapay zekâ sınav analizi. Stale: analizden sonra sınav verisi değişti. Edited: öğretim üyesi metni düzenledi.</summary>
 public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited,
@@ -164,7 +174,13 @@ public record AutoOutcomeItemDto(
     [property: System.Text.Json.Serialization.JsonPropertyName("booklet_mappings")] Dictionary<string, int> BookletMappings,
     [property: System.Text.Json.Serialization.JsonPropertyName("matched_lo_codes")] List<string> MatchedLoCodes,
     [property: System.Text.Json.Serialization.JsonPropertyName("confidence_reason")] string ConfidenceReason,
-    [property: System.Text.Json.Serialization.JsonPropertyName("outcome_ids")] List<int> OutcomeIds);
+    [property: System.Text.Json.Serialization.JsonPropertyName("outcome_ids")] List<int> OutcomeIds,
+    // [YZ] birincil / ikincil çıktı ve gerekçe (matched_lo_codes / outcome_ids = birincil + ikincil, eski istemciler için)
+    [property: System.Text.Json.Serialization.JsonPropertyName("primary_lo")] string? PrimaryLo = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("secondary_los")] List<string>? SecondaryLos = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("rationale")] string? Rationale = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("primary_outcome_id")] int? PrimaryOutcomeId = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("secondary_outcome_ids")] List<int>? SecondaryOutcomeIds = null);
 
 public record AutoOutcomeResultDto(List<AutoOutcomeItemDto> Items, List<string> Warnings, string Model, List<string> Notes);
 

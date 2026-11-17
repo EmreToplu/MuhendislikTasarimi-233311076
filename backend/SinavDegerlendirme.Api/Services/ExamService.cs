@@ -27,6 +27,10 @@ public class ExamService
     {
         if (exam.CompletedStep < step - 1)
             throw ApiException.BadRequest("Bu adıma geçmeden önce önceki adımı tamamlamalısınız.");
+        // [YZ] Yapay zekânın ayrıştırdığı cevap anahtarı öğretim elemanı onaylamadan kesinleşmez: 3. adıma geçilemez
+        if (step >= 3 && exam.AnswerKeyAiSourced && exam.AnswerKeyApprovedAt == null)
+            throw new ApiException(409, "Yapay zekâ ile çıkarılan cevap anahtarı henüz onaylanmadı. 2. adımda anahtarı kontrol edip onaylayın.")
+            { Code = "ANSWER_KEY_NOT_APPROVED" };
     }
 
     private static void Touch(Exam exam, int step)
@@ -69,6 +73,11 @@ public class ExamService
         _db.OpticalRecords.RemoveRange(_db.OpticalRecords.Where(x => x.ExamId == exam.Id));
         _db.ExamResults.RemoveRange(_db.ExamResults.Where(x => x.ExamId == exam.Id));
         exam.BookletLinksJson = null; // kitapçık soru karşılıkları da sıfırlanır
+        // [YZ] cevap anahtarı onayı ve önceki sınavdan kalan öneriler sıfırlanır
+        exam.AnswerKeyAiSourced = false;
+        exam.AnswerKeyApprovedAt = null;
+        exam.AnswerKeyApprovedBy = null;
+        _db.ImprovementSuggestions.RemoveRange(_db.ImprovementSuggestions.Where(x => x.ExamId == exam.Id));
         _db.QuestionOutcomes.RemoveRange(_db.QuestionOutcomes.Where(x => x.ExamId == exam.Id));
         await _db.SaveChangesAsync();
 
@@ -163,10 +172,10 @@ public class ExamService
         var choiceCount = Scoring.DetectChoiceCount(
             exam.OpticalRecords.Select(r => r.Answers).Concat(exam.AnswerKeys.SelectMany(k => k.Answers.Where(a => a != "*"))));
         return new AnswerKeyDto(exam.TotalPoints, exam.QuestionCount, exam.BookletCount, keys, opticalKeys,
-            exam.QuestionPoints, detected, choiceCount);
+            exam.QuestionPoints, detected, choiceCount, null, exam.AnswerKeyAiSourced, exam.AnswerKeyApprovedAt);
     }
 
-    public async Task SaveAnswerKeyAsync(Exam exam, SaveAnswerKeyRequest req)
+    public async Task SaveAnswerKeyAsync(Exam exam, SaveAnswerKeyRequest req, int userId = 0)
     {
         RequireStep(exam, 2);
         if (req.QuestionCount < 1 || req.QuestionCount > 200)
@@ -236,6 +245,20 @@ public class ExamService
 
         exam.QuestionCount = req.QuestionCount;
         exam.SetBookletLinks(ValidLinks(exam, exam.GetBookletLinks()));
+        // [YZ] Elle girilen anahtar kaydedilince onaylı sayılır; YZ kaynaklı anahtar yalnızca açıkça onaylanırsa
+        bool aiKey = string.Equals(req.KeySource, "ai", StringComparison.OrdinalIgnoreCase);
+        exam.AnswerKeyAiSourced = aiKey;
+        if (!aiKey || req.Approved == true)
+        {
+            exam.AnswerKeyApprovedAt = DateTime.UtcNow;
+            exam.AnswerKeyApprovedBy = userId > 0 ? userId : null;
+        }
+        else
+        {
+            exam.AnswerKeyApprovedAt = null;
+            exam.AnswerKeyApprovedBy = null;
+        }
+        // TODO-AUDIT: cevap anahtarı kaydı/onayı (kullanıcı, kaynak: elle/YZ)
         Recalculate(exam);
         Touch(exam, 2);
         await _db.SaveChangesAsync();
@@ -473,51 +496,117 @@ public class ExamService
     {
         RequireStep(exam, 5);
         var code = exam.Course.Code;
-        var outcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == code).OrderBy(o => o.Code).ToListAsync();
+        // [YZ] 5. adım yalnızca etkin (aktif) sürümleri gösterir; eski sürümlere bağlı eşleştirmeler "Retired" olarak bilgi verilir
+        var all = await _db.LearningOutcomes.Where(o => o.CourseCode == code).ToListAsync();
+        var outcomes = all.Where(o => o.IsActive).OrderBy(o => o.Code).ToList();
+        var activeIds = outcomes.Select(o => o.Id).ToHashSet();
         var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == code);
         var booklets = BookletsOf(exam);
         var map = booklets.SelectMany(b => Enumerable.Range(1, exam.QuestionCount)
-                .Select(q => new QuestionOutcomeMapDto(q,
-                    exam.QuestionOutcomes.Where(x => x.Booklet == b && x.QuestionNo == q).Select(x => x.LearningOutcomeId).ToArray(), b)))
+                .Select(q =>
+                {
+                    var rows = exam.QuestionOutcomes.Where(x => x.Booklet == b && x.QuestionNo == q && activeIds.Contains(x.LearningOutcomeId)).ToList();
+                    return new QuestionOutcomeMapDto(q, rows.Select(x => x.LearningOutcomeId).ToArray(), b,
+                        rows.Select(x => new OutcomeLinkDto(x.LearningOutcomeId, (int)x.Relation, x.Weight, x.Rationale, (int)x.Source, x.ApprovedAt != null)).ToList());
+                }))
             .ToList();
+        var byId = all.ToDictionary(o => o.Id);
+        var retired = exam.QuestionOutcomes.Where(x => byId.TryGetValue(x.LearningOutcomeId, out var o) && !o.IsActive)
+            .GroupBy(x => (x.LearningOutcomeId, x.Booklet))
+            .Select(g => new RetiredLinkDto(byId[g.Key.LearningOutcomeId].Code, byId[g.Key.LearningOutcomeId].Version, g.Key.Booklet,
+                g.Select(x => x.QuestionNo).OrderBy(n => n).ToArray()))
+            .OrderBy(r => r.Code).ThenBy(r => r.Booklet).ToList();
         return new OutcomesDto(code, exam.QuestionCount,
-            outcomes.Select(o => new OutcomeDto(o.Id, o.Code, o.Description)).ToList(), bologna, map, booklets, ValidLinks(exam, exam.GetBookletLinks()));
+            outcomes.Select(o => new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive)).ToList(), bologna, map, booklets,
+            ValidLinks(exam, exam.GetBookletLinks()), retired);
     }
 
-    public async Task SaveOutcomesAsync(Exam exam, SaveOutcomesRequest req)
+    public async Task SaveOutcomesAsync(Exam exam, SaveOutcomesRequest req, int userId = 0)
     {
         RequireStep(exam, 5);
         var code = exam.Course.Code;
-        var validIds = await _db.LearningOutcomes.Where(o => o.CourseCode == code).Select(o => o.Id).ToListAsync();
+        var all = await _db.LearningOutcomes.Where(o => o.CourseCode == code).ToListAsync();
+        var byId = all.ToDictionary(o => o.Id);
+        var validIds = all.Where(o => o.IsActive).Select(o => o.Id).ToHashSet();
         if (validIds.Count == 0)
             throw ApiException.BadRequest("En az bir öğrenme çıktısı tanımlanmalıdır.");
 
         var booklets = BookletsOf(exam);
-        var wanted = new HashSet<(string B, int Q, int O)>();
+        // (kitapçık, soru) → istenen bağlantılar
+        var wanted = new Dictionary<(string B, int Q), List<OutcomeLinkDto>>();
         foreach (var m in req.Map)
         {
             var b = string.IsNullOrWhiteSpace(m.Booklet) ? "A" : m.Booklet.Trim().ToUpperInvariant();
             if (!booklets.Contains(b))
                 throw ApiException.BadRequest($"{b} kitapçığı bu sınavın cevap anahtarında yok.");
             if (m.QuestionNo < 1 || m.QuestionNo > exam.QuestionCount) continue;
-            foreach (var id in m.OutcomeIds)
+            // Links verilmediyse (eski istemci) çıktı kimlikleri elle girilmiş birincil bağlantı sayılır
+            var links = m.Links ?? m.OutcomeIds.Select(id => new OutcomeLinkDto(id, 0, null, null, 0, true)).ToList();
+            var list = wanted.TryGetValue((b, m.QuestionNo), out var l) ? l : wanted[(b, m.QuestionNo)] = new();
+            foreach (var link in links)
             {
-                if (!validIds.Contains(id)) throw ApiException.BadRequest("Geçersiz öğrenme çıktısı.");
-                wanted.Add((b, m.QuestionNo, id));
+                if (!validIds.Contains(link.OutcomeId)) throw ApiException.BadRequest("Geçersiz ya da eski sürümdeki öğrenme çıktısı.");
+                if (link.Relation is < 0 or > 1) throw ApiException.BadRequest("Geçersiz ilişki türü.");
+                if (link.Source is < 0 or > 2) throw ApiException.BadRequest("Geçersiz eşleştirme kaynağı.");
+                if (link.Weight is { } w && (double.IsNaN(w) || w < 0 || w > 1)) throw ApiException.BadRequest("Ağırlık 0 ile 1 arasında olmalıdır.");
+                if (list.All(x => x.OutcomeId != link.OutcomeId)) list.Add(link);
             }
         }
 
         if (req.Links != null) exam.SetBookletLinks(ValidLinks(exam, req.Links));
 
-        // Fark üzerinden güncelle (aynı anahtarlı kaydı silip yeniden eklemek EF'te çakışma yaratır)
         var existing = exam.QuestionOutcomes.ToList();
-        foreach (var q in existing.Where(q => !wanted.Contains((q.Booklet, q.QuestionNo, q.LearningOutcomeId))))
+        var now = DateTime.UtcNow;
+        var keep = new HashSet<QuestionOutcome>();
+
+        // Eski (pasif) sürüme bağlı mevcut eşleştirmeler korunur (eski raporlar bozulmasın); aynı soruya aynı kodun etkin sürümü
+        // seçildiyse eski bağlantı bırakılır.
+        foreach (var grp in existing.Where(q => !validIds.Contains(q.LearningOutcomeId)).GroupBy(q => (q.Booklet, q.QuestionNo)))
+        {
+            wanted.TryGetValue(grp.Key, out var chosen);
+            var chosenCodes = (chosen ?? new()).Select(c => byId[c.OutcomeId].Code).ToHashSet();
+            foreach (var q in grp)
+                if (!byId.TryGetValue(q.LearningOutcomeId, out var old) || !chosenCodes.Contains(old.Code)) keep.Add(q);
+        }
+
+        foreach (var ((b, qNo), links) in wanted)
+        {
+            var legacy = keep.Where(k => k.Booklet == b && k.QuestionNo == qNo).ToList();
+            if (links.Count == 0 && legacy.Count == 0) continue;
+            // Ağırlıklar bir soru için birlikte normalize edilir (toplam 1)
+            var relations = links.Select(x => (OutcomeRelation)x.Relation).Concat(legacy.Select(x => x.Relation)).ToList();
+            var weights = links.Select(x => x.Weight).Concat(legacy.Select(x => (double?)x.Weight)).ToList();
+            var resolved = OutcomeWeights.Resolve(relations, weights);
+            for (int i = 0; i < links.Count; i++)
+            {
+                var link = links[i];
+                var row = existing.FirstOrDefault(e => e.Booklet == b && e.QuestionNo == qNo && e.LearningOutcomeId == link.OutcomeId);
+                if (row == null)
+                {
+                    row = new QuestionOutcome { ExamId = exam.Id, Booklet = b, QuestionNo = qNo, LearningOutcomeId = link.OutcomeId };
+                    exam.QuestionOutcomes.Add(row);
+                }
+                row.Relation = (OutcomeRelation)link.Relation;
+                row.Weight = resolved[i];
+                row.Rationale = (link.Rationale ?? "").Trim();
+                row.Source = (LinkSource)link.Source;
+                if (link.Approved)
+                {
+                    if (row.ApprovedAt == null) { row.ApprovedAt = now; row.ApprovedByUserId = userId > 0 ? userId : null; }
+                }
+                else { row.ApprovedAt = null; row.ApprovedByUserId = null; }
+                keep.Add(row);
+            }
+            for (int i = 0; i < legacy.Count; i++) legacy[i].Weight = resolved[links.Count + i];
+        }
+        // Çıktısı hiç seçilmeyen sorularda eski sürüm bağlantıları yine korunur
+        // Fark üzerinden güncelle (aynı anahtarlı kaydı silip yeniden eklemek EF'te çakışma yaratır)
+        foreach (var q in existing.Where(q => !keep.Contains(q)))
         {
             _db.QuestionOutcomes.Remove(q);
             exam.QuestionOutcomes.Remove(q);
         }
-        foreach (var (b, qNo, oId) in wanted.Where(w => !existing.Any(e => e.Booklet == w.B && e.QuestionNo == w.Q && e.LearningOutcomeId == w.O)))
-            exam.QuestionOutcomes.Add(new QuestionOutcome { ExamId = exam.Id, Booklet = b, QuestionNo = qNo, LearningOutcomeId = oId });
+        // TODO-AUDIT: soru–çıktı eşleştirmesi kaydı (YZ önerisinin kabulü/düzenlenmesi/silinmesi)
 
         // Sınav girişi tamamlanırken pasif bırakılan proje notları silinir.
         foreach (var p in exam.Projects.Where(p => !p.IsActive).ToList())

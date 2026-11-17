@@ -23,6 +23,10 @@ public class AppDbContext : DbContext
     public DbSet<GradeRange> GradeRanges => Set<GradeRange>();
     public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
     public DbSet<OpticalLayout> OpticalLayouts => Set<OpticalLayout>();
+    // [YZ]
+    public DbSet<AiRequestLog> AiRequestLogs => Set<AiRequestLog>();
+    public DbSet<ImprovementSuggestion> ImprovementSuggestions => Set<ImprovementSuggestion>();
+    public DbSet<ExamQuestionFile> ExamQuestionFiles => Set<ExamQuestionFile>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -74,5 +78,18 @@ public class AppDbContext : DbContext
             e.HasMany(x => x.Ranges).WithOne().HasForeignKey(x => x.GradingSchemeId).OnDelete(DeleteBehavior.Cascade));
 
         b.Entity<SystemSettings>(e => e.Property(x => x.Id).ValueGeneratedNever());
+
+        // [YZ]
+        b.Entity<ImprovementSuggestion>(e =>
+        {
+            e.HasIndex(x => x.ExamId);
+            e.HasOne<Exam>().WithMany().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ExamQuestionFile>(e =>
+        {
+            e.HasIndex(x => x.ExamId);
+            e.HasOne<Exam>().WithMany().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<AiRequestLog>(e => e.HasIndex(x => x.At));
     }
 }

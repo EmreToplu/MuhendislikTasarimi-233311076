@@ -15,12 +15,14 @@ public class ExamsController : ControllerBase
     private readonly CourseAccessService _access;
     private readonly ExamService _exams;
     private readonly AutoMatchService _auto;
+    private readonly AnswerKeyAiService _keyAi; // [YZ]
 
-    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto)
+    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto, AnswerKeyAiService keyAi)
     {
         _access = access;
         _exams = exams;
         _auto = auto;
+        _keyAi = keyAi;
     }
 
     private Task<Exam> LoadAsync(int id) => _access.GetExamAsync(User, id, ExamService.IncludeAll);
@@ -45,20 +47,24 @@ public class ExamsController : ControllerBase
     // 1) Dosya yükleme
     [HttpPost("upload")]
     [RequestSizeLimit(20_000_000)]
-    public async Task<UploadResultDto> Upload(int id, IFormFile? optical, IFormFile? classList)
+    public async Task<UploadResultDto> Upload(int id, IFormFile? optical, IFormFile? classList, [FromForm] List<IFormFile>? questionFiles)
     {
         var exam = await _access.GetExamAsync(User, id);
-        return await _exams.UploadAsync(exam, optical, classList);
+        var result = await _exams.UploadAsync(exam, optical, classList);
+        // [YZ] İsteğe bağlı soru dosyaları (PDF/Word, kitapçık başına): dosyalar yeniden yüklenince öncekiler değişir
+        await _keyAi.StoreFilesAsync(exam, questionFiles ?? new List<IFormFile>(), replaceAll: true);
+        return result;
     }
 
     // 2) Cevap anahtarı
     [HttpGet("answer-key")]
-    public async Task<AnswerKeyDto> GetAnswerKey(int id) => _exams.GetAnswerKey(await LoadAsync(id));
+    public async Task<AnswerKeyDto> GetAnswerKey(int id)
+        => _exams.GetAnswerKey(await LoadAsync(id)) with { QuestionFiles = await _keyAi.ListFilesAsync(id) }; // [YZ]
 
     [HttpPut("answer-key")]
     public async Task<IActionResult> SaveAnswerKey(int id, SaveAnswerKeyRequest req)
     {
-        await _exams.SaveAnswerKeyAsync(await LoadAsync(id), req);
+        await _exams.SaveAnswerKeyAsync(await LoadAsync(id), req, User.UserId());
         return NoContent();
     }
 
@@ -111,7 +117,7 @@ public class ExamsController : ControllerBase
     [HttpPut("outcomes")]
     public async Task<IActionResult> SaveOutcomes(int id, SaveOutcomesRequest req)
     {
-        await _exams.SaveOutcomesAsync(await LoadAsync(id), req);
+        await _exams.SaveOutcomesAsync(await LoadAsync(id), req, User.UserId());
         return NoContent();
     }
 
