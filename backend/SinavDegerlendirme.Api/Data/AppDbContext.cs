@@ -23,6 +23,13 @@ public class AppDbContext : DbContext
     public DbSet<GradeRange> GradeRanges => Set<GradeRange>();
     public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
     public DbSet<OpticalLayout> OpticalLayouts => Set<OpticalLayout>();
+    // [RAPOR] soru bankası, sürekli iyileştirme, program çıktısı
+    public DbSet<ExamQuestionText> ExamQuestionTexts => Set<ExamQuestionText>();
+    public DbSet<QuestionBankItem> QuestionBankItems => Set<QuestionBankItem>();
+    public DbSet<QuestionBankUsage> QuestionBankUsages => Set<QuestionBankUsage>();
+    public DbSet<ImprovementAction> ImprovementActions => Set<ImprovementAction>();
+    public DbSet<ProgramOutcome> ProgramOutcomes => Set<ProgramOutcome>();
+    public DbSet<OutcomeProgramMap> OutcomeProgramMaps => Set<OutcomeProgramMap>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -74,5 +81,25 @@ public class AppDbContext : DbContext
             e.HasMany(x => x.Ranges).WithOne().HasForeignKey(x => x.GradingSchemeId).OnDelete(DeleteBehavior.Cascade));
 
         b.Entity<SystemSettings>(e => e.Property(x => x.Id).ValueGeneratedNever());
+
+        // [RAPOR]
+        b.Entity<ExamQuestionText>(e =>
+        {
+            e.HasKey(x => new { x.ExamId, x.Booklet, x.QuestionNo });
+            e.HasOne<Exam>().WithMany().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<QuestionBankItem>(e =>
+        {
+            e.HasIndex(x => new { x.CourseCode, x.Fingerprint });
+            e.HasMany(x => x.Usages).WithOne(u => u.Item).HasForeignKey(u => u.ItemId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<QuestionBankUsage>(e => e.HasIndex(x => new { x.ItemId, x.ExamId }).IsUnique());
+        b.Entity<ImprovementAction>(e => e.HasIndex(x => x.CourseCode));
+        b.Entity<OutcomeProgramMap>(e =>
+        {
+            e.HasKey(x => new { x.LearningOutcomeId, x.ProgramOutcomeId });
+            e.HasOne<LearningOutcome>().WithMany().HasForeignKey(x => x.LearningOutcomeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ProgramOutcome>().WithMany().HasForeignKey(x => x.ProgramOutcomeId).OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }

@@ -15,9 +15,11 @@ public class ExamsController : ControllerBase
     private readonly CourseAccessService _access;
     private readonly ExamService _exams;
     private readonly AutoMatchService _auto;
+    private readonly QuestionBankService _bank; // [RAPOR]
 
-    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto)
+    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto, QuestionBankService bank)
     {
+        _bank = bank;
         _access = access;
         _exams = exams;
         _auto = auto;
@@ -111,15 +113,22 @@ public class ExamsController : ControllerBase
     [HttpPut("outcomes")]
     public async Task<IActionResult> SaveOutcomes(int id, SaveOutcomesRequest req)
     {
-        await _exams.SaveOutcomesAsync(await LoadAsync(id), req);
+        var exam = await LoadAsync(id);
+        await _exams.SaveOutcomesAsync(exam, req);
+        await _bank.SyncExamSafeAsync(exam); // [RAPOR] sınav tamamlanınca/yeniden kaydedilince sorular soru bankasına işlenir
         return NoContent();
     }
 
     // 5b) Sınav ile otomatik eşleştir (Word kitapçıkları + Gemini)
     [HttpPost("auto-match/parse")]
     [RequestSizeLimit(64_000_000)]
-    public async Task<AutoParseResultDto> AutoParse(int id, [FromForm] List<IFormFile> files) =>
-        await _auto.ParseAsync(await LoadAsync(id), files);
+    public async Task<AutoParseResultDto> AutoParse(int id, [FromForm] List<IFormFile> files)
+    {
+        var exam = await LoadAsync(id);
+        var result = await _auto.ParseAsync(exam, files);
+        await _bank.SaveQuestionTextsAsync(exam, result); // [RAPOR] soru metinleri sınava kaydedilir (soru bankası için)
+        return result;
+    }
 
     [HttpPost("auto-match/ai-pairs")]
     public async Task<AutoAiPairResultDto> AutoAiPairs(int id, AutoAiPairRequest req) =>

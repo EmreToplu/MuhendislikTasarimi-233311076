@@ -36,6 +36,21 @@ public class ReportService
 
         var students = exam.Results.OrderBy(r => r.StudentNo).Select(r => StudentDetail(exam, r, recs)).ToList();
 
+        // [RAPOR] madde analizi, açık uçlu dağılım, sınıf analizi, öğrenci çıktı başarısı, örnek kâğıtlar
+        var (itemsByBooklet, itemsAll) = ReportAnalytics.Items(exam, present, recs, booklets, exam.GetBookletLinks(), allMissing);
+        bool mc = exam.Method == ExamMethod.MultipleChoice;
+        booklets = booklets.Select(b => b with
+        {
+            Items = itemsByBooklet.TryGetValue(b.Booklet, out var it) ? ReportAnalytics.WithRates(it, b, mc) : null,
+            OpenDist = mc ? null : ReportAnalytics.OpenDistribution(exam, present),
+        }).ToList();
+        if (all != null && itemsAll != null) all = all with { Items = ReportAnalytics.WithRates(itemsAll, all, mc) };
+        students = ReportAnalytics.WithOutcomeScores(exam, students, outcomes);
+        var ranges = await ActiveRangesAsync();
+        var classResult = ClassAnalysis.Analyze(scores, exam.Results.Count, ranges);
+        var ex = ExemplarPicker.Pick(present.Select(r => (r.StudentNo, r.FinalScore)).ToList());
+        var codes = outcomeStats.Select(o => o.Code).ToHashSet();
+
         return new ReportDto(
             ExamService.ToDto(exam),
             Statistics.Summarize(scores),
@@ -45,7 +60,18 @@ public class ReportService
             outcomeStats,
             students,
             exam.Method == ExamMethod.MultipleChoice ? ChoiceLettersFor(exam) : "",
-            all, allNotes, allMissing, AnalysisOf(exam));
+            all, allNotes, allMissing, AnalysisOf(exam),
+            classResult, new ExemplarsDto(ex.High, ex.Mid, ex.Low),
+            ReportAnalytics.OutcomeExtras(exam, outcomeStats, booklets, present.Count),
+            outcomes.Values.Where(o => !codes.Contains(o.Code)).OrderBy(o => o.Code).Select(o => new UnmeasuredOutcomeDto(o.Code, o.Description)).ToList());
+    }
+
+    /// <summary>Aktif harf notu aralıkları (sınıf analizi: geçme eşiği ve harf dağılımı).</summary>
+    private async Task<List<GradeRange>> ActiveRangesAsync()
+    {
+        var scheme = await _db.GradingSchemes.Include(s => s.Ranges).FirstOrDefaultAsync(s => s.IsActive)
+                     ?? await _db.GradingSchemes.Include(s => s.Ranges).FirstOrDefaultAsync();
+        return scheme?.Ranges.OrderByDescending(r => r.Min).ToList() ?? new List<GradeRange>();
     }
 
     public static ExamAnalysisDto? AnalysisOf(Exam exam) =>

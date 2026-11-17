@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
-import { api, download } from "../api/client";
+import { api } from "../api/client";
 import type { ExamAnalysis, QuestionStat, Report, ReportStudent } from "../api/types";
-import { errorText, useToast } from "../components/feedback";
+import { useToast } from "../components/feedback";
 import { ErrorDetails, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
 import { AiModelNote, AiWaiting } from "../components/ai";
 import { examTypeLabel, fmt, methodLabel } from "../lib/labels";
+import { ClassSummaryTiles, DownloadMenu, ExemplarCard, ItemAnalysisCard, LetterDistribution, OutcomeExtraLine, StudentOutcomeLine, UnmeasuredOutcomes } from "./report/ReportExtras"; // [RAPOR]
 
 const BAR = "#60a5fa";   // normal (gök mavisi)
 const LOW = "#dc2626";   // zor soru (doğru oranı %40 altı)
@@ -21,11 +22,9 @@ const isMultiKey = (q: QuestionStat) => q.correctAnswer.length > 1 && !isVoided(
 /** Sınav sonuç raporu */
 export default function ReportPage() {
   const { examId } = useParams();
-  const toast = useToast();
   const report = useQuery({ queryKey: ["report", examId], queryFn: () => api.get<Report>(`/exams/${examId}/report`), staleTime: 0 });
   const [booklet, setBooklet] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
-  const [downloading, setDownloading] = useState(false);
 
   const r = report.data;
   // Çok kitapçıkta "Tümü" (A sırasıyla tüm öğrenciler) en solda ve varsayılan seçim
@@ -40,17 +39,6 @@ export default function ReportPage() {
   const isMc = e.method === "MultipleChoice";
   const s = r!.summary;
   const total = s.count + r!.absentCount;
-
-  const excel = async () => {
-    setDownloading(true);
-    try {
-      await download(`/exams/${e.id}/report.xlsx`, `${e.courseCode}_${examTypeLabel[e.type]}_Analiz.xlsx`);
-    } catch (err) {
-      toast.error(errorText(err));
-    } finally {
-      setDownloading(false);
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -81,12 +69,7 @@ export default function ReportPage() {
             </svg>
             Yazdır
           </button>
-          <button className="btn-primary" onClick={excel} disabled={downloading}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-              <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-            </svg>
-            {downloading ? "Hazırlanıyor…" : "Excel indir"}
-          </button>
+          <DownloadMenu r={r!} />
         </div>
       </div>
 
@@ -99,8 +82,14 @@ export default function ReportPage() {
         <StatTile label="Min / Max" value={<>{fmt(s.min)}<span className="mx-1 text-stone-300">/</span>{fmt(s.max)}</>} />
       </div>
 
+      {/* [RAPOR] katılım, geçme oranı, geçme eşiği */}
+      {r!.class && <ClassSummaryTiles c={r!.class} />}
+
       {/* Yapay zekâ ile kısa sınav analizi */}
       <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} />
+
+      {/* [RAPOR] harf notu ve başarı dağılımı */}
+      {r!.class && <LetterDistribution c={r!.class} />}
 
       {/* Grafikler yan yana */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
@@ -144,6 +133,10 @@ export default function ReportPage() {
       {/* Şık dağılımı: kayan kartlar */}
       {isMc && bk && <ChoiceCarousel questions={missing.size ? bk.questions.filter((q) => !missing.has(q.questionNo)) : bk.questions} booklet={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
 
+      {/* [RAPOR] madde analizi (seçili kitapçık / Tümü) */}
+      {bk && <ItemAnalysisCard set={bk} mc={isMc} isAll={isAll} missing={missing}
+        label={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} />}
+
       {/* Öğrenme çıktıları */}
       {r!.outcomes.length > 0 && (
         <section className="card p-5">
@@ -164,13 +157,17 @@ export default function ReportPage() {
                       ? Object.entries(o.bookletQuestions).sort().map(([b, qs]) => `${b}: ${qs.join(", ")}`).join("  ·  ")
                       : o.questions.join(", ")}
                   </div>
+                  <OutcomeExtraLine r={r!} code={o.code} />
                 </div>
                 <span className="text-right text-sm font-semibold tabular-nums text-stone-900">%{fmt(o.successRate, 1)}</span>
               </div>
             ))}
           </div>
+          <UnmeasuredOutcomes r={r!} />
         </section>
       )}
+
+      <ExemplarCard r={r!} onInspect={(no) => setCompare((c) => (c.includes(no) || c.length >= 5 ? c : [...c, no]))} />
 
       <StudentCompare students={r!.students} selected={compare} onChange={setCompare} mc={isMc} />
     </div>
@@ -419,6 +416,16 @@ function StudentCompare({ students, selected, onChange, mc }: {
             ))}
           </div>
 
+          <div className="mt-1">
+            {chosen.map((s, i) => !s.absent && s.outcomeScores?.length ? (
+              <div key={s.studentNo} className="flex flex-wrap items-center gap-x-2">
+                <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-stone-700">
+                  <span className="h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{s.fullName}
+                </span>
+                <StudentOutcomeLine s={s} />
+              </div>
+            ) : null)}
+          </div>
           {questionCount > 0 && <AnswerGrid chosen={chosen} questionCount={questionCount} mc={mc} />}
         </>
       )}

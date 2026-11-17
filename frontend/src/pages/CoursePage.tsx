@@ -40,6 +40,9 @@ export default function CoursePage() {
               </svg>
               Öğrenim çıktıları
             </button>
+            {/* [RAPOR] */}
+            <Link to={`/ders/${c.id}/soru-bankasi`} className="btn-outline">Soru bankası</Link>
+            <Link to={`/ders/${c.id}/iyilestirme`} className="btn-outline">Sürekli iyileştirme</Link>
           </>
         }
       />

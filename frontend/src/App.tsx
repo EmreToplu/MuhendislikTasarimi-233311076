@@ -13,6 +13,8 @@ import ExamWizardPage from "./pages/exam/ExamWizardPage";
 import ReportPage from "./pages/ReportPage";
 import TermPage from "./pages/TermPage";
 import AdminPage from "./pages/admin/AdminPage";
+import QuestionBankPage from "./pages/QuestionBankPage"; // [RAPOR]
+import ImprovementPage from "./pages/ImprovementPage"; // [RAPOR]
 
 /** Rolüne göre başlangıç sayfası: admin → yönetim paneli, öğretim üyesi → ders panosu. */
 function HomeRedirect() {
@@ -50,6 +52,8 @@ export default function App() {
         <Route path="/panel" element={<RequireRole allow={hasCourses}><DashboardPage /></RequireRole>} />
         <Route path="/ders/:courseId" element={<RequireRole allow={hasCourses}><CoursePage /></RequireRole>} />
         <Route path="/ders/:courseId/donem" element={<RequireRole allow={hasCourses}><TermPage /></RequireRole>} />
+        <Route path="/ders/:courseId/soru-bankasi" element={<RequireRole allow={hasCourses}><QuestionBankPage /></RequireRole>} />{/* [RAPOR] */}
+        <Route path="/ders/:courseId/iyilestirme" element={<RequireRole allow={hasCourses}><ImprovementPage /></RequireRole>} />{/* [RAPOR] */}
         <Route path="/sinav/:examId" element={<RequireRole allow={hasCourses}><ExamWizardPage /></RequireRole>} />
         <Route path="/sinav/:examId/rapor" element={<RequireRole allow={hasCourses}><ReportPage /></RequireRole>} />
         <Route path="/yonetim" element={<RequireRole allow={isAdminRole}><AdminPage /></RequireRole>} />

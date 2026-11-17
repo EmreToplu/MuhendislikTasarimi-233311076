@@ -9,6 +9,8 @@ RUN dotnet publish SinavDegerlendirme.Api/SinavDegerlendirme.Api.csproj -c Relea
 # ---- Çalıştırma
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
+# [RAPOR] QuestPDF (PDF rapor) Linux'ta fontconfig kitaplığı ister
+RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app .
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080

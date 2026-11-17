@@ -1,4 +1,5 @@
 // Sunucu (ASP.NET Core) DTO'larının TypeScript karşılıkları.
+import type { ClassAnalysis, Exemplars, ItemStat, OpenDist, OutcomeExtra, StudentOutcomeScore, UnmeasuredOutcome } from "./raporTypes"; // [RAPOR]
 
 export type UserRole = "Admin" | "AdminInstructor" | "Instructor";
 export type ExamType = "Vize" | "Final" | "Butunleme";
@@ -213,7 +214,8 @@ export interface QuestionStat {
   maxPoints: number;
   averageScore: number;
 }
-export interface BookletStats { booklet: string; studentCount: number; questions: QuestionStat[] }
+// [RAPOR] items: madde analizi; openDist: açık uçlu puan dağılımı
+export interface BookletStats { booklet: string; studentCount: number; questions: QuestionStat[]; items?: ItemStat[] | null; openDist?: OpenDist[] | null }
 export interface OutcomeStat { code: string; description: string; questions: number[]; successRate: number; bookletQuestions?: Record<string, number[]> }
 export interface StudentAnswer { questionNo: number; given: string; correct: string; status: string; score: number; maxPoints: number }
 export interface ReportStudent {
@@ -226,6 +228,8 @@ export interface ReportStudent {
   blank: number;
   finalScore: number;
   answers: StudentAnswer[];
+  /** [RAPOR] öğrencinin çıktı başarısı (ilgili sorulardan alınan puan / maksimum) */
+  outcomeScores?: StudentOutcomeScore[] | null;
 }
 export interface Report {
   exam: Exam;
@@ -245,6 +249,11 @@ export interface Report {
   allMissing?: number[] | null;
   /** Yapay zekâ sınav analizi (oluşturulduysa) */
   analysis?: ExamAnalysis | null;
+  // [RAPOR]
+  class?: ClassAnalysis | null;
+  exemplars?: Exemplars | null;
+  outcomeExtras?: OutcomeExtra[] | null;
+  unmeasured?: UnmeasuredOutcome[] | null;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

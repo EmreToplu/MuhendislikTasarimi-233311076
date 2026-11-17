@@ -87,7 +87,9 @@ public record SaveOutcomesRequest(List<QuestionOutcomeMapDto> Map, Dictionary<st
 public record QuestionStatDto(int QuestionNo, string CorrectAnswer, double CorrectRate,
     Dictionary<string, int> Choices, double MaxPoints, double AverageScore);
 
-public record BookletStatsDto(string Booklet, int StudentCount, List<QuestionStatDto> Questions);
+// [RAPOR] Items: madde analizi (güçlük, ayırt edicilik, r_pbis); OpenDist: açık uçlu puan dağılımı (Dtos/RaporDtos.cs)
+public record BookletStatsDto(string Booklet, int StudentCount, List<QuestionStatDto> Questions,
+    List<ItemStatDto>? Items = null, List<OpenDistDto>? OpenDist = null);
 
 /// <summary>Questions: ilk kitapçığa (A) göre soru numaraları. BookletQuestions: her kitapçıktaki soru numaraları.</summary>
 public record OutcomeStatDto(string Code, string Description, int[] Questions, double SuccessRate,
@@ -96,7 +98,8 @@ public record OutcomeStatDto(string Code, string Description, int[] Questions, d
 public record StudentAnswerDto(int QuestionNo, string Given, string Correct, string Status, double Score, double MaxPoints);
 
 public record ReportStudentDto(string StudentNo, string FullName, bool Absent, string? Booklet,
-    int Correct, int Wrong, int Blank, double FinalScore, List<StudentAnswerDto> Answers);
+    int Correct, int Wrong, int Blank, double FinalScore, List<StudentAnswerDto> Answers,
+    List<StudentOutcomeScore>? OutcomeScores = null); // [RAPOR] öğrencinin çıktı başarısı
 
 /// <summary>
 /// AllBooklets: çok kitapçıkta tüm öğrencilerin soru istatistikleri, ilk kitapçığın (A) soru sırasına göre ("Tümü").
@@ -106,7 +109,10 @@ public record ReportStudentDto(string StudentNo, string FullName, bool Absent, s
 public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, List<HistogramBin> Histogram,
     List<BookletStatsDto> Booklets, List<OutcomeStatDto> Outcomes, List<ReportStudentDto> Students,
     string ChoiceLetters, BookletStatsDto? AllBooklets = null, List<string>? AllNotes = null, List<int>? AllMissing = null,
-    ExamAnalysisDto? Analysis = null);
+    ExamAnalysisDto? Analysis = null,
+    // [RAPOR] sınıf geneli analiz, örnek kâğıtlar, çıktı ek bilgileri, ölçülmeyen çıktılar
+    ClassAnalysisResult? Class = null, ExemplarsDto? Exemplars = null,
+    List<OutcomeExtraDto>? OutcomeExtras = null, List<UnmeasuredOutcomeDto>? Unmeasured = null);
 
 /// <summary>Yapay zekâ sınav analizi. Stale: analizden sonra sınav verisi değişti. Edited: öğretim üyesi metni düzenledi.</summary>
 public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited,
