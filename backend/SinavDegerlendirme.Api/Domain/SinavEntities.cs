@@ -19,6 +19,9 @@ public class GradeChange
     public string UserName { get; set; } = "";
     public DateTime At { get; set; } = DateTime.UtcNow;
     public string? Reason { get; set; }
+    // [KABUL] Aynı kaydetme işleminde yazılan satırlar aynı BatchId'yi taşır; geri alma kaydı hangi toplu değişikliği geri aldığını belirtir.
+    public Guid? BatchId { get; set; }
+    public Guid? UndoOfBatchId { get; set; }
 }
 
 /// <summary>Dersin değerlendirme planı: bileşen ağırlıkları ve (isteğe bağlı) bütünleme kuralı. Yoksa sistem varsayılanı kullanılır.</summary>

@@ -78,6 +78,7 @@ export const termStatusLabel: Record<TermStatus, string> = { Open: "Açık", Clo
 
 /** İşlem kayıtlarındaki işlem adları. */
 export const auditActionLabel: Record<string, string> = {
+  GradesUndone: "Not değişikliği geri alındı", // [KABUL]
   UserCreated: "Kullanıcı eklendi",
   UserUpdated: "Kullanıcı düzenlendi",
   UserDeleted: "Kullanıcı silindi",

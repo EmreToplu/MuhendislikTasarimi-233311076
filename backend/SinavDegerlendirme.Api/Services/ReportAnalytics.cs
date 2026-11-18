@@ -170,12 +170,15 @@ public static class ReportAnalytics
             int students = exam.Method == ExamMethod.MultipleChoice
                 ? booklets.Where(b => o.BookletQuestions != null && o.BookletQuestions.ContainsKey(Norm(b.Booklet))).Sum(b => b.StudentCount)
                 : presentCount;
-            // Toplam puan: çıktının ana kitapçıktaki (ilk kitapçık, yoksa eşleştirilen ilk kitapçık) soruları
-            var first = booklets.Count > 0 ? Norm(booklets[0].Booklet) : "A";
-            var mainKey = o.BookletQuestions != null && o.BookletQuestions.ContainsKey(first) ? first : o.BookletQuestions?.Keys.FirstOrDefault() ?? first;
-            var st = booklets.FirstOrDefault(b => Norm(b.Booklet) == mainKey);
-            double points = st == null ? 0 : st.Questions.Where(q => o.Questions.Contains(q.QuestionNo)).Sum(q => q.MaxPoints);
+            // [KABUL] Toplam puan: ağırlıklı (bir soru birden fazla çıktıya bölünür, çift sayım yok). Ekrandaki çıktı satırıyla
+            // (OutcomeStatDto.TotalPoints) aynı değer olmalı; eskiden ağırlıksız hesaplanıp PDF/Word'de ekrandan farklı çıkıyordu.
+            double points = o.TotalPoints;
             return new OutcomeExtraDto(o.Code, o.Questions.Length, Math.Round(points, 2), students, students > 0 ? "Ölçüldü" : "Yetersiz veri");
-        }).ToList();
+        })
+        // [KABUL] Bologna güncellemesinden sonra aynı kodun iki sürümü (eski bağlı + yeni etkin) birlikte listelenir; ek bilgi kod bazında
+        // tekil olmalı (ReportBuilders kodla arar). Ölçülmüş (soru bağlı) sürüm tercih edilir.
+        .GroupBy(x => x.Code)
+        .Select(g => g.OrderByDescending(x => x.QuestionCount).ThenByDescending(x => x.StudentCount).First())
+        .ToList();
     }
 }

@@ -34,6 +34,47 @@ services:
       Gemini__Model: ${GEMINI_MODEL:-gemini-3.8-flash}
       # Ana model kotası dolar / yanıt veremezse sırayla denenen yedek modeller
       Gemini__FallbackModels: ${GEMINI_FALLBACK_MODELS:-gemini-3.6-flash,gemini-3.5-flash-lite}
+      # Yönetim panelindeki "Yedekler" sekmesi için yedek klasörü (salt okunur)
+      Backup__Directory: /backups
+    volumes:
+      - ./yedekler:/backups:ro
+
+  # Her gün 02:30'da (Europe/Istanbul) pg_dump -Fc ile yedek alır, 14 günden eski yedekleri siler.
+  # Yedekler proje klasöründeki ./yedekler içinde sinav_YYYYMMDD_HHMM.dump adıyla saklanır.
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: Europe/Istanbul
+      PGPASSWORD: ${DB_PASSWORD:-postgres}
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: sinav_degerlendirme
+    volumes:
+      - ./yedekler:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mkdir -p /backups
+        while true; do
+          now=$$(date +%s)
+          next=$$(date -d "today 02:30" +%s)
+          if [ "$$next" -le "$$now" ]; then next=$$(date -d "tomorrow 02:30" +%s); fi
+          echo "Sonraki yedek: $$(date -d @$$next '+%Y-%m-%d %H:%M')"
+          sleep $$((next - now))
+          f=/backups/sinav_$$(date +%Y%m%d_%H%M).dump
+          if pg_dump -Fc -f "$$f.tmp" && mv "$$f.tmp" "$$f"; then
+            echo "Yedek alindi: $$f"
+          else
+            echo "YEDEK ALINAMADI" >&2
+            rm -f "$$f.tmp"
+          fi
+          find /backups -name 'sinav_*.dump' -mtime +14 -delete
+          sleep 60
+        done
 
   web:
     build: ./frontend

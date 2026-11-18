@@ -33,9 +33,11 @@ Listedeki teknolojilerin hepsi uygun ve birbirini tamamlıyor; gereksiz olan yok
 
 | Rol | Kendi dersi | Diğer dersler | Yönetim paneli |
 |---|---|---|---|
-| **Admin** | Yok (ders panosu hiç görünmez) | — | Tümü (4 sekme) — giriş yapınca doğrudan yönetim paneline gider |
-| **Admin + Öğretim Üyesi** | Var | Erişemez (22.10.2026: "Tüm dersler" kaldırıldı) | Tümü (4 sekme) |
-| **Öğretim Üyesi** | Var | Erişemez | Yok |
+| **Admin (Dekanlık Yönetimi)** | Yok | — | Tümü |
+| **Admin + Öğretim Elemanı** | Var | Erişemez | Tümü |
+| **Öğretim Elemanı** | Var | Erişemez | Yok |
+| **Bölüm Başkanı** | Kendi bölümünün dersleri (salt-okuma) | Başka bölüm: erişemez | Yok; öğretim elemanı atar |
+| **Yardımcı Öğretim Elemanı** | Yalnızca atandığı ders (ders bazında) | Erişemez | Yok |
 
 **Ders erişim kuralı (her yerde aynı):** Öğretim üyesi bir derse yalnızca `CourseInstructor` tablosunda o dersin eğitmeni olarak kayıtlıysa erişir. Bu kontrol backend'de **tek bir yetki servisi** (`ICourseAccessService.EnsureCanAccess(courseId)`) ile yapılır ve sınav/not ile ilgili tüm endpoint'ler bunu çağırır. Frontend'deki gizleme sadece kolaylıktır; asıl güvenlik backend'dedir.
 
@@ -167,12 +169,11 @@ Eşleştirme sırası:
 
 **1) Şifre Sıfırlama Talepleri**
 - Sekmeler: **Bekleyen · Onaylanan · Reddedilen**.
-- Onaylanınca şifre otomatik üretilir: `e-postanın @ öncesi + personel no + *`
-  → `ali@selcuk.edu.tr`, Id `12345` → **`ali12345*`**
+- Onaylanınca 12 karakterlik rastgele geçici şifre üretilir; yönetici yalnızca bir kez görür (eski `ali12345*` kuralı kaldırıldı).
 - Kullanıcının `MustChangePassword = true` olur; ilk girişte yeni şifre belirler.
 
 **2) Kullanıcı İşlemleri** (sadece 4 işlem)
-- Yeni kullanıcı ekle (ad, e-posta, personel no, rol). İlk şifre aynı kuralla üretilir.
+- Yeni kullanıcı ekle (ad, e-posta, personel no, rol). İlk şifre rastgele üretilir; ilk kurulumda admin şifresi API günlüğüne bir kez yazılır.
 - Kullanıcı düzenle (bilgiler + derslere eğitmen atama).
 - Kullanıcı sil (sınav verisi varsa pasifleştirilir — geçmiş dönem kayıtları bozulmasın diye).
 - Yetkilendirme: Öğretim Üyesi ⇄ Admin + Öğretim Üyesi.
@@ -328,7 +329,7 @@ Sadelik için backend tek proje + test projesi olarak tutuldu. Hesaplama mantı�
 - **Optik dosya:** Sabit genişlikli düz metin (.txt); her satır bir öğrenci. Diğer formatlar (CSV, .dat) kapsam dışı.
 - **Tek kurum:** Çoklu üniversite/fakülte yapısı yok.
 - **Dil:** Arayüz yalnızca Türkçe.
-- **Güvenlik:** Şifre kuralı tahmin edilebilir olduğu için (`ali12345*`), sıfırlama sonrası şifre değişimi **zorunlu** tutulur; giriş denemelerine basit hız sınırı konur.
+- **Güvenlik:** Şifre kuralı tahmin edilebilir olduğu için (artık kullanılmıyor), sıfırlama sonrası şifre değişimi **zorunlu** tutulur; giriş denemelerine basit hız sınırı konur.
 
 ---
 

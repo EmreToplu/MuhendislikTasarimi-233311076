@@ -587,8 +587,10 @@ public class ExamService
         await _db.SaveChangesAsync();
     }
 
-    private async Task WriteChangesAsync(Exam exam, List<(ExamResult? R, FieldChange C)> changes, string? reason, System.Security.Claims.ClaimsPrincipal? user)
+    private async Task<Guid> WriteChangesAsync(Exam exam, List<(ExamResult? R, FieldChange C)> changes, string? reason, System.Security.Claims.ClaimsPrincipal? user,
+        Guid? undoOfBatchId = null)
     {
+        var batchId = Guid.NewGuid(); // [KABUL] bir kaydetme işlemi = bir toplu değişiklik
         int uid = 0;
         try { uid = user?.UserId() ?? 0; } catch (ApiException) { /* oturum yoksa 0 */ }
         var name = uid > 0 ? await RuleService.UserLabelAsync(_db, uid) : "";
@@ -599,7 +601,9 @@ public class ExamService
                 ExamId = exam.Id, ExamResultId = r?.Id, StudentNo = r?.StudentNo ?? "",
                 Field = c.Field, OldValue = c.OldValue, NewValue = c.NewValue,
                 UserId = uid, UserName = name, At = at, Reason = reason,
+                BatchId = batchId, UndoOfBatchId = undoOfBatchId,
             });
+        return batchId;
     }
 
     /// <summary>Proje notlarında yapılan değişiklik (sınav düzeyinde GradeChange; alan "Project:&lt;ad&gt;").</summary>
@@ -616,11 +620,97 @@ public class ExamService
 
     public async Task<List<GradeChangeDto>> GetChangesAsync(Exam exam, string? studentNo)
     {
+        // [KABUL] Toplu değişiklik bilgisi (kapsadığı alan sayısı, geri alınıp alınmadığı) süzgeçten bağımsız tüm geçmişten gelir
+        var meta = await _db.GradeChanges.AsNoTracking().Where(c => c.ExamId == exam.Id)
+            .Select(c => new { c.BatchId, c.UndoOfBatchId }).ToListAsync();
+        var sizes = meta.Where(m => m.BatchId != null).GroupBy(m => m.BatchId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        var undone = meta.Where(m => m.UndoOfBatchId != null).Select(m => m.UndoOfBatchId!.Value).ToHashSet();
+
         var q = _db.GradeChanges.AsNoTracking().Where(c => c.ExamId == exam.Id);
         if (!string.IsNullOrWhiteSpace(studentNo))
             q = q.Where(c => c.StudentNo == studentNo.Trim() || c.StudentNo == "");
         return (await q.OrderByDescending(c => c.At).ThenByDescending(c => c.Id).ToListAsync())
-            .Select(c => new GradeChangeDto(c.Id, c.StudentNo, c.Field, c.OldValue, c.NewValue, c.UserName, c.At, c.Reason)).ToList();
+            .Select(c => new GradeChangeDto(c.Id, c.StudentNo, c.Field, c.OldValue, c.NewValue, c.UserName, c.At, c.Reason,
+                c.BatchId, c.BatchId != null && sizes.TryGetValue(c.BatchId.Value, out var n) ? n : 1,
+                c.UndoOfBatchId != null, c.BatchId != null && undone.Contains(c.BatchId.Value))).ToList();
+    }
+
+    /// <summary>
+    /// [KABUL] Bir toplu not değişikliğini geri alır: ilgili alanlar eski değerlerine döner, notlar yeniden hesaplanır, geri alma
+    /// kendisi de GradeChange + denetim kaydına yazılır. Alanlar sonradan yeniden değiştiyse 409; proje değişiklikleri için 400.
+    /// </summary>
+    public async Task<UndoGradeChangeResultDto> UndoGradeChangeAsync(Exam exam, Guid batchId, string? reason, System.Security.Claims.ClaimsPrincipal? user)
+    {
+        RequireStep(exam, 4);
+        reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (reason == null || reason.Length < 3)
+            throw new ApiException(400, "Geri alma için gerekçe yazmalısınız.") { Code = "REASON_REQUIRED" };
+
+        var rows = await _db.GradeChanges.AsNoTracking().Where(c => c.ExamId == exam.Id).OrderBy(c => c.Id).ToListAsync();
+        var all = rows.Select(c => new ChangeRow(c.Id, c.BatchId, c.ExamResultId, c.StudentNo, c.Field, c.OldValue, c.NewValue)).ToList();
+        var batch = all.Where(c => c.BatchId == batchId).ToList();
+        if (batch.Count == 0) throw ApiException.NotFound("Bu toplu değişiklik bulunamadı.");
+        if (rows.Any(c => c.BatchId == batchId && c.UndoOfBatchId != null))
+            throw ApiException.BadRequest("Geri alma kaydı tekrar geri alınamaz; istenen değişikliği Not düzenleme adımında yeniden yapın.");
+
+        var results = exam.Results.ToDictionary(r => r.Id);
+        int offset = exam.Method == ExamMethod.Mixed ? McCount(exam) : 0;
+        string? Current(ChangeRow c)
+        {
+            if (c.Field == "CommonBonus") return GradeChangeLogic.Num(exam.CommonBonus);
+            if (c.ExamResultId == null || !results.TryGetValue(c.ExamResultId.Value, out var r)) return null;
+            switch (c.Field)
+            {
+                case "Bonus": return GradeChangeLogic.Num(r.Bonus);
+                case "Absent": return r.Absent ? "true" : "false";
+                case "ManualScore": return r.ManualScore == null ? null : GradeChangeLogic.Num(r.ManualScore.Value);
+            }
+            var qn = GradeUndoLogic.QuestionNo(c.Field);
+            if (qn == null) return null;
+            int i = qn.Value - 1 - offset;
+            return i >= 0 && i < r.QuestionScores.Length ? GradeChangeLogic.Num(r.QuestionScores[i]) : null;
+        }
+
+        var plan = GradeUndoLogic.Plan(batch, all, Current);
+        if (!plan.Ok)
+            throw new ApiException(plan.Status, plan.Error!) { Code = plan.Status == 409 ? "UNDO_CONFLICT" : "UNDO_UNSUPPORTED" };
+
+        var openPts = OpenPoints(exam);
+        var changes = new List<(ExamResult? R, FieldChange C)>();
+        foreach (var op in plan.Ops)
+        {
+            var r = op.ExamResultId != null ? results[op.ExamResultId.Value] : null;
+            switch (op.Field)
+            {
+                case "CommonBonus": exam.CommonBonus = GradeUndoLogic.ParseNumber(op.Restore) ?? 0; break;
+                case "Bonus": r!.Bonus = GradeUndoLogic.ParseNumber(op.Restore) ?? 0; break;
+                case "Absent": r!.Absent = op.Restore == "true"; break;
+                case "ManualScore": r!.ManualScore = GradeUndoLogic.ParseNumber(op.Restore); break;
+                default:
+                {
+                    int i = GradeUndoLogic.QuestionNo(op.Field)!.Value - 1 - offset;
+                    var v = GradeUndoLogic.ParseNumber(op.Restore) ?? 0;
+                    if (i >= openPts.Length || v < 0 || v > openPts[i])
+                        throw ApiException.BadRequest($"{op.StudentNo}: {GradeUndoLogic.Describe(op.Field)} eski değeri ({op.Restore}) geçerli aralığın dışında kaldığı için geri alınamıyor.");
+                    var arr = (double[])r!.QuestionScores.Clone();
+                    arr[i] = v;
+                    r.QuestionScores = arr;
+                    break;
+                }
+            }
+            changes.Add((r, new FieldChange(op.Field, op.Current, op.Restore)));
+        }
+        Recalculate(exam);
+
+        var fullReason = GradeUndoLogic.UndoReason(reason);
+        var newBatch = await WriteChangesAsync(exam, changes, fullReason, user, batchId);
+        if (_audit != null)
+            await _audit.LogAsync("GradesUndone", "Exam", exam.Id.ToString(), null,
+                new { UndoneBatchId = batchId, Changes = changes.Select(c => new { Student = c.R?.StudentNo, c.C.Field, From = c.C.OldValue, To = c.C.NewValue }).ToList() },
+                fullReason, exam.Course?.DepartmentId);
+        exam.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return new UndoGradeChangeResultDto(newBatch, changes.Count);
     }
 
     private static void ValidateProject(Exam exam, int? projectId, ProjectMode mode, double weight, bool isActive)

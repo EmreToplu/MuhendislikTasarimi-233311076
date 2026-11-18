@@ -67,11 +67,7 @@ Tarayıcıda **http://localhost:5173** adresini açın. `/api` istekleri otomati
 
 Yeni kullanıcı eklendiğinde ve şifre sıfırlama talebi onaylandığında da 12 karakterlik rastgele geçici şifre üretilir; yönetici ya da bölüm başkanı bu şifreyi yalnızca bir kez görür ve kullanıcıya iletir. Yeni şifre en az 8 karakter olmalı, en az bir harf ve bir rakam içermelidir. Günlükteki şifre kaybolursa `sifre-sifirla.sql` dosyasındaki yönergeyi izleyin.
 
----|---|---|
-| Admin (yalnızca yönetim paneli) | `admin@selcuk.edu.tr` | `admin00001*` |
-| Öğretim Üyesi | `ogretim@selcuk.edu.tr` | `ogretim12345*` |
-
-Şifre kuralı şudur: **e-postanın @ öncesi + personel numarası + \***. Örneğin `ali@selcuk.edu.tr` ve `12345` için şifre `ali12345*` olur. Yeni kullanıcıların ilk şifresi ve onaylanan şifre sıfırlama talepleri bu kuralla üretilir.
+**Roller:** Dekanlık Yönetimi (Admin; yalnızca yönetim paneli), Admin + Öğretim Elemanı, Öğretim Elemanı, Bölüm Başkanı (kendi bölümünü salt-okuma görür, öğretim elemanı atar) ve ders bazında Yardımcı Öğretim Elemanı (yetkisi atanan derste sınav işlemi yapar). Bir derse yalnızca o dersin eğitmeni ya da atanmış yardımcısı erişir; yetki arka uçta denetlenir.
 
 ---
 
@@ -184,6 +180,35 @@ dotnet test
 ```
 
 Testler optik ayrıştırma (kodlama, değişken soru sayısı, cevap anahtarı satırları), Word soru ayrıştırma ve kitapçık eşleştirme, Gemini hata durumları, puanlama, öğrenci eşleştirme, harf notu sınırları, bütünleme kuralı ve istatistikleri kapsar. Her push'ta GitHub Actions üç işi çalıştırır: backend testleri, frontend derlemesi ve Docker imajlarının derlenmesi.
+
+### Kabul testleri
+
+`tests/kabul/kabul_testleri.py` (yalnızca Python standart kütüphanesi) çalışan bir API'ye karşı 9 senaryoyu sentetik verilerle denetler: yetki sınırları, yardımcı yetkisi, Bologna değişikliği, kitapçıklar ve şüpheli kayıtlar, YZ anahtar onayı, çoklu çıktı, not geri alma ve dönem kesinleştirme, rapor tutarlılığı. **Boş** bir veritabanıyla başlatılmış API gerekir:
+
+```bash
+python3 tests/kabul/kabul_testleri.py --base http://localhost:5400 --api-log api.log
+# ya da: --admin-password <ilk kurulum şifresi>
+```
+
+Her madde için GEÇTİ/KALDI ve kısa açıklama yazar; biri kalırsa çıkış kodu 1'dir. `--only 3,7` seçili maddeleri çalıştırır, `--skip-unit` xUnit adımını (madde 8) atlar. CI'daki `acceptance` işi bunu otomatik çalıştırır.
+
+---
+
+## 9a. Yedekleme ve geri yükleme
+
+`docker compose up` ile `backup` servisi de açılır: her gün 02:30'da (Europe/Istanbul) `pg_dump -Fc` ile `yedekler/sinav_YYYYMMDD_HHMM.dump` yazar ve 14 günden eski yedekleri siler. `yedekler/` git'e girmez; düzenli olarak başka bir diske ya da buluta kopyalayın.
+
+- Elle yedek: `yedekle.bat`
+- Geri yükleme: `geri-yukle.bat yedekler\sinav_20261118_0230.dump` (onay ister, güvenlik yedeği alır, API'yi durdurur, `pg_restore --clean --if-exists` çalıştırır, API'yi başlatır)
+- Yönetim paneli > **Yedekler** sekmesi son yedekleri listeler; en yeni yedek 36 saatten eskiyse uyarır. Geri yükleme panelden değil betikle yapılır.
+
+## 9b. Yeni özellikler (kısa)
+
+- Not değişikliklerini **geri alma**: not geçmişinde "Geri al", gerekçe zorunlu; alan sonradan değiştiyse 409; proje notu değişiklikleri geri alınamaz.
+- Eski sürümün onaysız uyguladığı **bulanık (Fuzzy) eşleşmeler**, bitmemiş sınavlarda 3. adımda öneri olarak onay bekler (açılışta bir kez dönüştürülür).
+- Otomatik yedekleme, `yedekle.bat` / `geri-yukle.bat`, Yedekler sekmesi.
+- Kabul testi betiği ve CI `acceptance` işi.
+- Çıktı raporunda ağırlıklı (birincil/ikincil) toplam puan düzeltmesi.
 
 ---
 

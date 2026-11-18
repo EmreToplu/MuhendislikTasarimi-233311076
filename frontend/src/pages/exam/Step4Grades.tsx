@@ -387,7 +387,7 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
 
       <div className="mt-4"><ErrorText error={save.error} /></div>
       {reasonModal}
-      <GradeHistoryModal examId={exam.id} student={historyOf} onClose={() => setHistoryOf(null)} />
+      <GradeHistoryModal examId={exam.id} student={historyOf} onClose={() => setHistoryOf(null)} allowUndo />
       <StepFooter onBack={onBack}>
         <button className="btn-primary" disabled={save.isPending || invalidQ} onClick={() => save.mutate()}>Kaydet ve İlerle →</button>
       </StepFooter>

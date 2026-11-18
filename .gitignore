@@ -8,3 +8,8 @@ node_modules/
 dist/
 # Ortam
 .env
+# Veritabanı yedekleri (backup hizmeti üretir)
+yedekler/
+# Kabul testleri çıktıları
+tests/kabul/__pycache__/
+tests/kabul/cikti/
