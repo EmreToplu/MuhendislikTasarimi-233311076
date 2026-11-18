@@ -120,26 +120,27 @@ const KIND: Record<string, string> = { konu_tekrari: "Konu tekrarı", ornek_soru
 
 export function SuggestionsSection({ r, examId }: { r: Report; examId: number }) {
   const list = r.suggestions ?? [];
+  const canWrite = r.canWrite ?? true; // [RAPOR2] salt-okuma: karar/düzenleme düğmeleri gizlenir
   return (
     <section className="card space-y-4 p-5 print:p-3">
       <div>
         <h2>İyileştirme önerileri</h2>
         <p className="text-xs text-stone-500 print:hidden">
-          Öneriler gerçek istatistikle doğrulanır; kabul edebilir, düzenleyebilir ya da reddedebilirsiniz. Kabul/düzenlenenler Excel raporuna yazılır.
+          Öneriler gerçek istatistikle doğrulanır{canWrite ? "; kabul edebilir, düzenleyebilir ya da reddedebilirsiniz" : ""}. Kabul/düzenlenenler Excel raporuna yazılır.
         </p>
       </div>
       {list.length === 0 ? (
-        <p className="no-print text-sm text-stone-500">Henüz öneri yok. "Sınav analizi"ni oluşturduğunuzda öneriler burada görünür.</p>
+        <p className="no-print text-sm text-stone-500">Henüz öneri yok.{canWrite && <> "Sınav analizi"ni oluşturduğunuzda öneriler burada görünür.</>}</p>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">{list.map((s) => <SuggestionCard key={s.id} s={s} examId={examId} />)}</div>
+        <div className="grid gap-3 md:grid-cols-2">{list.map((s) => <SuggestionCard key={s.id} s={s} examId={examId} canWrite={canWrite} />)}</div>
       )}
       {list.length > 0 && <AiDisclaimer />}
-      <EvaluationBox examId={examId} initial={r.instructorEvaluation ?? ""} />
+      <EvaluationBox examId={examId} initial={r.instructorEvaluation ?? ""} canWrite={canWrite} />
     </section>
   );
 }
 
-function SuggestionCard({ s, examId }: { s: Suggestion; examId: number }) {
+function SuggestionCard({ s, examId, canWrite }: { s: Suggestion; examId: number; canWrite: boolean }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(s.instructorText ?? s.text);
@@ -161,7 +162,7 @@ function SuggestionCard({ s, examId }: { s: Suggestion; examId: number }) {
       )}
       <p className="mt-2 text-xs text-stone-500">{s.evidence}{s.note && <span className="ml-1 text-amber-700">· {s.note}</span>}</p>
       {decide.error && <div className="mt-2"><ErrorDetails error={decide.error} /></div>}
-      <div className="no-print mt-3 flex flex-wrap gap-2">
+      {canWrite && <div className="no-print mt-3 flex flex-wrap gap-2">
         {editing ? (
           <>
             <button className="btn-primary btn-sm" disabled={decide.isPending || !text.trim()} onClick={() => decide.mutate({ status: 2, text })}>Kaydet</button>
@@ -175,12 +176,12 @@ function SuggestionCard({ s, examId }: { s: Suggestion; examId: number }) {
             {s.status !== 0 && <button className="btn-outline btn-sm" disabled={decide.isPending} onClick={() => decide.mutate({ status: 0 })}>Geri al</button>}
           </>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
 
-function EvaluationBox({ examId, initial }: { examId: number; initial: string }) {
+function EvaluationBox({ examId, initial, canWrite }: { examId: number; initial: string; canWrite: boolean }) {
   const toast = useToast();
   const qc = useQueryClient();
   const [text, setText] = useState(initial);
@@ -189,6 +190,15 @@ function EvaluationBox({ examId, initial }: { examId: number; initial: string })
     mutationFn: () => api.put(`/exams/${examId}/evaluation`, { text }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["report", String(examId)] }); toast.success("Değerlendirmeniz kaydedildi."); },
   });
+  if (!canWrite) {
+    // [RAPOR2] salt-okuma: yalnızca öğretim elemanının yazdığı değerlendirme gösterilir
+    return initial ? (
+      <div>
+        <div className="label">Öğretim elemanının değerlendirmesi</div>
+        <p className="whitespace-pre-wrap text-sm text-stone-800">{initial}</p>
+      </div>
+    ) : null;
+  }
   return (
     <div>
       <label className="label" htmlFor="kendi-degerlendirme">Kendi değerlendirmem</label>

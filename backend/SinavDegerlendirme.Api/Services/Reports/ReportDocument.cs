@@ -6,9 +6,9 @@ namespace SinavDegerlendirme.Api.Services.Reports;
 
 /// <summary>Üst bilgi: akademik yıl, dönem, bölüm, ders, öğretim elemanı, sınav türü, rapor tarihi.</summary>
 public record ReportHeader(string Title, string AcademicYear, string Semester, string Department, string Course,
-    string Instructor, string ExamType, string ReportDate)
+    string Instructor, string ExamType, string ReportDate, List<(string Key, string Value)>? CustomFields = null) // [RAPOR2] bölüm/fakülte raporunda özel üst bilgi
 {
-    public IEnumerable<(string Key, string Value)> Fields => new[]
+    public IEnumerable<(string Key, string Value)> Fields => CustomFields ?? new List<(string Key, string Value)>
     {
         ("Akademik yıl", AcademicYear), ("Dönem", Semester), ("Bölüm", Department), ("Ders", Course),
         ("Öğretim elemanı", Instructor), ("Sınav türü", ExamType), ("Rapor tarihi", ReportDate),
@@ -27,7 +27,7 @@ public abstract record ReportBlock;
 public record ParagraphBlock(string Text, bool Muted = false, bool Bold = false) : ReportBlock;
 public record KeyValueBlock(string? Title, List<(string Key, string Value)> Items) : ReportBlock;
 /// <summary>Tablo. RightAlign: sayısal sütunlar (verilmezse tümü sola dayalı).</summary>
-public record TableBlock(string? Title, string[] Columns, List<Cell[]> Rows, bool[]? RightAlign = null) : ReportBlock;
+public record TableBlock(string? Title, string[] Columns, List<Cell[]> Rows, bool[]? RightAlign = null, int[]? Weights = null) : ReportBlock; // [RAPOR2] Weights: PDF sütun genişliği (göreli); verilmezse metin uzunluğundan
 /// <summary>Çubuk grafik verisi: PDF'te çizilir, Word'de tablo + metin çubuk, Excel'de tablo.</summary>
 public record BarChartBlock(string Title, List<BarItem> Bars, double Max, string? Note = null) : ReportBlock;
 

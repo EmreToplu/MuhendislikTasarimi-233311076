@@ -320,6 +320,8 @@ export interface Report {
   exemplars?: Exemplars | null;
   outcomeExtras?: OutcomeExtra[] | null;
   unmeasured?: UnmeasuredOutcome[] | null;
+  /** [RAPOR2] Kullanıcı bu derse yazabiliyor mu? false (bölüm başkanı/dekanlık): analiz ve öneri düğmeleri gizlenir. */
+  canWrite?: boolean;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

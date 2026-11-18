@@ -64,4 +64,6 @@ public class TermResultSnapshot
     public DateTime FinalizedAt { get; set; } = DateTime.UtcNow;
     public string FinalizedBy { get; set; } = "";
     public string? Reason { get; set; }
+    /// <summary>[RAPOR2] Kesinleştirme anındaki dönem sonu birleşik çıktı başarıları (JSON); eski kayıtlarda boş.</summary>
+    public string OutcomesJson { get; set; } = "";
 }

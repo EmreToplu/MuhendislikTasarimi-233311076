@@ -24,9 +24,12 @@ public class SinavController : ControllerBase
     private readonly TermService _term;
     private readonly TermGuard _terms;
     private readonly AuditService _audit;
+    private readonly TermReportService _termReport; // [RAPOR2]
 
-    public SinavController(AppDbContext db, CourseAccessService access, ExamService exams, TermService term, TermGuard terms, AuditService audit)
+    public SinavController(AppDbContext db, CourseAccessService access, ExamService exams, TermService term, TermGuard terms, AuditService audit,
+        TermReportService termReport)
     {
+        _termReport = termReport;
         _terms = terms;
         _audit = audit;
         _db = db;
@@ -115,7 +118,9 @@ public class SinavController : ControllerBase
     public async Task<TermDto> Finalize(int id, FinalizeTermRequest req)
     {
         var course = await _access.EnsureResponsibleAsync(User, id);
-        return await _term.FinalizeAsync(course, req.Reason, await RuleService.UserLabelAsync(_db, User.UserId()));
+        var dto = await _term.FinalizeAsync(course, req.Reason, await RuleService.UserLabelAsync(_db, User.UserId()));
+        await _termReport.StoreOutcomesAsync(course); // [RAPOR2] dönem sonu çıktı başarısı da kesinleşir
+        return dto;
     }
 
     [HttpGet("courses/{id:int}/term/snapshots")]

@@ -11,12 +11,14 @@ import PasswordRequestsTab from "./admin/PasswordRequestsTab";
 import UsersTab from "./admin/UsersTab";
 import AuditTab from "./admin/AuditTab";
 import BolognaTab from "./admin/BolognaTab";
+import DepartmentReportSection from "../components/DepartmentReportSection"; // [RAPOR2]
 
 const EXAMS = ["Vize", "Final", "Butunleme"] as const;
 
-type Tab = "dersler" | "kullanici" | "sifre" | "islem" | "bologna";
+type Tab = "dersler" | "rapor" | "kullanici" | "sifre" | "islem" | "bologna";
 const HEAD_TABS: { id: Tab; title: string }[] = [
   { id: "dersler", title: "Dersler" },
+  { id: "rapor", title: "Bölüm Raporu" }, // [RAPOR2]
   { id: "kullanici", title: "Öğretim Elemanları" },
   { id: "sifre", title: "Şifre Talepleri" },
   { id: "bologna", title: "Bologna'dan Dersleri Getir" },
@@ -92,6 +94,8 @@ export default function DepartmentPage() {
       {(!isHead || tab === "dersler") && (
         overview.isLoading ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} />
       )}
+      {/* [RAPOR2] Bölüm raporu: başkanda ayrı sekme, dekanlıkta dersler listesinin altında */}
+      {o && ((isHead && tab === "rapor") || !isHead) && <DepartmentReportSection deptId={isHead ? null : deptId} year={o.year} />}
       {isHead && tab === "kullanici" && <UsersTab />}
       {isHead && tab === "sifre" && <PasswordRequestsTab />}
       {isHead && tab === "bologna" && <BolognaTab />}

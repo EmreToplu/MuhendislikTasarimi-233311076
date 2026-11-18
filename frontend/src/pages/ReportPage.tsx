@@ -93,7 +93,7 @@ export default function ReportPage() {
       {r!.class && <ClassSummaryTiles c={r!.class} />}
 
       {/* Yapay zekâ ile kısa sınav analizi */}
-      <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} />
+      <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} canWrite={r!.canWrite ?? true} />
 
       {/* [RAPOR] harf notu ve başarı dağılımı */}
       {r!.class && <LetterDistribution c={r!.class} />}
@@ -167,7 +167,7 @@ export default function ReportPage() {
 
 // ------------------------------------------------------------------ sınav analizi
 
-function AnalysisCard({ examId, analysis, canAnalyze, aiEnabled }: { examId: number; analysis: ExamAnalysis | null; canAnalyze: boolean; aiEnabled: boolean }) {
+function AnalysisCard({ examId, analysis, canAnalyze, aiEnabled, canWrite }: { examId: number; analysis: ExamAnalysis | null; canAnalyze: boolean; aiEnabled: boolean; canWrite: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [editing, setEditing] = useState(false);
@@ -216,7 +216,7 @@ function AnalysisCard({ examId, analysis, canAnalyze, aiEnabled }: { examId: num
               : "Öğrencilerin genel performansı ve en düşük oranda cevaplanan sorulara göre kısa değerlendirme. Excel raporuna da yazılır."}
           </p>
         </div>
-        {!editing && (
+        {!editing && canWrite && (
           <div className="no-print flex gap-2">
             {analysis && <button className="btn-outline btn-sm" disabled={busy} onClick={startEdit}>Düzenle</button>}
             <button className="btn-outline btn-sm gap-1.5" disabled={busy || !canAnalyze || !aiEnabled} onClick={() => generate.mutate()}
@@ -230,7 +230,7 @@ function AnalysisCard({ examId, analysis, canAnalyze, aiEnabled }: { examId: num
 
       {analysis?.stale && !editing && (
         <p className="no-print mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Bu analizden sonra sınav verisi değişti. Güncel sonuçlara göre yorum için "Yeniden oluştur"u kullanın.
+          Bu analizden sonra sınav verisi değişti.{canWrite && <> Güncel sonuçlara göre yorum için "Yeniden oluştur"u kullanın.</>}
         </p>
       )}
 
@@ -269,11 +269,11 @@ function AnalysisCard({ examId, analysis, canAnalyze, aiEnabled }: { examId: num
         </div>
       ) : (
         !generate.isPending && !generate.error && (
-          <p className="no-print mt-3 text-sm text-stone-500">Henüz analiz oluşturulmadı. <b>Analiz oluştur</b> ile tek tıkla hazırlayın.</p>
+          <p className="no-print mt-3 text-sm text-stone-500">Henüz analiz oluşturulmadı.{canWrite && <> <b>Analiz oluştur</b> ile tek tıkla hazırlayın.</>}</p>
         )
       )}
       {analysis && <AiDisclaimer className="mt-2" />}
-      {!aiEnabled && <p className="no-print mt-2 text-xs text-stone-500">{AI_DISABLED_TEXT}</p>}
+      {!aiEnabled && canWrite && <p className="no-print mt-2 text-xs text-stone-500">{AI_DISABLED_TEXT}</p>}
     </section>
   );
 }

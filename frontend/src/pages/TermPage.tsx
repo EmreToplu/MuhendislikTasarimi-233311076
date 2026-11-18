@@ -6,6 +6,11 @@ import { api, download } from "../api/client";
 import type { Course, TermData, TermRow } from "../api/types";
 import { Alert, ErrorText, Logo, Modal, PageHeader, Spinner, StatTile, Tooltip, usePrinting } from "../components/ui";
 import { fmt, letterTooltip } from "../lib/labels";
+// [RAPOR2]
+import type { TermReport } from "../api/rapor2Types";
+import ComparisonSection from "../components/ComparisonSection";
+import TermOutcomesCard from "../components/TermOutcomesCard";
+import { FormatMenu } from "../components/FormatMenu";
 
 const BAR = "#60a5fa";     // gök mavisi (rapor sayfasıyla aynı)
 const BAR_STRONG = "#3b82f6";
@@ -23,6 +28,13 @@ export default function TermPage() {
   const { courseId } = useParams();
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => api.get<Course>(`/courses/${courseId}`) });
   const term = useQuery({ queryKey: ["term", courseId], queryFn: () => api.get<TermData>(`/courses/${courseId}/term`), staleTime: 0 });
+  // [RAPOR2] dönem sonu çıktı başarısı + önceki dönemlerle karşılaştırma (PDF/Word raporundaki aynı DTO)
+  const report = useQuery({
+    queryKey: ["term-report", courseId],
+    queryFn: () => api.get<TermReport>(`/courses/${courseId}/term-report`),
+    enabled: term.data?.available === true,
+    staleTime: 0,
+  });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "no", dir: 1 });
@@ -37,6 +49,7 @@ export default function TermPage() {
       setFinalizeOpen(false);
       setReason("");
       await qc.invalidateQueries({ queryKey: ["term", courseId] });
+      await qc.invalidateQueries({ queryKey: ["term-report", courseId] }); // [RAPOR2]
     },
   });
 
@@ -168,6 +181,8 @@ export default function TermPage() {
                 title="Dönem notlarını arşivler; sonradan değişen kurallar bu sonucu etkilemez">
                 {d.finalized ? "Yeniden kesinleştir" : "Dönem notlarını kesinleştir"}
               </button>
+              <FormatMenu label="Dönem raporu" className="btn-outline" fileBase={`${c.code}_${c.academicYear}_Donem_Degerlendirme_Raporu`}
+                urlFor={(ext) => `/courses/${c.id}/term-report.${ext}`} />
               <button className="btn-primary" onClick={excel}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
                   <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
@@ -375,6 +390,12 @@ export default function TermPage() {
           {hasFinalComp && !d.hasMakeup && <> · Bu ders için henüz bütünleme sınavı girilmedi</>}
         </p>
       </section>
+
+      {/* [RAPOR2] Dönem sonu çıktı başarısı ve önceki dönemlerle karşılaştırma */}
+      {report.isLoading && <Spinner />}
+      {report.error && <ErrorText error={report.error} />}
+      {report.data && <TermOutcomesCard report={report.data} />}
+      {report.data && <ComparisonSection data={report.data.comparison} />}
 
       <Modal open={finalizeOpen} title={d.finalized ? "Yeniden kesinleştir" : "Dönem notlarını kesinleştir"} onClose={() => setFinalizeOpen(false)}
         footer={

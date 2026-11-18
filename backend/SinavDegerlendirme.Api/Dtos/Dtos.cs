@@ -138,7 +138,9 @@ public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, Lis
     List<SuggestionDto>? Suggestions = null, string? InstructorEvaluation = null, double OutcomeThreshold = 60, bool AiEnabled = true,
     // [RAPOR] sınıf geneli analiz, örnek kâğıtlar, çıktı ek bilgileri, ölçülmeyen çıktılar
     ClassAnalysisResult? Class = null, ExemplarsDto? Exemplars = null,
-    List<OutcomeExtraDto>? OutcomeExtras = null, List<UnmeasuredOutcomeDto>? Unmeasured = null);
+    List<OutcomeExtraDto>? OutcomeExtras = null, List<UnmeasuredOutcomeDto>? Unmeasured = null,
+    // [RAPOR2] Kullanıcı bu derse yazabiliyor mu (sorumlu/yardımcı)? Salt-okuma (bölüm başkanı, dekanlık) için false; analiz ve öneri düğmeleri gizlenir.
+    bool CanWrite = true);
 
 /// <summary>Yapay zekâ sınav analizi. Stale: analizden sonra sınav verisi değişti. Edited: öğretim üyesi metni düzenledi.</summary>
 public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited,

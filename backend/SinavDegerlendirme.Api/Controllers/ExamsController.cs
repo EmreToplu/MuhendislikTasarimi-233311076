@@ -100,7 +100,9 @@ public class ExamsController : ControllerBase
     [HttpPut("grades")]
     public async Task<IActionResult> SaveGrades(int id, SaveGradesRequest req)
     {
-        await _exams.SaveGradesAsync(await LoadWritableAsync(id), req, User); // [SINAV] geçmiş + gerekçe
+        var exam = await LoadWritableAsync(id);
+        await _exams.SaveGradesAsync(exam, req, User); // [SINAV] geçmiş + gerekçe
+        if (exam.CompletedStep >= 5) await _bank.SyncExamSafeAsync(exam); // [RAPOR2] tamamlanmış sınavda not düzeltmesi soru bankası istatistiklerine de yansır
         return NoContent();
     }
 

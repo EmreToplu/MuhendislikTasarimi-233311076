@@ -10,6 +10,7 @@ import OrganizationTab from "./OrganizationTab";
 import AuditTab from "./AuditTab";
 import BolognaTab from "./BolognaTab"; // [YZ]
 import YzSettingsTab from "./YzSettingsTab"; // [YZ]
+import FacultyReportTab from "./FacultyReportTab"; // [RAPOR2]
 
 const TABS = [
   { id: "sifre", title: "Şifre Sıfırlama", Component: PasswordRequestsTab },
@@ -19,6 +20,7 @@ const TABS = [
   // [ROLLER]
   { id: "donem", title: "Dönemler", Component: TermsTab },
   { id: "bolum", title: "Fakülte / Bölümler", Component: OrganizationTab },
+  { id: "fakulterapor", title: "Fakülte Raporu", Component: FacultyReportTab }, // [RAPOR2]
   { id: "islem", title: "İşlem Kayıtları", Component: AuditTab },
   { id: "bologna", title: "Bologna", Component: BolognaTab }, // [YZ]
   { id: "yz", title: "Yapay Zekâ", Component: YzSettingsTab }, // [YZ]

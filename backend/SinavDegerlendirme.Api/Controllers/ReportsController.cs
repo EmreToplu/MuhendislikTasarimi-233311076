@@ -33,7 +33,11 @@ public class ReportsController : ControllerBase
 
     [HttpGet("exams/{id:int}/report")]
     public async Task<ReportDto> Report(int id)
-        => await _reports.BuildAsync(await _access.GetExamForViewAsync(User, id, ExamService.IncludeAll));   // [ROLLER] okuma
+    {
+        var exam = await _access.GetExamForViewAsync(User, id, ExamService.IncludeAll);   // [ROLLER] okuma
+        var dto = await _reports.BuildAsync(exam);
+        return dto with { CanWrite = await _access.CanAccessAsync(User, exam.CourseId) };   // [RAPOR2]
+    }
 
     /// <summary>Yapay zekâ ile kısa sınav analizi oluşturur ve kaydeder (tek Gemini isteği).</summary>
     [HttpPost("exams/{id:int}/report/analysis")]

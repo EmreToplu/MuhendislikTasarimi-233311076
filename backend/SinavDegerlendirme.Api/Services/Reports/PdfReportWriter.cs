@@ -156,6 +156,7 @@ public static class PdfReportWriter
                 {
                     for (int i = 0; i < t.Columns.Length; i++)
                     {
+                        if (t.Weights is { } w && w.Length == t.Columns.Length) { cd.RelativeColumn(Math.Max(1, w[i])); continue; } // [RAPOR2]
                         int len = Math.Max(t.Columns[i].Length * 9 / 10, t.Rows.Count == 0 ? 1 : t.Rows.Max(r => i < r.Length ? Math.Min(r[i].Text.Length, 45) : 0));
                         cd.RelativeColumn(Math.Clamp(len, 3, 45));
                     }
