@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 21.10.2026 akşam). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 18.11.2026: yönerge uyum çalışması, 42. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -20,9 +20,9 @@ Tarayıcı ──► Nginx (web, :8080) ──/api──► ASP.NET Core 8 API (
 | Arayüz | React 18 + TypeScript, Vite 5, Tailwind 3.4 (beyaz + turuncu tema), TanStack Query 5, React Router 6, Recharts (animasyon kapalı) |
 | Dağıtım | Docker Compose (db, api, web), Nginx `/api` proxy, GitHub Actions CI (test + build + docker) |
 
-**Roller:** Admin (yalnızca yönetim paneli) · AdminInstructor (kendi dersleri + panel; başka derslere erişemez) · Instructor (kendi dersleri).
+**Roller (yönergeye göre, 18.11.2026):** Admin = Dekanlık Yönetimi (yönetim paneli, fakültesini salt okuma görür) · AdminInstructor = Dekanlık + Öğretim Elemanı · DepartmentHead = Bölüm Başkanı (`/bolum`, kendi bölümü salt okuma, ders/öğretim elemanı atama, Bologna aktarımı) · Instructor = Öğretim Elemanı. Derste `CourseInstructor.Role`: Sorumlu ya da Yardımcı (yardımcı sınav/not/rapor yapar, yardımcı atayamaz, ders bilgisi değiştiremez). Okuma/yazma ayrımı: `CourseAccessService.CanViewAsync` / `CanAccessAsync`; kararlar `Logic/AccessRules.cs`.
 **Kimlik:** JWT (`nameid`, `role`, `mcp` = şifre değiştirmeli). `MustChangePasswordMiddleware`, girişte hız sınırı (20/dk).
-**Şifre kuralı:** e-posta @ öncesi + personel no + `*` (ilk şifre ve sıfırlama).
+**Şifre kuralı (18.11.2026):** eski "e-posta öneki + personel no + *" kuralı kaldırıldı (yönerge tahmin edilebilir şifreyi yasaklıyor). Yeni kullanıcı ve onaylanan sıfırlamada 12 karakterlik rastgele geçici şifre üretilir, yöneticiye bir kez gösterilir; ilk girişte değiştirilir (en az 8 karakter, harf + rakam). Boş veritabanında ilk kurulum şifreleri API günlüğüne bir kez yazılır.
 
 ### Temel akış
 Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendirme) → 5 adımlı sihirbaz → Sonuç raporu (+ Excel) → Dönem harf notları.
@@ -176,6 +176,16 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 41. **3. adımda eşleşmeyen optik kaydı uyarısı (28.10.2026):** "Kaydet ve İlerle"ye basıldığında hiçbir öğrenciye atanmamış optik kaydı varsa onay penceresi açılır: kayıtların listesi (numara · ad · kitapçık), "değerlendirmeye alınmaz" uyarısı ve optik kaydı olmayan (G sayılacak) öğrenci sayısı. "Geri dön, eşleştir" / "Yine de devam et". Yalnızca `Step3Matching.tsx`.
    - **Tek seferlik veri düzeltmesi:** `SchemaUpgrade.OneTimeFixes` + `__SchemaMarkers` tablosu (her düzeltme yalnızca bir kez). "2026-10-22-open-ended-absent": açık uçlu sınavlarda puanı tamamen 0, bonusu 0, elle düzeltmesi olmayan kayıtlar G yapıldı (eski veride elle 0 ile boş ayırt edilemediğinden bilerek 0 girilenler de G olur; kullanıcı gerekirse yeniden 0 girer).
 
+42. **Yönerge uyum çalışması (18.11.2026):** Kullanıcı `Sinav_Basarisi_Analiz_Degerlendirme_Sistemi_Yonerge.pdf`'i verdi; eksikler çıkarıldı ve 6 Sonnet alt ajanıyla (ayrı git dallarında) giderildi, dallar birleştirildi. Test: 267 xUnit + `tests/kabul/kabul_testleri.py` (yönergenin 8. bölümündeki 9 kabul kriteri, boş veritabanında 9/9 geçti). Eski sürüm veritabanı (30 öğrenci, vize + final) yeni kodla açılıp denendi: veri kaybı yok, dönem notları birebir aynı.
+   - **Roller ve organizasyon:** `Faculty`, `Department`, Bölüm Başkanı rolü, yardımcı öğretim elemanı (`/api/courses/{id}/assistants`), bölüm paneli `/bolum` (dersler, tamamlanma durumu, öğretim elemanı atama, kullanıcılar, şifre talepleri, Bologna, bölüm raporu, işlem kayıtları). Akademik dönem aç/kapat/arşivle (`AcademicTerm`, yönetim paneli "Dönemler"); kapalı/arşivli dönemde yazma 409 `TERM_CLOSED` (`TermGuard`). Rastgele geçici şifreler. Denetim kaydı `AuditLog` + `AuditService` (kullanıcı/rol/şifre, yardımcı, dönem, not, cevap anahtarı, çıktı eşleştirmesi, Bologna, kesinleştirme, iyileştirme, YZ), panelde "İşlem Kayıtları".
+   - **Sınav süreci:** yeni bileşenler Proje/Ödev/Uygulama/Kısa sınav (birden fazla olabilir), karma sınav (`ExamMethod.Mixed`: ilk K soru optik, kalanı açık uçlu), çoktan seçmelide soru başına puan. Şüpheli (bulanık) eşleşmeler artık onaysız uygulanmaz; hatalı numaralı optik kayıtları ayrı listelenir; eski verideki onaysız bulanık eşleşmeler tamamlanmamış sınavlarda öneriye çevrildi. Not değişikliği geçmişi `GradeChange` (eski/yeni, kullanıcı, tarih, gerekçe; tamamlanmış sınavda gerekçe zorunlu) ve toplu değişikliği geri alma (`.../grade-changes/{batchId}/undo`).
+   - **Sürümlü kurallar:** derse özel değerlendirme planı (`CourseEvaluationPlan`, ders sayfasında "Değerlendirme planı"); ağırlık/harf aralığı/bütünleme kuralı `RuleVersion` ile yürürlük dönemli; dönem notlarını kesinleştirme (`TermResultSnapshot`), kesinleşmiş dönem yeni ayarlardan etkilenmez. Optik şablonun kopyası sınavda saklanır (`Exam.OpticalLayoutJson`). Dönem Excel'inde bileşen sütunları, dönem puanı, harf, Geçti/Kaldı var.
+   - **YZ ve Bologna:** Bologna'dan ders (yarıyıl, kredi, AKTS) ve çıktı getirme, eski/yeni karşılaştırma ve onaylı uygulama (yönetim paneli ve bölüm paneli "Bologna"); çıktılar sürümlü (`LearningOutcome.Version/IsActive`), tamamlanmış sınavlar eski sürüme bağlı kalır. Soru–çıktı eşleştirmesinde birincil/ikincil, ağırlık (soru başına toplam 1), gerekçe, kaynak, onay; çıktı başarısı ağırlıklı (`Logic/OutcomeCalculator.cs`, çift sayım yok; bu yüzden eski sınavlarda çıktı yüzdeleri biraz değişti), ayarlanabilir eşik, "Ölçülmedi/Yetersiz veri". Soru dosyasından (PDF/Word) YZ ile cevap anahtarı çıkarma, öğretim elemanı onayı olmadan anahtar kesinleşmez. Yapılandırılmış iyileştirme önerileri gerçek istatistikle doğrulanır (`SuggestionValidator`), kabul/düzenle/reddet + "Kendi değerlendirmem". `AiRequestLog` (model ve sürüm), `Anonymizer` (YZ'ye kimlik gitmez), YZ aç/kapa (yönetim paneli "Yapay Zekâ").
+   - **Analiz ve raporlar:** katılım, geçme oranı, harf dağılımı, madde analizi (p, D, r_pbis; 20 altı katılımda "Yetersiz veri"), açık uçlu puan dağılımı, öğrenci çıktı başarısı, yüksek/orta/düşük örnek kâğıtlar. PDF (QuestPDF, DejaVu font) / Word (OpenXml) / Excel indirme: sınav, öğrenci performansı (kimlik maskeli), çıktı, iyileştirme, dönem raporu, bölüm raporu, fakülte raporu (yönetim paneli "Fakülte Raporu"); değerler ekrandaki DTO'dan. Önceki dönemlerle karşılaştırma (dönem sayfası; değişen çıktı tanımları işaretli). Soru bankası (`/ders/:id/soru-bankasi`) ve MÜDEK sürekli iyileştirme kayıtları (`/ders/:id/iyilestirme`); program çıktısı tabloları ileriye dönük boş.
+   - **Yedekleme:** docker-compose `backup` hizmeti (her gün 02:30, 14 gün saklar, `./yedekler`), `yedekle.bat`, `geri-yukle.bat`, yönetim paneli "Yedekler" (son yedek 36 saatten eskiyse uyarı). CI'ya `acceptance` işi eklendi.
+   - Kodda alan etiketleri: `// [ROLLER]`, `[SINAV]`, `[YZ]`, `[RAPOR]`, `[RAPOR2]`, `[KABUL]`; yeni varlıklar `Domain/<Alan>Entities.cs`, DTO'lar `Dtos/<Alan>Dtos.cs`.
+   - Bilinen sınırlar: arayüz Playwright ile göz kontrolünden geçti ama tüm yeni ekranlar tek tek tıklanarak denenmedi; Docker'daki `backup` hizmeti çalıştırılarak denenmedi; dönem sonu çıktı başarısına bütünleme de ayrı sınav olarak girer; bölüm/fakülte raporu çok derste yavaşlayabilir.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.
@@ -185,7 +195,6 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
 - Gemini API anahtarı kullanıcı tarafından `.env` dosyasına girilecek (gerçek Gemini ile henüz denenmedi; sahte sunucuyla denendi).
 
 ### Kullanıcıya önerilen, cevap bekleyenler
-- **Dönem Excel'i** (`TermService.ToExcel`) eski sütunlarla: Bütünleme sütunu yalnızca bütünleme varsa; dönem puanı ve Geçti/Kaldı sütunu yok. İstenirse eklenecek.
 - **DC harfi** katsayı 1,5 → "Geçti" sayılıyor; okulda "koşullu geçer" ayrı gösterilmeli mi sorulmadı/cevaplanmadı.
 - **Rapor sayfası yazdırması:** Puan dağılımı + Soru bazlı başarı grafikleri kağıtta alt alta; yan yana yapma önerildi (dönem sayfasındaki `usePrinting` yöntemiyle).
 - **Excel "Sınavın değerlendirmesi" kutusu:** kullanıcının "çıktı tablosu 2x ise değerlendirme 1x" isteği **aynı yükseklik** olarak yorumlandı; yarı yükseklik kastedildiyse düzeltilecek.
@@ -227,7 +236,7 @@ proje/
 │  │  └─ Controllers/
 │  │     ├─ AuthController.cs  CoursesController.cs  ExamsController.cs
 │  │     ├─ ReportsController.cs  AdminController.cs
-│  └─ SinavDegerlendirme.Tests/   LogicTests.cs + AutoMatchTests.cs (67 xUnit testi)
+│  └─ SinavDegerlendirme.Tests/   LogicTests.cs + AutoMatchTests.cs (+ Roles/Sinav/Yz/Rapor/Rapor2/Kabul testleri; toplam 267)
 ├─ frontend/
 │  ├─ Dockerfile  nginx.conf  vite.config.ts  tailwind.config.js
 │  ├─ public/selcuk-logo.svg
@@ -256,12 +265,13 @@ proje/
 ## 4. Çalışma düzeni (yeni sohbet için)
 
 - **Kullanıcının bilgisayarı:** `C:\Users\Emre\Desktop\proje` (Windows, Docker Desktop kurulu). Değişiklik görmek için `guncelle.bat`.
-- **Site:** http://localhost:8080 · Varsayılan hesaplar: `admin@selcuk.edu.tr` / `admin00001*`, `ogretim@selcuk.edu.tr` / `ogretim12345*` (ilk girişte şifre değiştirilir).
+- **Site:** http://localhost:8080 · Mevcut veritabanındaki hesaplar aynen kalır. Yeni (boş) kurulumda `admin@selcuk.edu.tr` ve `ogretim@selcuk.edu.tr` için rastgele geçici şifreler API günlüğüne bir kez yazılır (`docker compose logs api`); kaybolursa `sifre-sifirla.sql`.
 - **GitHub:** https://github.com/EmreToplu/MuhendislikTasarimi-233311076 (eski ad `m-hendisliktasarimi-233311076` yönlendirir).
 - **Commit kuralı:** yazar ve gönderen **yalnızca Emre Toplu <topluemre@outlook.com>**. Claude ortak yazar / oturum satırı **eklenmeyecek**.
 - **Her istekten sonra commit + push zorunlu** (kullanıcı talebi, 21.10.2026). Bilgisayardaki `proje` klasörü git deposu değil (`.git` yok): depo bulutta klonlanır (`main`), klasördeki değişen dosyalar md5 ile karşılaştırılıp üzerine kopyalanır, `dotnet test` + `tsc` çalıştırılır, Emre Toplu adına commit atılıp `main`'e push edilir. `Kaynak/proje_promt.txt` ve `.exe` dosyaları depoya girmez.
 - **Tasarım tercihi:** sade, modern, profesyonel; beyaz ana renk, turuncu vurgu, abartısız. Grafik çubukları gök mavisi `#60a5fa`, düşük/kalan kırmızı `#dc2626`.
 - **Büyük yeniden tasarımlarda** kullanıcı önce basit kutulu **3 taslak** görüp seçmek istiyor; seçimden sonra uygulanır. Renk gibi tercihlerde seçenek sunulması beğenildi.
+- **Kabul testleri:** `python tests/kabul/kabul_testleri.py --base http://localhost:5000 --api-log <api günlüğü>` (boş veritabanı ister; README'de anlatıldı).
 - **Doğrulama yöntemi (bu sohbette kullanılan):** bulutta `npm ci` + `npx tsc --noEmit`; `dotnet test`; arayüz ekranları sahte veriyle (api.get'i taklit eden küçük önizleme sayfası + Vite + Playwright/Chromium) ekran görüntüsü/PDF alınarak; Excel çıktısı yerel PostgreSQL'e örnek veri yükleyip `ExcelReportService` ile üretilip LibreOffice'le PDF'e çevrilerek. Kullanıcının bilgisayarında `npm install` çalıştırılmamalı (kullanıcı durdurdu).
 - **Dosya düzenleme:** kullanıcının klasöründeki dosyalar doğrudan (cihaz kabuğu) düzenlenir; Windows dosyaları LF satır sonlu.
 - **Kullanıcı beklentisi:** işleri kullanıcıyı uğraştırmadan yapmak; anlaşılmayan yer varsa önce sormak.
