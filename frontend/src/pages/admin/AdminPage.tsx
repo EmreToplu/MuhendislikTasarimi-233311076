@@ -11,6 +11,7 @@ import AuditTab from "./AuditTab";
 import BolognaTab from "./BolognaTab"; // [YZ]
 import YzSettingsTab from "./YzSettingsTab"; // [YZ]
 import FacultyReportTab from "./FacultyReportTab"; // [RAPOR2]
+import BackupsTab from "./BackupsTab"; // [KABUL]
 
 const TABS = [
   { id: "sifre", title: "Şifre Sıfırlama", Component: PasswordRequestsTab },
@@ -24,6 +25,7 @@ const TABS = [
   { id: "islem", title: "İşlem Kayıtları", Component: AuditTab },
   { id: "bologna", title: "Bologna", Component: BolognaTab }, // [YZ]
   { id: "yz", title: "Yapay Zekâ", Component: YzSettingsTab }, // [YZ]
+  { id: "yedek", title: "Yedekler", Component: BackupsTab }, // [KABUL]
 ] as const;
 
 export default function AdminPage() {

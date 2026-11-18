@@ -64,6 +64,11 @@ public static class SchemaUpgrade
         )
         """,
         "CREATE INDEX IF NOT EXISTS \"IX_GradeChanges_ExamId_StudentNo\" ON \"GradeChanges\" (\"ExamId\", \"StudentNo\")",
+        // [KABUL] Not değişikliklerinin toplu geri alınması: toplu değişiklik kimliği
+        "ALTER TABLE \"GradeChanges\" ADD COLUMN IF NOT EXISTS \"BatchId\" uuid NULL",
+        "ALTER TABLE \"GradeChanges\" ADD COLUMN IF NOT EXISTS \"UndoOfBatchId\" uuid NULL",
+        // Eski satırlar: aynı sınav + kullanıcı + zaman damgası = tek toplu değişiklik (deterministik kimlik)
+        "UPDATE \"GradeChanges\" SET \"BatchId\" = md5(\"ExamId\"::text || '|' || \"UserId\"::text || '|' || \"At\"::text)::uuid WHERE \"BatchId\" IS NULL",
         // [SINAV] Ders değerlendirme planı
         """
         CREATE TABLE IF NOT EXISTS "CourseEvaluationPlans" (
@@ -384,6 +389,8 @@ public static class SchemaUpgrade
 
         // [ROLLER] fakülte/bölüm/dönem taşıması
         await RolesMigration.RunAsync(db, logger);
+        // [KABUL] eski sürümden kalan onaysız bulanık eşleşmeler
+        await KabulMigration.RunAsync(db, logger);
 
         // Eski sürümdeki tekli proje notunu yeni proje listesine taşı
         var legacy = await db.Exams

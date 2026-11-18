@@ -45,6 +45,18 @@ public class SinavController : ControllerBase
     public async Task<List<GradeChangeDto>> GradeChanges(int id, [FromQuery] string? studentNo)
         => await _exams.GetChangesAsync(await _access.GetExamForViewAsync(User, id), studentNo);
 
+    /// <summary>
+    /// [KABUL] Bir toplu not değişikliğini geri alır (gerekçe zorunlu). Alanlar sonradan yeniden değiştiyse 409 UNDO_CONFLICT;
+    /// proje değişikliği içeriyorsa 400 UNDO_UNSUPPORTED. Kapalı dönemde TERM_CLOSED.
+    /// </summary>
+    [HttpPost("exams/{id:int}/grade-changes/{batchId:guid}/undo")]
+    public async Task<UndoGradeChangeResultDto> UndoGradeChange(int id, Guid batchId, UndoGradeChangeRequest req)
+    {
+        var exam = await _access.GetExamAsync(User, id, ExamService.IncludeAll);
+        await _terms.EnsureWritableAsync(exam.CourseId);
+        return await _exams.UndoGradeChangeAsync(exam, batchId, req.Reason, User);
+    }
+
     /// <summary>Saklanan optik dosyayı sınavın şablon kopyasıyla (yoksa aktif şablonla) yeniden ayrıştırır.</summary>
     [HttpPost("exams/{id:int}/optical/reparse")]
     public async Task<IActionResult> Reparse(int id)

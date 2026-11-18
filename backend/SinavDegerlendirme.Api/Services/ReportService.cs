@@ -25,7 +25,10 @@ public class ReportService
         // [YZ] Rapor, sınavın bağlı olduğu çıktı sürümünü gösterir: etkin sürümler + bu sınavda onaylı bağlantısı olan eski sürümler
         var allOutcomes = await _db.LearningOutcomes.Where(o => o.CourseCode == exam.Course.Code).ToListAsync();
         var linkedIds = exam.QuestionOutcomes.Where(q => q.ApprovedAt != null).Select(q => q.LearningOutcomeId).ToHashSet();
-        var outcomes = allOutcomes.Where(o => o.IsActive || linkedIds.Contains(o.Id)).ToDictionary(o => o.Id);
+        // [KABUL] Sınav eski bir çıktı sürümüne bağlıysa, aynı kodun sonradan açılan (Bologna) yeni sürümü bu sınavın raporuna girmez;
+        // böylece tamamlanmış/arşivdeki sınavın raporu Bologna güncellemesinden sonra da aynı kalır.
+        var supersededCodes = allOutcomes.Where(o => !o.IsActive && linkedIds.Contains(o.Id)).Select(o => o.Code).ToHashSet();
+        var outcomes = allOutcomes.Where(o => linkedIds.Contains(o.Id) || (o.IsActive && !supersededCodes.Contains(o.Code))).ToDictionary(o => o.Id);
         var settings = await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync();
         var recs = exam.OpticalRecords.ToDictionary(r => r.Id);
         var present = exam.Results.Where(r => !r.Absent).ToList();

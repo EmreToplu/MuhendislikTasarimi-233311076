@@ -11,6 +11,11 @@ export interface GradeChange {
   userName: string;
   at: string;
   reason: string | null;
+  // [KABUL] toplu değişiklik (bir kaydetme işlemi) bilgisi
+  batchId?: string | null;
+  batchSize?: number;
+  isUndo?: boolean;
+  undone?: boolean;
 }
 
 export interface EvaluationPlan {

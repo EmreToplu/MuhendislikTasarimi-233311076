@@ -37,6 +37,39 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  acceptance:
+    name: Kabul testleri
+    runs-on: ubuntu-latest
+    needs: [backend]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kabul_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: dotnet publish backend/SinavDegerlendirme.Api -c Release -o "$RUNNER_TEMP/api"
+      - name: API'yi bos veritabaniyla baslat
+        run: |
+          cd "$RUNNER_TEMP/api"
+          ASPNETCORE_URLS=http://localhost:5400 ASPNETCORE_ENVIRONMENT=Production \
+          ConnectionStrings__Default="Host=localhost;Port=5432;Database=kabul_ci;Username=postgres;Password=postgres" \
+          Jwt__Key=ci-kabul-anahtari-en-az-32-karakter-0123456789 \
+          nohup dotnet SinavDegerlendirme.Api.dll --no-launch-profile > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fs http://localhost:5400/api/health >/dev/null 2>&1 && break; curl -s http://localhost:5400/ >/dev/null 2>&1 && break; sleep 2; done
+      - run: python3 tests/kabul/kabul_testleri.py --base http://localhost:5400 --api-log "$RUNNER_TEMP/api.log" --skip-unit
+      - if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/api.log"
+
   docker:
     name: Docker imajları
     runs-on: ubuntu-latest

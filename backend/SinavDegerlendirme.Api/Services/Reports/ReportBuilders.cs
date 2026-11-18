@@ -127,7 +127,7 @@ public static class ReportBuilders
     private static IEnumerable<ReportBlock> OutcomeBlocks(ReportDto r)
     {
         if (r.Outcomes.Count == 0) yield break;
-        var extras = (r.OutcomeExtras ?? new()).ToDictionary(e => e.Code);
+        var extras = (r.OutcomeExtras ?? new()).GroupBy(e => e.Code).ToDictionary(g => g.Key, g => g.First()); // aynı kod iki sürümde olabilir
         yield return new TableBlock(null, new[] { "Çıktı", "Açıklama", "Sorular", "Ölçen soru", "Toplam puan", "Öğrenci", "Başarı %", "Durum" },
             r.Outcomes.Select(o =>
             {
