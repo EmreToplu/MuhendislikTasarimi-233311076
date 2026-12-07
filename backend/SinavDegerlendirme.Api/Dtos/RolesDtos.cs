@@ -18,6 +18,8 @@ public record SaveFacultyRequest(string Name, string? Code);
 public record SaveDepartmentRequest(string Name, string? Code, string? BolognaUrl = null);
 /// <summary>[ROLLER] Bologna'dan çekilmiş bölüm ders kataloğu satırı.</summary>
 public record DepartmentCatalogDto(string Code, string Name, int CurriculumSemester, double Ects, string CourseType, string Coordinator);
+/// <summary>Bölüm ders kataloğu: veritabanındaki kayıtlar ve son Bologna aktarım zamanı.</summary>
+public record DepartmentCatalogResponse(int DepartmentId, string DepartmentName, string? BolognaUrl, DateTime? SyncedAt, List<DepartmentCatalogDto> Courses);
 public record SetHeadRequest(int? UserId);
 /// <summary>Bölüm başkanı atanabilecek kullanıcılar (öğretim elemanları).</summary>
 public record HeadCandidateDto(int UserId, string DisplayName, string Email, UserRole Role, int? DepartmentId);

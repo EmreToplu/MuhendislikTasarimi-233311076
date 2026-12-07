@@ -21,12 +21,14 @@ public class DepartmentController : ControllerBase
     private readonly AppDbContext _db;
     private readonly CourseAccessService _access;
     private readonly AuditService _audit;
+    private readonly BolognaCatalogService _catalog;
 
-    public DepartmentController(AppDbContext db, CourseAccessService access, AuditService audit)
+    public DepartmentController(AppDbContext db, CourseAccessService access, AuditService audit, BolognaCatalogService catalog)
     {
         _db = db;
         _access = access;
         _audit = audit;
+        _catalog = catalog;
     }
 
     private async Task<Subject> EnsureViewerAsync()
@@ -57,6 +59,31 @@ public class DepartmentController : ControllerBase
         else if (s.FacultyId != null) q = q.Where(d => d.FacultyId == s.FacultyId);
         var depts = await q.OrderBy(d => d.Name).ToListAsync();
         return depts.Select(d => new DepartmentDto(d.Id, d.FacultyId, d.Name, d.Code, d.HeadUserId, null, 0, 0)).ToList();
+    }
+
+    /// <summary>Bölümün veritabanındaki Bologna ders kataloğu (başkan: kendi bölümü; dekanlık: departmentId).</summary>
+    [HttpGet("catalog")]
+    public async Task<DepartmentCatalogResponse> Catalog([FromQuery] int? departmentId)
+    {
+        var s = await EnsureViewerAsync();
+        var dept = await ResolveAsync(s, departmentId);
+        return await _catalog.ReadAsync(dept);
+    }
+
+    /// <summary>Bölüm başkanı: dekanlığın kaydettiği Bologna "Dersler" adresinden ders kodlarını ve adlarını çeker, kataloğu yeniler.</summary>
+    [HttpPost("bologna-sync")]
+    public async Task<DepartmentCatalogResponse> SyncBologna()
+    {
+        var s = await EnsureViewerAsync();
+        if (s.Role != UserRole.DepartmentHead) throw ApiException.Forbidden("Bologna'dan ders getirme işlemini bölüm başkanı yapar.");
+        var dept = await ResolveAsync(s, null);
+        if (string.IsNullOrWhiteSpace(dept.BolognaUrl))
+            throw ApiException.BadRequest("Bu bölüm için kayıtlı bir Bologna adresi yok. Dekanlıktan bölüm kaydına adresi eklemesini isteyin.");
+        var rows = await _catalog.FetchAsync(dept.BolognaUrl);
+        await _catalog.ReplaceCatalogAsync(dept, dept.BolognaUrl, rows);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", dept.Id.ToString(), null, new { dept.BolognaUrl, Courses = rows.Count }, "Bologna'dan dersler getirildi", dept.Id);
+        return await _catalog.ReadAsync(dept);
     }
 
     [HttpGet("overview")]

@@ -7,6 +7,7 @@ import { CoursesView } from "./DepartmentPage";
 import UsersTab from "./admin/UsersTab";
 import PasswordRequestsTab from "./admin/PasswordRequestsTab";
 import BolognaTab from "./admin/BolognaTab";
+import DepartmentCatalogSection from "./admin/DepartmentCatalogSection";
 
 type Tab = "dersler" | "hesaplar" | "sifre" | "bologna";
 const TABS: { id: Tab; title: string }[] = [
@@ -55,7 +56,15 @@ export default function BolumYonetimiPage() {
       {tab === "dersler" && (overview.isLoading ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} allowAssign />)}
       {tab === "hesaplar" && <UsersTab />}
       {tab === "sifre" && <PasswordRequestsTab />}
-      {tab === "bologna" && <BolognaTab />}
+      {tab === "bologna" && (
+        <div className="space-y-10">
+          <DepartmentCatalogSection />
+          <div>
+            <h2 className="mb-3">Ders öğrenme çıktıları (Bologna CSV karşılaştırması)</h2>
+            <BolognaTab />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

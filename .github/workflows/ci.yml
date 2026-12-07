@@ -58,6 +58,11 @@ jobs:
           dotnet-version: "8.0.x"
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: dotnet publish backend/SinavDegerlendirme.Api -c Release -o "$RUNNER_TEMP/api"
+      - name: Ornek Bologna sayfasini yerelde sun
+        run: |
+          echo "127.0.0.1 bologna.selcuk.edu.tr" | sudo tee -a /etc/hosts
+          cd tests/kabul/veri/bologna && sudo nohup python3 -m http.server 80 > "$RUNNER_TEMP/bologna.log" 2>&1 &
+          for i in $(seq 1 20); do curl -fs http://bologna.selcuk.edu.tr/tr/Dersler/teknoloji-bilgisayar_muhendisligi-bilgisayar_muhendisligi-lisans >/dev/null && break; sleep 1; done
       - name: API'yi bos veritabaniyla baslat
         run: |
           cd "$RUNNER_TEMP/api"
@@ -67,6 +72,8 @@ jobs:
           nohup dotnet SinavDegerlendirme.Api.dll --no-launch-profile > "$RUNNER_TEMP/api.log" 2>&1 &
           for i in $(seq 1 60); do curl -fs http://localhost:5400/api/health >/dev/null 2>&1 && break; curl -s http://localhost:5400/ >/dev/null 2>&1 && break; sleep 2; done
       - run: python3 tests/kabul/kabul_testleri.py --base http://localhost:5400 --api-log "$RUNNER_TEMP/api.log" --skip-unit
+        env:
+          KABUL_BOLOGNA_URL: http://bologna.selcuk.edu.tr/tr/Dersler/teknoloji-bilgisayar_muhendisligi-bilgisayar_muhendisligi-lisans
       - if: failure()
         run: tail -n 100 "$RUNNER_TEMP/api.log"
 

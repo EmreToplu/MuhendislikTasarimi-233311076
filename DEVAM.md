@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 07.12.2026: Bologna ders kataloğu, 44. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: bölüm başkanı Bologna'dan ders getirir, 45. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -201,6 +201,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Doğrulama: gerçek sayfa dosyası (8 dönem, 118 ders: 44 zorunlu, 74 seçmeli) ayrıştırıldı; yerel sahte sunucuyla oluşturma, yenileme ve hatalı adres uçtan uca denendi. Canlı siteye bu sandbox'tan erişilemediği için canlı indirme ortamda ayrıca denenmeli.
    - **Hesap sıfırlama betiği** (`kullanici-sifirla.sql`, depoya girmez): tüm kullanıcıları siler; dekan, bölüm başkanı, öğretim elemanı ve yardımcı için birer hesap açar (BCrypt özetleri, düz şifre yok). Test veritabanında çalıştırılıp dört girişin rolleri doğrulandı.
    - Toplam 278 test (267 + 11 Bologna).
+45. **Bologna kataloğu bölüm başkanında; kabul testleri yeni rollere göre (08.12.2026):**
+   - Bölüm Yönetimi > "Bologna'dan dersleri getir" sekmesinin üstünde "Bölüm ders kataloğu": başkan düğmeyle dekanlığın kaydettiği adresten dersleri çeker (`POST api/department/bologna-sync`, yalnızca başkan, kendi bölümü); liste veritabanından okunur (`GET api/department/catalog`). Eski CSV öğrenme çıktısı karşılaştırması aynı sekmede altta kaldı.
+   - Dekanlıkta bölüm satırındaki "Yenile" ve `admin/departments/{id}/bologna-sync` kaldırıldı. "Ders kataloğu" her bölümde görünür ve her açılışta veritabanından okur (`GET departments/{id}/catalog` artık bölüm adı, adres ve son aktarım zamanıyla döner). Katalog yalnızca bölüm oluşturma/adres değişikliğinde (dekan) ve başkanın düğmesiyle güncellenir.
+   - CI kabul testleri 722b81d'den beri kırmızıydı: bölüm oluşturmada adres gönderilmiyordu ve dekan artık hesap açamıyor. Kurulum: ilk kurulumdaki `ogretim@` geçici başkan atanır, iki başkan adayını açar; dekan onları A/B başkanı atar; başkanlar kendi bölümlerinin hesaplarını açar (yardımcı `Assistant` rolüyle). CI'da `bologna.selcuk.edu.tr` yerel sunucuya yönlenir (`tests/kabul/veri/bologna`, 3 ders), adres `KABUL_BOLOGNA_URL` ile verilir. Yerelde 9/9 geçti.
+   - Bilinen eksik: yeni bir bölüme dekan doğrudan hesap açamaz; fakültede mevcut bir öğretim elemanını başkan atar (atama onu bölüme taşır).
+   - Not: CI günlüğü ilk kurulum geçici şifrelerini yazdırıyor (test veritabanı, kalıcı değil).
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

@@ -143,29 +143,12 @@ public class OrganizationController : ControllerBase
         return (await DepartmentDtosAsync(dept.FacultyId)).First(d => d.Id == id);
     }
 
-    /// <summary>Kayıtlı Bologna adresinden ders kataloğunu yeniden çeker (dekan).</summary>
-    [HttpPost("admin/departments/{id:int}/bologna-sync")]
-    public async Task<DepartmentDto> SyncBologna(int id)
-    {
-        var s = await EnsureDeanAsync();
-        var dept = await _db.Departments.FirstOrDefaultAsync(d => d.Id == id) ?? throw ApiException.NotFound("Bölüm bulunamadı.");
-        if (s.FacultyId != null && dept.FacultyId != s.FacultyId) throw ApiException.Forbidden("Yalnızca kendi fakültenizdeki bölümleri güncelleyebilirsiniz.");
-        if (string.IsNullOrWhiteSpace(dept.BolognaUrl)) throw ApiException.BadRequest("Bu bölüm için kayıtlı bir Bologna adresi yok. Bölümü düzenleyip adresi girin.");
-        var rows = await _catalog.FetchAsync(dept.BolognaUrl);
-        await _catalog.ReplaceCatalogAsync(dept, dept.BolognaUrl, rows);
-        await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), null, new { dept.BolognaUrl, Courses = rows.Count }, "Bologna kataloğu yenilendi", id);
-        return (await DepartmentDtosAsync(dept.FacultyId)).First(d => d.Id == id);
-    }
-
     /// <summary>Bölümün Bologna ders kataloğu (ders formunda kod seçimi ve bölüm yönetimi için).</summary>
     [HttpGet("departments/{id:int}/catalog")]
-    public async Task<List<DepartmentCatalogDto>> Catalog(int id)
+    public async Task<DepartmentCatalogResponse> Catalog(int id)
     {
-        return await _db.DepartmentCatalogCourses.AsNoTracking().Where(c => c.DepartmentId == id)
-            .OrderBy(c => c.CurriculumSemester).ThenBy(c => c.Code)
-            .Select(c => new DepartmentCatalogDto(c.Code, c.Name, c.CurriculumSemester, c.Ects, c.CourseType, c.Coordinator))
-            .ToListAsync();
+        var dept = await _db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id) ?? throw ApiException.NotFound("Bölüm bulunamadı.");
+        return await _catalog.ReadAsync(dept);
     }
 
     /// <summary>Bölüm başkanı atama (kullanıcının rolü DepartmentHead olur) ya da userId boşsa başkanı kaldırma.</summary>

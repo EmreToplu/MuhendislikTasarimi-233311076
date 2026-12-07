@@ -1,13 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using SinavDegerlendirme.Api.Data;
 using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Dtos;
 using SinavDegerlendirme.Api.Logic;
 
 namespace SinavDegerlendirme.Api.Services;
 
 /// <summary>
 /// [ROLLER] Bölümün Bologna "Dersler" sayfasını çeker, ders kataloğunu (kod, ad, dönem, AKTS, tür, koordinatör) bölüm kaydına yazar.
-/// Yeni bölüm oluşturulurken ve dekan "Bologna'dan yenile" dediğinde çalışır. Mevcut dersler (Courses) değiştirilmez.
+/// Dekan bölümü oluştururken ya da adresini değiştirirken, bölüm başkanı "Bologna'dan dersleri getir" dediğinde çalışır. Mevcut dersler (Courses) değiştirilmez.
 /// </summary>
 public class BolognaCatalogService
 {
@@ -64,5 +65,15 @@ public class BolognaCatalogService
                 DepartmentId = dept.Id, Code = r.Code, Name = r.Name, CurriculumSemester = r.CurriculumSemester,
                 Ects = r.Ects, CourseType = r.CourseType, Coordinator = r.Coordinator, SyncedAt = now
             });
+    }
+
+    /// <summary>Bölümün veritabanındaki ders kataloğu (dönem, sonra kod sırasıyla).</summary>
+    public async Task<DepartmentCatalogResponse> ReadAsync(Department dept)
+    {
+        var rows = await _db.DepartmentCatalogCourses.AsNoTracking().Where(c => c.DepartmentId == dept.Id)
+            .OrderBy(c => c.CurriculumSemester).ThenBy(c => c.Code).ToListAsync();
+        DateTime? synced = rows.Count == 0 ? null : rows.Max(r => r.SyncedAt);
+        return new DepartmentCatalogResponse(dept.Id, dept.Name, dept.BolognaUrl, synced,
+            rows.Select(c => new DepartmentCatalogDto(c.Code, c.Name, c.CurriculumSemester, c.Ects, c.CourseType, c.Coordinator)).ToList());
     }
 }

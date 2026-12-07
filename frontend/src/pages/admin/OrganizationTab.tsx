@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { CatalogCourse, Department, HeadCandidate, Organization } from "../../api/rolesTypes";
+import type { Department, DepartmentCatalog, HeadCandidate, Organization } from "../../api/rolesTypes";
+import { CatalogInfo, CatalogTables } from "../../components/CatalogTables";
 import { ErrorText, Modal, Spinner } from "../../components/ui";
 import { errorText, useToast } from "../../components/feedback";
 
@@ -21,11 +22,6 @@ export default function OrganizationTab() {
   };
 
   const [catalogFor, setCatalogFor] = useState<Department | null>(null);
-  const sync = useMutation({
-    mutationFn: (d: Department) => api.post(`/admin/departments/${d.id}/bologna-sync`, {}),
-    onSuccess: () => { toast.success("Ders kataloğu Bologna'dan yenilendi."); refresh(); },
-    onError: (e) => toast.error(errorText(e)),
-  });
 
   const clearHead = useMutation({
     mutationFn: (d: Department) => api.put(`/admin/departments/${d.id}/head`, { userId: null }),
@@ -80,12 +76,7 @@ export default function OrganizationTab() {
                 <td>{d.courseCount}</td>
                 <td>{d.userCount}</td>
                 <td>
-                  {d.bolognaUrl ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button className="btn-outline btn-sm" onClick={() => setCatalogFor(d)}>Ders kataloğu</button>
-                      <button className="btn-outline btn-sm" disabled={sync.isPending} onClick={() => sync.mutate(d)}>Yenile</button>
-                    </div>
-                  ) : <span className="text-stone-400">Adres yok</span>}
+                  <button className="btn-outline btn-sm" onClick={() => setCatalogFor(d)}>Ders kataloğu</button>
                 </td>
                 <td className="text-right">
                   <div className="flex justify-end gap-2">
@@ -152,36 +143,23 @@ function DepartmentModal({ dept, onClose, onSaved }: { dept?: Department; onClos
   );
 }
 
+/** Dekanlık: bölümün ders kataloğu. Her açılışta veritabanından yeniden okunur. */
 function CatalogModal({ dept, onClose }: { dept: Department; onClose: () => void }) {
-  const cat = useQuery({ queryKey: ["dept-catalog", dept.id], queryFn: () => api.get<CatalogCourse[]>(`/departments/${dept.id}/catalog`) });
-  const rows = cat.data ?? [];
-  const semesters = Array.from(new Set(rows.map((r) => r.curriculumSemester))).sort((a, b) => a - b);
+  const cat = useQuery({
+    queryKey: ["dept-catalog", dept.id],
+    queryFn: () => api.get<DepartmentCatalog>(`/departments/${dept.id}/catalog`),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
+  });
   return (
     <Modal open title={`${dept.name} · ders kataloğu`} onClose={onClose}
       footer={<button className="btn-outline" onClick={onClose}>Kapat</button>}>
-      {cat.isLoading ? <Spinner /> : cat.error ? <ErrorText error={cat.error} /> : (
+      {cat.isLoading ? <Spinner /> : cat.error ? <ErrorText error={cat.error} /> : cat.data && (
         <div className="space-y-4">
-          <p className="text-xs text-stone-500">{rows.length} ders · kaynak: {dept.bolognaUrl}</p>
-          {semesters.map((s) => (
-            <div key={s}>
-              <div className="mb-1 text-sm font-semibold text-stone-700">{s}. dönem</div>
-              <table className="table">
-                <thead><tr><th>Kod</th><th>Ders adı</th><th>AKTS</th><th>Tür</th><th>Koordinatör</th></tr></thead>
-                <tbody>
-                  {rows.filter((r) => r.curriculumSemester === s).map((r) => (
-                    <tr key={r.code}>
-                      <td className="font-mono text-xs">{r.code}</td>
-                      <td>{r.name}</td>
-                      <td>{r.ects}</td>
-                      <td>{r.courseType}</td>
-                      <td className="text-xs">{r.coordinator}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ))}
-          {rows.length === 0 && <p className="py-6 text-center text-stone-500">Katalog boş. Bologna adresini kontrol edip yenileyin.</p>}
+          <CatalogInfo catalog={cat.data} />
+          <CatalogTables catalog={cat.data}
+            emptyText={cat.data.bolognaUrl ? "Katalog boş. Bölüm başkanı Bölüm Yönetimi'nden Bologna'dan dersleri getirdiğinde burada listelenir." : "Bu bölüm için Bologna adresi kayıtlı değil. Bölümü düzenleyip adresi girin."} />
         </div>
       )}
     </Modal>

@@ -293,9 +293,10 @@ def veri_dosyalari_uret():
 class Ctx:
     """Tum senaryolarin paylastigi kullanicilar, bolumler ve dersler (ilk kullanimda olusturulur)."""
 
-    def __init__(self, base, admin_password):
+    def __init__(self, base, admin_password, ogretim_password=None):
         self.base = base
         self.admin_password = admin_password
+        self.ogretim_password = ogretim_password
         self.suffix = uuid.uuid4().hex[:6]
         self.users = {}
         self._exams = {}
@@ -328,29 +329,43 @@ class Ctx:
         self.admin = admin
         sfx = self.suffix
         deps = {}
+        # Bolum olusturmak icin Bologna "Dersler" adresi zorunlu; sunucu adresi acip ders tablosunu okur.
+        # CI bu adresi yerel bir sunucuya yonlendirir (tests/kabul/veri/bologna); KABUL_BOLOGNA_URL ile degistirilebilir.
+        bologna = os.environ.get("KABUL_BOLOGNA_URL",
+                                 "https://bologna.selcuk.edu.tr/tr/Dersler/teknoloji-bilgisayar_muhendisligi-bilgisayar_muhendisligi-lisans")
         for key, name in (("A", "Kabul Bilgisayar Bolumu " + sfx), ("B", "Kabul Elektrik Bolumu " + sfx)):
-            deps[key] = ok(admin.post("/api/admin/departments", {"name": name}), "bolum olusturma")
+            deps[key] = ok(admin.post("/api/admin/departments", {"name": name, "bolognaUrl": bologna}), "bolum olusturma")
         self.dep = deps
 
-        def new_user(key, name, dep, role="Instructor"):
-            r = admin.post("/api/admin/users", {"fullName": name, "email": "%s.%s@kabul.test" % (key, sfx), "staffNo": "K%s%s" % (key, sfx),
-                                                 "role": role, "title": "Dr.", "departmentId": self.dep[dep]["id"]})
+        # Hesaplari yalnizca bolum baskani acar; dekanlik yalnizca mevcut bir ogretim elemanini baskan atar.
+        # Ilk kurulumdaki ornek ogretim elemani (ogretim@) A bolumune gecici baskan atanir ve iki baskan adayini acar.
+        try:
+            kurucu, kinfo = self.login("ogretim@selcuk.edu.tr", self.ogretim_password or GUCLU_SIFRE)
+        except Fail:
+            kurucu, kinfo = self.login("ogretim@selcuk.edu.tr", GUCLU_SIFRE)
+        ok(admin.put("/api/admin/departments/%d/head" % self.dep["A"]["id"], {"userId": kinfo["id"]}), "gecici baskan atama")
+        kurucu, _ = self.login("ogretim@selcuk.edu.tr", GUCLU_SIFRE)
+
+        def new_user(key, name, dep, by, role="Instructor"):
+            r = by.post("/api/admin/users", {"fullName": name, "email": "%s.%s@kabul.test" % (key, sfx), "staffNo": "K%s%s" % (key, sfx),
+                                              "role": role, "title": "Dr.", "departmentId": self.dep[dep]["id"]})
             j = ok(r, "kullanici olusturma " + key)
             api, u = self.login("%s.%s@kabul.test" % (key, sfx), j["initialPassword"])
             self.users[key] = {"api": api, "id": u["id"], "email": "%s.%s@kabul.test" % (key, sfx)}
 
-        new_user("hocaA1", "Hoca Bir (A bolumu)", "A")
-        new_user("hocaA2", "Hoca Iki (A bolumu)", "A")
-        new_user("yardimci", "Yardimci Hoca (A bolumu)", "A")
-        new_user("hocaB1", "Hoca Uc (B bolumu)", "B")
-        new_user("baskanA", "Baskan A (A bolumu)", "A")
-        new_user("baskanB", "Baskan B (B bolumu)", "B")
+        new_user("baskanA", "Baskan A (A bolumu)", "A", kurucu)
+        new_user("baskanB", "Baskan B (B bolumu)", "A", kurucu)
         ok(admin.put("/api/admin/departments/%d/head" % self.dep["A"]["id"], {"userId": self.users["baskanA"]["id"]}), "baskan A atama")
         ok(admin.put("/api/admin/departments/%d/head" % self.dep["B"]["id"], {"userId": self.users["baskanB"]["id"]}), "baskan B atama")
         # atamadan sonra rol degisti: yeniden giris
         for k in ("baskanA", "baskanB"):
             api, _ = self.login(self.users[k]["email"], GUCLU_SIFRE)
             self.users[k]["api"] = api
+        baskanA, baskanB = self.users["baskanA"]["api"], self.users["baskanB"]["api"]
+        new_user("hocaA1", "Hoca Bir (A bolumu)", "A", baskanA)
+        new_user("hocaA2", "Hoca Iki (A bolumu)", "A", baskanA)
+        new_user("yardimci", "Yardimci Hoca (A bolumu)", "A", baskanA, role="Assistant")
+        new_user("hocaB1", "Hoca Uc (B bolumu)", "B", baskanB)
 
         today = datetime.date.today()
         start = today.year if today.month >= 9 else today.year - 1
@@ -1051,11 +1066,13 @@ MADDELER = [
 SIRA = [1, 2, 4, 5, 6, 3, 7, 8, 9]
 
 
-def api_log_sifresi(path):
+def api_log_sifresi(path, email="admin@selcuk.edu.tr", zorunlu=True):
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         txt = f.read()
-    m = re.search(r"admin@selcuk\.edu\.tr\s*:\s*(\S+)", txt)
+    m = re.search(re.escape(email) + r"\s*:\s*(\S+)", txt)
     if not m:
+        if not zorunlu:
+            return None
         raise SystemExit("API gunlugunde ilk kurulum sifresi bulunamadi: " + path)
     return m.group(1)
 
@@ -1065,6 +1082,7 @@ def main():
     ap.add_argument("--base", default="http://localhost:5400")
     ap.add_argument("--admin-password", help="Ilk kurulum admin sifresi")
     ap.add_argument("--api-log", help="API gunlugu (ilk kurulum sifresi buradan okunur)")
+    ap.add_argument("--ogretim-password", help="Ilk kurulumdaki ornek ogretim elemani (ogretim@) sifresi")
     ap.add_argument("--only", help="Yalniz bu madde numaralari (virgullu), ornek: 1,4")
     ap.add_argument("--skip-unit", action="store_true", help="8. madde icin dotnet test calistirma")
     args = ap.parse_args()
@@ -1076,7 +1094,8 @@ def main():
 
     print("Kabul testleri -> %s" % args.base)
     try:
-        ctx = Ctx(args.base, pw)
+        ogr = args.ogretim_password or (api_log_sifresi(args.api_log, "ogretim@selcuk.edu.tr", False) if args.api_log else os.environ.get("KABUL_OGRETIM_PASSWORD"))
+        ctx = Ctx(args.base, pw, ogr)
     except Exception as e:
         print("KURULUM BASARISIZ: %s" % e)
         return 1
