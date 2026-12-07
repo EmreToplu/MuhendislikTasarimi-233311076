@@ -189,7 +189,32 @@ public class DepartmentController : ControllerBase
         var deptDto = new DepartmentDto(dept.Id, dept.FacultyId, dept.Name, dept.Code, dept.HeadUserId, head?.DisplayName, courseDtos.Count, people.Count);
         var pending = s.Role == UserRole.DepartmentHead && !all ? await PendingAsync(dept.Id, year, sem, courses) : new List<DeptCatalogPendingDto>();
         return new DeptOverviewDto(deptDto, dept.Faculty.Name, all ? "all" : year, years, courseDtos, people, s.Role == UserRole.DepartmentHead,
-            sem?.ToString() ?? "all", pending);
+            sem?.ToString() ?? "all", pending, await TermOptionsAsync(dept.Id));
+    }
+
+    /// <summary>İçinde bulunulan dönem: Eylül–Ocak Güz, Şubat–Haziran Bahar, Temmuz–Ağustos Yaz.</summary>
+    public static Semester CurrentSemester(DateTime? now = null)
+    {
+        var m = (now ?? DateTime.Now).Month;
+        return m >= 9 || m == 1 ? Semester.Guz : m <= 6 ? Semester.Bahar : Semester.Yaz;
+    }
+
+    /// <summary>Süzgeç seçenekleri: bölümde dersi ya da dönem kaydı olan yıl/dönemler, ayrıca içinde bulunulan yılın Güz ve Bahar'ı (yeniden eskiye).</summary>
+    private async Task<List<DeptTermOptionDto>> TermOptionsAsync(int deptId)
+    {
+        var counts = (await _db.Courses.Where(c => c.DepartmentId == deptId).GroupBy(c => new { c.AcademicYear, c.Semester })
+            .Select(g => new { g.Key.AcademicYear, g.Key.Semester, N = g.Count() }).ToListAsync())
+            .ToDictionary(x => (x.AcademicYear, x.Semester), x => x.N);
+        var keys = counts.Keys.ToHashSet();
+        foreach (var t in await _db.AcademicTerms.Where(t => t.DepartmentId == deptId).Select(t => new { t.Year, t.Semester }).ToListAsync())
+            keys.Add((t.Year, t.Semester));
+        var cur = CoursesController.CurrentAcademicYear();
+        keys.Add((cur, Semester.Guz));
+        keys.Add((cur, Semester.Bahar));
+        var curSem = CurrentSemester();
+        keys.Add((cur, curSem));
+        return keys.OrderByDescending(k => k.Item1).ThenByDescending(k => (int)k.Item2)
+            .Select(k => new DeptTermOptionDto(k.Item1, k.Item2, counts.GetValueOrDefault(k), k.Item1 == cur && k.Item2 == curSem)).ToList();
     }
 
     /// <summary>Güz döneminde tek, Bahar döneminde çift müfredat dönemindeki dersler okutulur; Yaz için katalogdan ders önerilmez.</summary>

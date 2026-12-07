@@ -59,7 +59,9 @@ public record DeptCourseDto(int Id, string Code, string Name, string AcademicYea
 public record DeptPersonDto(int UserId, string DisplayName, string Email, UserRole Role);
 public record DeptOverviewDto(DepartmentDto Department, string FacultyName, string Year, List<string> Years,
     List<DeptCourseDto> Courses, List<DeptPersonDto> People, bool CanAssign, string Semester = "all",
-    List<DeptCatalogPendingDto>? Pending = null);
+    List<DeptCatalogPendingDto>? Pending = null, List<DeptTermOptionDto>? Terms = null);
+/// <summary>Dönem süzgeci seçeneği: sistemde dersi ya da dönem kaydı olan (ve içinde bulunulan yılın Güz/Bahar) dönemler.</summary>
+public record DeptTermOptionDto(string Year, Semester Semester, int CourseCount, bool IsCurrent);
 /// <summary>
 /// [ROLLER] Bölüm kataloğunda olup seçili yıl/dönemde sistemde henüz açılmamış ders (Güz: tek, Bahar: çift müfredat dönemleri).
 /// Coordinator: Bologna'daki koordinatör adı; MatchedUserId: adı eşleşen bölüm hesabı (yoksa null).

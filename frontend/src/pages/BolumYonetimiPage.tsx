@@ -1,74 +1,86 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { DeptOverview } from "../api/rolesTypes";
 import { Spinner, ErrorText, PageHeader } from "../components/ui";
-import { CoursesView } from "./DepartmentPage";
+import DepartmentPage, { CoursesView } from "./DepartmentPage";
 import UsersTab from "./admin/UsersTab";
 import PasswordRequestsTab from "./admin/PasswordRequestsTab";
 import BolognaTab from "./admin/BolognaTab";
+import DepartmentCatalogSection from "./admin/DepartmentCatalogSection";
 import { useBolognaSyncStatus } from "../lib/bolognaSync";
 import { semesterLabel } from "../lib/labels";
-import DepartmentCatalogSection from "./admin/DepartmentCatalogSection";
+import { SideNav, useSideNavSelection, type SideNavGroup } from "../components/SideNav";
 
-type Tab = "dersler" | "hesaplar" | "sifre" | "bologna";
-const TABS: { id: Tab; title: string }[] = [
-  { id: "dersler", title: "Dersler ve atamalar" },
-  { id: "hesaplar", title: "Öğretim elemanları ve yardımcılar" },
-  { id: "sifre", title: "Şifre talepleri" },
-  { id: "bologna", title: "Bologna'dan dersleri getir" },
-];
+const IDS = ["dersler", "hesaplar", "raporlar", "sifre", "bologna"];
+const TITLES: Record<string, string> = {
+  dersler: "Dersler ve atamalar",
+  hesaplar: "Öğretim elemanları ve yardımcılar",
+  raporlar: "Bölüm raporları",
+  sifre: "Şifre talepleri",
+  bologna: "Bologna'dan dersleri getir",
+};
 
 /**
- * [ROLLER] Bölüm Yönetimi (/bolum-yonetimi): Bölüm Başkanlığının işleri. Bölümün derslerine öğretim elemanı ve yardımcı atama,
- * bölüm hesapları (öğretim elemanı ve Yardımcı Öğretim Elemanı), şifre sıfırlama talepleri ve Bologna'dan ders aktarımı.
+ * [ROLLER] Bölüm Yönetimi (/bolum-yonetimi): Bölüm Başkanlığının işleri, sol menüde. Derslere öğretim elemanı ve yardımcı atama,
+ * bölüm hesapları, bölüm raporları, şifre sıfırlama talepleri ve Bologna'dan ders aktarımı.
  */
 export default function BolumYonetimiPage() {
-  const [tab, setTab] = useState<Tab>("dersler");
-  const [year, setYear] = useState<string>("");
-  const [semester, setSemester] = useState<string>("all");
+  const [sel, select] = useSideNavSelection("sd_bolum_section", IDS);
+  // Dönem süzgeci: "" = içinde bulunulan dönem (sunucu seçer), "all" = tümü, "2026-2027|Guz" = o dönem
+  const [term, setTerm] = useState<string>("");
+  const [year, semester] = term === "all" ? ["all", ""] : term ? term.split("|") : ["", ""];
 
   const overview = useQuery({
-    queryKey: ["dept-overview", "head", year, semester],
-    queryFn: () => api.get<DeptOverview>(`/department/overview?${new URLSearchParams({ ...(year ? { year } : {}), ...(semester !== "all" ? { semester } : {}) })}`),
+    queryKey: ["dept-overview", "head", term],
+    queryFn: () => api.get<DeptOverview>(`/department/overview?${new URLSearchParams({ ...(year ? { year } : {}), ...(semester ? { semester } : {}) })}`),
   });
   const o = overview.data;
+  // İlk açılışta içinde bulunulan dönemi seç (sunucunun verdiği seçeneklerden)
+  useEffect(() => {
+    if (!o || term !== "" || !o.terms?.length) return;
+    const cur = o.terms.find((t) => t.isCurrent) ?? o.terms[0];
+    setTerm(`${cur.year}|${cur.semester}`);
+  }, [o, term]);
   const sync = useBolognaSyncStatus();
   const syncing = sync.data?.state === "Running";
 
+  const groups: SideNavGroup[] = [
+    { title: "Bölüm", items: [
+      { id: "dersler", title: TITLES.dersler, icon: "books" },
+      { id: "hesaplar", title: TITLES.hesaplar, icon: "users" },
+      { id: "raporlar", title: TITLES.raporlar, icon: "chart" },
+    ] },
+    { title: "Diğer", items: [
+      { id: "sifre", title: TITLES.sifre, icon: "key" },
+      { id: "bologna", title: TITLES.bologna, icon: "download",
+        badge: syncing ? <span className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${sel === "bologna" ? "bg-white" : "bg-orange-500"}`} title="Dersler getiriliyor" /> : undefined },
+    ] },
+  ];
+
   return (
     <div>
+      <SideNav groups={groups} active={sel} onSelect={select} />
       <PageHeader
-        title={o ? `Bölüm Yönetimi · ${o.department.name}` : "Bölüm Yönetimi"}
-        subtitle={o ? o.facultyName : undefined}
-        actions={o && tab === "dersler" && (
-          <>
-            <select className="input w-auto" value={o.year} onChange={(e) => setYear(e.target.value)} aria-label="Akademik yıl">
-              <option value="all">Tüm yıllar</option>
-              {o.years.map((y) => <option key={y} value={y}>{y} Akademik Yılı</option>)}
-            </select>
-            <select className="input w-auto" value={semester} onChange={(e) => setSemester(e.target.value)} aria-label="Dönem">
-              <option value="all">Tüm dönemler</option>
-              {(["Guz", "Bahar", "Yaz"] as const).map((x) => <option key={x} value={x}>{semesterLabel[x]}</option>)}
-            </select>
-          </>
+        title={o ? `${TITLES[sel]}` : TITLES[sel]}
+        subtitle={o ? `${o.department.name} · ${o.facultyName}${sel === "bologna" && syncing ? " · dersler getiriliyor…" : ""}` : undefined}
+        actions={o && sel === "dersler" && (
+          <select className="input w-auto" value={term || "all"} onChange={(e) => setTerm(e.target.value)} aria-label="Dönem">
+            <option value="all">Tümü</option>
+            {(o.terms ?? []).map((t) => (
+              <option key={`${t.year}|${t.semester}`} value={`${t.year}|${t.semester}`}>
+                {t.year} {semesterLabel[t.semester]}{t.courseCount ? ` (${t.courseCount} ders)` : ""}
+              </option>
+            ))}
+          </select>
         )}
       />
 
-      <div className="mb-6 flex flex-wrap gap-1 rounded-xl bg-stone-200/60 p-1">
-        {TABS.map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`flex-1 rounded-lg px-4 py-2 text-sm font-medium transition ${tab === t.id ? "bg-white text-brand-dark shadow-sm" : "text-stone-600 hover:text-brand-dark"}`}>
-            {t.title}
-            {t.id === "bologna" && syncing && <span className="ml-2 text-xs font-normal text-orange-600">getiriliyor…</span>}
-          </button>
-        ))}
-      </div>
-
-      {tab === "dersler" && (overview.isLoading ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} allowAssign />)}
-      {tab === "hesaplar" && <UsersTab />}
-      {tab === "sifre" && <PasswordRequestsTab />}
-      {tab === "bologna" && (
+      {sel === "dersler" && (overview.isLoading || term === "" ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} allowAssign />)}
+      {sel === "hesaplar" && <UsersTab />}
+      {sel === "raporlar" && <DepartmentPage embedded />}
+      {sel === "sifre" && <PasswordRequestsTab />}
+      {sel === "bologna" && (
         <div className="space-y-10">
           <DepartmentCatalogSection />
           <div>

@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: arka planda Bologna aktarımı, katalogdan ders açma, 47. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: sol menü tasarımı ve dönem süzgeci, 48. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -219,6 +219,10 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Katalog görünümü: ders/çıktı sayısı, altında son aktarım; kaynak adresi yalnızca dekan penceresinde; düğme sağda; tek "Tüm çıktıları aç" düğmesi (gri, açıkken turuncu "Tüm çıktıları kapat"); dönem tabloları `table-fixed` + aynı `colgroup` ile hizalı.
    - Dersler ve atamalar: dönem seçici (Tüm dönemler/Güz/Bahar/Yaz). Başkana katalogda olup seçili yıl/dönemde açılmamış dersler de listelenir (Güz = tek, Bahar = çift müfredat dönemi; `DeptOverviewDto.Pending`). Bologna koordinatörü bölüm hesabıyla adından eşleşirse gösterilir (`Logic/PersonNameMatcher`, unvan ve Türkçe harf farkı yok sayılır, tek aday şartı); eşleşmezse ad gri "(sisteme kayıtlı değil)" ve üstte uyarı. "Aç ve ata" (`POST department/catalog/courses/{id}/open`) dersi o dönemde açıp atar; "Hocası eşleşen N dersi aç ve ata" (`POST department/catalog/open-matched`). Kapalı dönemde açma 409. Atama doğrulaması `ApplyInstructorsAsync`'te ortak.
    - Doğrulama: 288 birim testi (6 yeni ad eşleştirme), kabul 9/9; yavaş sahte Bologna ile (ayrıntı başına 0,4–0,6 sn) aynı işin ikinci kez başlatılmaması, ilerleme, sekme değiştirip dönme, 503 hatası, ad eşleştirme, tek/toplu ders açma, yeniden açmada 409 denendi; ekranlar Playwright ile.
+48. **Sol menü (tasarım B) ve dönem süzgeci (08.12.2026):** Kullanıcı 3 taslaktan B'yi seçti.
+   - `components/SideNav.tsx`: Layout sol tarafta bir yer açar, sayfa menüsünü portal ile oraya çizer; başlıklı gruplar, seçili öğe turuncu dolgulu (`bg-orange-500`, beyaz yazı); üst çubukta logonun solunda aç/kapa düğmesi; kapalıyken panel tamamen gizlenir; içerik her iki durumda kalan alanda `max-w-7xl mx-auto` ile ortalanır. Açık/kapalı `sd_side_nav_open`, seçili bölüm `?s=` ve `sd_bolum_section` / `sd_admin_tab`.
+   - Bölüm Yönetimi menüsü: Bölüm (Dersler ve atamalar, Öğretim elemanları ve yardımcılar, Bölüm raporları), Diğer (Şifre talepleri, Bologna'dan dersleri getir; aktarım sürerken nokta). Dekanlık menüsü: Fakülte (Fakülte ve bölümler, Dönemler, Bölüm raporları, Fakülte raporu), Değerlendirme (Notlandırma yönetmeliği, Optik form ayarları), Sistem (Yapay zekâ, İşlem kayıtları, Yedekler). Üst menüden "Bölüm Raporları" kaldırıldı; `/bolum-raporlari` rolün yönetim sayfasına `?s=raporlar` ile yönlenir (`DepartmentPage embedded`). Ders sayfasının geri bağlantısı yönetim sayfasına.
+   - Dersler ve atamalar süzgeci tek liste: Tümü / "2026-2027 Güz (N ders)" … (`DeptOverviewDto.Terms`: bölümde dersi ya da dönem kaydı olan yıl/dönemler + içinde bulunulan yılın Güz ve Bahar'ı; varsayılan içinde bulunulan dönem: Eylül–Ocak Güz, Şubat–Haziran Bahar). Güzde yalnızca tek (1, 3, 5, 7), Baharda yalnızca çift yarıyıl katalog dersleri; "Tümü"de yalnızca açılmış dersler.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

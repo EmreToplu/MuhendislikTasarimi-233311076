@@ -9,7 +9,8 @@ import { OutcomesModal } from "../components/OutcomesModal";
 import { AssistantsModal } from "../components/AssistantsModal"; // [ROLLER]
 import { errorText, useConfirm, useToast } from "../components/feedback";
 import { clearDraft } from "./exam/draft";
-import { COMPONENT_TYPES, examName, examTypeLabel, fmt, methodLabel, semesterLabel } from "../lib/labels";
+import { COMPONENT_TYPES, examName, examTypeLabel, fmt, homePath, isDeanRole, methodLabel, semesterLabel } from "../lib/labels";
+import { useAuth } from "../auth/AuthContext";
 import { EvaluationPlanModal } from "../components/EvaluationPlanModal";
 
 const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
@@ -17,6 +18,7 @@ const EXAM_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
 /** Ders Yönetimi: Vize, Final, Bütünleme ve Dönem Değerlendirme. */
 export default function CoursePage() {
   const { courseId } = useParams();
+  const { user } = useAuth();
   const [startType, setStartType] = useState<ExamType | null>(null);
   const [startComponent, setStartComponent] = useState(false); // [SINAV] "+ Bileşen ekle"
   const [planOpen, setPlanOpen] = useState(false);
@@ -32,11 +34,12 @@ export default function CoursePage() {
   // [ROLLER] yazma: sorumlu/yardımcı; sorumlu: ders bilgisi ve yardımcı yönetimi; diğerleri (bölüm başkanı, dekanlık) salt-okuma
   const canWrite = c.canWrite ?? true;
   const isResponsible = c.isResponsible ?? true;
-  const backTo = canWrite ? "/panel" : "/bolum-raporlari";
+  // [ROLLER] Yazma yetkisi olmayan (bölüm başkanı / dekanlık) dersi yönetim sayfasından açar; geri dönüş oraya
+  const backTo = canWrite ? "/panel" : homePath(user?.role);
 
   return (
     <div>
-      <Link to={backTo} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900"><span aria-hidden>←</span> {backTo === "/bolum-raporlari" ? "Bölüm Raporları" : "Ders Panosu"}</Link>
+      <Link to={backTo} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900"><span aria-hidden>←</span> {canWrite ? "Ders Panosu" : isDeanRole(user?.role) ? "Dekanlık Yönetimi" : "Bölüm Yönetimi"}</Link>
       <PageHeader
         title={<>{c.code} · {c.name}</>}
         subtitle={[`${c.academicYear} ${semesterLabel[c.semester]} dönemi`, c.department, c.educationType, c.classLevel && (/^\d$/.test(c.classLevel) ? `${c.classLevel}. sınıf` : c.classLevel), `Öğretim elemanı: ${c.instructors.join(", ")}`].filter(Boolean).join(" · ")}

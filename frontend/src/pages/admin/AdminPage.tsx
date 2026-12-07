@@ -1,58 +1,46 @@
-import { useState } from "react";
 import { PageHeader } from "../../components/ui";
+import { SideNav, useSideNavSelection, type IconName, type SideNavGroup } from "../../components/SideNav";
 import GradingTab from "./GradingTab";
 import OpticalTab from "./OpticalTab";
 // [ROLLER]
 import TermsTab from "./TermsTab";
 import OrganizationTab from "./OrganizationTab";
 import AuditTab from "./AuditTab";
+import DepartmentPage from "../DepartmentPage";
 import YzSettingsTab from "./YzSettingsTab"; // [YZ]
 import FacultyReportTab from "./FacultyReportTab"; // [RAPOR2]
 import BackupsTab from "./BackupsTab"; // [KABUL]
 
-const TABS = [
-  { id: "not", title: "Notlandırma Yönetmeliği", Component: GradingTab },
-  { id: "optik", title: "Optik Form Ayarları", Component: OpticalTab },
-  // [ROLLER]
-  { id: "donem", title: "Dönemler", Component: TermsTab },
-  { id: "bolum", title: "Fakülte / Bölümler", Component: OrganizationTab },
-  { id: "fakulterapor", title: "Fakülte Raporu", Component: FacultyReportTab }, // [RAPOR2]
-  { id: "islem", title: "İşlem Kayıtları", Component: AuditTab },
-  { id: "yz", title: "Yapay Zekâ", Component: YzSettingsTab }, // [YZ] API anahtarları burada
-  { id: "yedek", title: "Yedekler", Component: BackupsTab }, // [KABUL]
-] as const;
+type Section = { id: string; title: string; icon: IconName; Component: () => JSX.Element | null };
+const GROUPS: { title: string; items: Section[] }[] = [
+  { title: "Fakülte", items: [
+    { id: "bolum", title: "Fakülte ve bölümler", icon: "building", Component: OrganizationTab },
+    { id: "donem", title: "Dönemler", icon: "calendar", Component: TermsTab },
+    { id: "raporlar", title: "Bölüm raporları", icon: "chart", Component: () => <DepartmentPage embedded /> },
+    { id: "fakulterapor", title: "Fakülte raporu", icon: "report", Component: FacultyReportTab }, // [RAPOR2]
+  ] },
+  { title: "Değerlendirme", items: [
+    { id: "not", title: "Notlandırma yönetmeliği", icon: "scale", Component: GradingTab },
+    { id: "optik", title: "Optik form ayarları", icon: "scan", Component: OpticalTab },
+  ] },
+  { title: "Sistem", items: [
+    { id: "yz", title: "Yapay zekâ", icon: "spark", Component: YzSettingsTab }, // [YZ] API anahtarları burada
+    { id: "islem", title: "İşlem kayıtları", icon: "list", Component: AuditTab },
+    { id: "yedek", title: "Yedekler", icon: "archive", Component: BackupsTab }, // [KABUL]
+  ] },
+];
+const ALL = GROUPS.flatMap((g) => g.items);
 
+/** [ROLLER] Dekanlık Yönetimi (/dekanlik): bölümler sol menüde. */
 export default function AdminPage() {
-  const [tab, setTab] = useState<string>(() => {
-    try {
-      return localStorage.getItem("sd_admin_tab") ?? "sifre";
-    } catch {
-      return "sifre";
-    }
-  });
-  const select = (id: string) => {
-    setTab(id);
-    try {
-      localStorage.setItem("sd_admin_tab", id);
-    } catch {
-      /* yoksay */
-    }
-  };
-  const Active = (TABS.find((t) => t.id === tab) ?? TABS[0]).Component;
-
+  const [sel, select] = useSideNavSelection("sd_admin_tab", ALL.map((s) => s.id));
+  const active = ALL.find((s) => s.id === sel) ?? ALL[0];
+  const groups: SideNavGroup[] = GROUPS.map((g) => ({ title: g.title, items: g.items.map(({ id, title, icon }) => ({ id, title, icon })) }));
+  const Active = active.Component;
   return (
     <div>
-      <PageHeader title="Dekanlık Yönetimi" subtitle="Dönemleri, bölümleri, değerlendirme kurallarını ve yapay zekâ ayarlarını yönetin." />
-      <div className="mb-6 flex flex-wrap gap-1 rounded-xl bg-stone-200/60 p-1">
-        {TABS.map((t) => (
-          <button key={t.id} onClick={() => select(t.id)}
-            className={`flex-1 rounded-lg px-4 py-2 text-sm font-medium transition ${
-              tab === t.id ? "bg-white text-brand-dark shadow-sm" : "text-stone-600 hover:text-brand-dark"
-            }`}>
-            {t.title}
-          </button>
-        ))}
-      </div>
+      <SideNav groups={groups} active={active.id} onSelect={select} />
+      <PageHeader title={active.title} subtitle="Dekanlık Yönetimi" />
       <Active />
     </div>
   );

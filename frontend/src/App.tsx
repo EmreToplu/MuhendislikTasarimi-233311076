@@ -13,10 +13,15 @@ import ExamWizardPage from "./pages/exam/ExamWizardPage";
 import ReportPage from "./pages/ReportPage";
 import TermPage from "./pages/TermPage";
 import AdminPage from "./pages/admin/AdminPage";
-import DepartmentPage from "./pages/DepartmentPage"; // [ROLLER] Bölüm Raporları
 import BolumYonetimiPage from "./pages/BolumYonetimiPage"; // [ROLLER] Bölüm Başkanlığı
 import QuestionBankPage from "./pages/QuestionBankPage"; // [RAPOR]
 import ImprovementPage from "./pages/ImprovementPage"; // [RAPOR]
+
+/** Eski /bolum-raporlari adresi: rolün yönetim sayfasındaki "Bölüm raporları" bölümüne. */
+function ReportsRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={`${isDeanRole(user?.role) ? "/dekanlik" : "/bolum-yonetimi"}?s=raporlar`} replace />;
+}
 
 /** Rolüne göre başlangıç sayfası: Dekan → /dekanlik, Bölüm Başkanı → /bolum-yonetimi, diğerleri → /panel. */
 function HomeRedirect() {
@@ -63,8 +68,9 @@ export default function App() {
         <Route path="/admin" element={<Navigate to="/dekanlik" replace />} />
         <Route path="/yonetim" element={<Navigate to="/dekanlik" replace />} />
         <Route path="/bolum-yonetimi" element={<RequireRole allow={isDeptHead}><BolumYonetimiPage /></RequireRole>} />
-        <Route path="/bolum-raporlari" element={<RequireRole allow={canSeeDepartments}><DepartmentPage /></RequireRole>} />
-        <Route path="/bolum" element={<Navigate to="/bolum-raporlari" replace />} />
+        {/* [ROLLER] Bölüm raporları artık Bölüm Yönetimi ve Dekanlık Yönetimi sol menüsünde */}
+        <Route path="/bolum-raporlari" element={<RequireRole allow={canSeeDepartments}><ReportsRedirect /></RequireRole>} />
+        <Route path="/bolum" element={<RequireRole allow={canSeeDepartments}><ReportsRedirect /></RequireRole>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

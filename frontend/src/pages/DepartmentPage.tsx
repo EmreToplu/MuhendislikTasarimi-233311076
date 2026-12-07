@@ -12,10 +12,10 @@ import DepartmentReportSection from "../components/DepartmentReportSection"; // 
 const EXAMS = ["Vize", "Final", "Butunleme"] as const;
 
 /**
- * [ROLLER] Bölüm Raporları (/bolum-raporlari). Dekanlık fakültedeki bölümlerden birini seçer; bölüm başkanı kendi bölümünü görür.
+ * [ROLLER] Bölüm raporları: Bölüm Yönetimi ve Dekanlık Yönetimi sol menüsünde bir bölüm olarak açılır (embedded). Dekanlık fakültedeki bölümlerden birini seçer; bölüm başkanı kendi bölümünü görür.
  * Öğretim elemanı atama ekranı Bölüm Yönetimi sayfasındadır.
  */
-export default function DepartmentPage() {
+export default function DepartmentPage({ embedded = false }: { embedded?: boolean }) {
   const { user } = useAuth();
   const isHead = user?.role === "DepartmentHead";
   const [deptId, setDeptId] = useState<number | null>(null);
@@ -36,17 +36,14 @@ export default function DepartmentPage() {
   if (depts.isLoading) return <Spinner />;
   if (depts.error) return <ErrorText error={depts.error} />;
   if (!isHead && (depts.data?.length ?? 0) === 0) {
-    return <Alert kind="info">Fakültede tanımlı bölüm yok. Dekanlık Yönetimi sayfasındaki “Fakülte / Bölümler” sekmesinden bölüm ekleyin.</Alert>;
+    return <Alert kind="info">Fakültede tanımlı bölüm yok. Dekanlık Yönetimi’nde soldaki “Fakülte ve bölümler” bölümünden bölüm ekleyin.</Alert>;
   }
 
   const o = overview.data;
   return (
     <div>
-      <PageHeader
-        title={o ? `Bölüm Raporları · ${o.department.name}` : "Bölüm Raporları"}
-        subtitle={o ? `${o.facultyName}${o.department.headName ? ` · Bölüm başkanı: ${o.department.headName}` : ""}` : undefined}
-        actions={
-          <>
+      {(() => {
+        const actions = (<>
             {!isHead && (
               <select className="input w-auto" value={deptId ?? ""} onChange={(e) => { setDeptId(Number(e.target.value)); setYear(""); }} aria-label="Bölüm">
                 {depts.data!.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -58,9 +55,13 @@ export default function DepartmentPage() {
                 {o.years.map((y) => <option key={y} value={y}>{y} Akademik Yılı</option>)}
               </select>
             )}
-          </>
-        }
-      />
+          </>);
+        return embedded
+          ? <div className="mb-6 flex flex-wrap items-center justify-end gap-2">{actions}</div>
+          : <PageHeader title={o ? `Bölüm Raporları · ${o.department.name}` : "Bölüm Raporları"}
+              subtitle={o ? `${o.facultyName}${o.department.headName ? ` · Bölüm başkanı: ${o.department.headName}` : ""}` : undefined}
+              actions={actions} />;
+      })()}
 
       {overview.isLoading ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} allowAssign={false} />}
       {o && <DepartmentReportSection deptId={isHead ? null : deptId} year={o.year} />}

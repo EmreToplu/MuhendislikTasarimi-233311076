@@ -105,7 +105,10 @@ export interface DeptOverview {
   semester?: string;
   /** Bölüm başkanı: katalogda olup seçili yıl/dönemde açılmamış dersler. */
   pending?: DeptCatalogPending[];
+  /** Dönem süzgeci seçenekleri (yeniden eskiye). */
+  terms?: DeptTermOption[];
 }
+export interface DeptTermOption { year: string; semester: Semester; courseCount: number; isCurrent: boolean }
 export interface DeptCatalogPending {
   catalogCourseId: number; code: string; name: string; semester: Semester; curriculumSemester: number; ects: number;
   courseType: string; coordinator: string; matchedUserId: number | null; matchedName: string | null;
