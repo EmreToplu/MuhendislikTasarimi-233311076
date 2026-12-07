@@ -101,4 +101,16 @@ export interface DeptOverview {
   courses: DeptCourse[];
   people: DeptPerson[];
   canAssign: boolean;
+  /** "all" ya da "Guz" / "Bahar" / "Yaz" */
+  semester?: string;
+  /** Bölüm başkanı: katalogda olup seçili yıl/dönemde açılmamış dersler. */
+  pending?: DeptCatalogPending[];
+}
+export interface DeptCatalogPending {
+  catalogCourseId: number; code: string; name: string; semester: Semester; curriculumSemester: number; ects: number;
+  courseType: string; coordinator: string; matchedUserId: number | null; matchedName: string | null;
+}
+export interface BolognaSyncStatus {
+  state: "Idle" | "Running" | "Succeeded" | "Failed"; kind: string | null; startedAt: string | null; finishedAt: string | null;
+  error: string | null; done: number; total: number; result: CatalogSyncResult | null;
 }

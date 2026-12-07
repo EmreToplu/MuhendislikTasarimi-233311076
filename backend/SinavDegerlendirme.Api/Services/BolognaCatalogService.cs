@@ -36,7 +36,7 @@ public class BolognaCatalogService
     /// Dersler sayfasını ve derslerin ayrıntı sayfalarını indirir. Dersler sayfası okunamazsa kullanıcıya gösterilecek Türkçe
     /// mesajla <see cref="ApiException"/> fırlatır; tek tek ayrıntı sayfası hataları <see cref="CatalogFetchResult.OutcomeFailures"/>'a yazılır.
     /// </summary>
-    public async Task<CatalogFetchResult> FetchAsync(string url, CancellationToken ct = default)
+    public async Task<CatalogFetchResult> FetchAsync(string url, CancellationToken ct = default, Action<int, int>? progress = null)
     {
         var err = BolognaCatalogParser.ValidateUrl(url, out var uri);
         if (err != null || uri == null) throw ApiException.BadRequest(err ?? "Adres geçersiz.");
@@ -45,23 +45,29 @@ public class BolognaCatalogService
         try
         {
             using var resp = await _http.GetAsync(uri, ct);
-            if (!resp.IsSuccessStatusCode)
-                throw ApiException.BadRequest($"Bologna sayfası alınamadı (HTTP {(int)resp.StatusCode}). Adresi kontrol edin.");
+            if (!resp.IsSuccessStatusCode) throw ApiException.BadRequest(HttpMessage((int)resp.StatusCode));
             html = await resp.Content.ReadAsStringAsync(ct);
         }
         catch (ApiException) { throw; }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw ApiException.BadRequest("Bologna sayfasına ulaşılamadı. Adresi ve sunucunun internet bağlantısını kontrol edin.");
+            throw ApiException.BadRequest("Bologna sitesi 40 saniye içinde yanıt vermedi (zaman aşımı). Site yavaş ya da kapalı olabilir; biraz sonra yeniden deneyin.");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw ApiException.BadRequest($"Bologna sitesine bağlanılamadı ({ex.Message}). Sunucunun internet bağlantısını kontrol edin; bağlantı varsa site geçici olarak kapalı olabilir.");
         }
 
         var rows = BolognaCatalogParser.Parse(html);
         if (rows.Count == 0)
-            throw ApiException.BadRequest("Sayfada ders tablosu bulunamadı. \"Dersler\" sayfasının adresini kontrol edin.");
+            throw ApiException.BadRequest("Sayfa açıldı ama içinde dönem dönem ders tablosu bulunamadı. Adresin bir programın \"Dersler\" sayfası olduğunu kontrol edin; adres doğruysa Bologna sayfasının yapısı değişmiş olabilir.");
 
         var outcomes = new Dictionary<string, List<CatalogOutcomeRow>>(StringComparer.OrdinalIgnoreCase);
         var failures = new List<string>();
         using var gate = new SemaphoreSlim(DetailConcurrency);
+        var total = rows.Count(r => r.BolognaId != null);
+        var done = 0;
+        progress?.Invoke(0, total);
         var tasks = rows.Where(r => r.BolognaId != null).Select(async r =>
         {
             await gate.WaitAsync(ct);
@@ -72,7 +78,11 @@ public class BolognaCatalogService
                 return (r.Code, BolognaCatalogParser.ParseOutcomes(await resp.Content.ReadAsStringAsync(ct)));
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (r.Code, null); }
-            finally { gate.Release(); }
+            finally
+            {
+                gate.Release();
+                progress?.Invoke(Interlocked.Increment(ref done), total);
+            }
         }).ToList();
         foreach (var (code, list) in await Task.WhenAll(tasks))
         {
@@ -82,6 +92,15 @@ public class BolognaCatalogService
         failures.AddRange(rows.Where(r => r.BolognaId == null).Select(r => r.Code));
         return new CatalogFetchResult(rows, outcomes, failures.OrderBy(c => c).ToList());
     }
+
+    /// <summary>HTTP durum koduna göre kullanıcıya gösterilecek açıklama.</summary>
+    public static string HttpMessage(int status) => status switch
+    {
+        404 => "Bologna'da bu adreste bir sayfa yok (HTTP 404). Adresi kontrol edin.",
+        403 or 429 => $"Bologna sitesi isteği reddetti (HTTP {status}). Bir süre sonra yeniden deneyin.",
+        >= 500 => $"Bologna sitesi şu anda hata veriyor (HTTP {status}). Sorun sitede; biraz sonra yeniden deneyin.",
+        _ => $"Bologna sayfası alınamadı (HTTP {status}). Adresi kontrol edin.",
+    };
 
     /// <summary>
     /// Bölümün kataloğunu yeniler ve adresi bölüme kaydeder. Bölüm kaydı önceden kaydedilmiş olmalıdır (Id gerekir).

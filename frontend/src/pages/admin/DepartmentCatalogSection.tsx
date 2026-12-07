@@ -1,9 +1,10 @@
 // [ROLLER] Bölüm Yönetimi: bölüm başkanı Bologna'dan dersleri ve ders öğrenim çıktılarını getirir, kaynak adresini değiştirir,
 // katalog derslerini (çıktılarıyla) düzenler. Liste veritabanından okunur.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { CatalogCourse, CatalogOutcome, CatalogSyncResult, DepartmentCatalog } from "../../api/rolesTypes";
+import type { BolognaSyncStatus, CatalogCourse, CatalogOutcome, DepartmentCatalog } from "../../api/rolesTypes";
+import { BOLOGNA_SYNC_KEY, useBolognaSyncStatus } from "../../lib/bolognaSync";
 import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
 import { errorText, useConfirm, useToast } from "../../components/feedback";
 import { CatalogInfo, CatalogTables } from "../../components/CatalogTables";
@@ -15,32 +16,49 @@ export default function DepartmentCatalogSection() {
   const toast = useToast();
   const confirm = useConfirm();
   const q = useQuery({ queryKey: KEY, queryFn: () => api.get<DepartmentCatalog>("/department/catalog"), staleTime: 0, refetchOnMount: "always" });
+  const status = useBolognaSyncStatus();
   const [url, setUrl] = useState("");
   const [editingUrl, setEditingUrl] = useState(false);
-  const [last, setLast] = useState<CatalogSyncResult | null>(null);
   const [editing, setEditing] = useState<CatalogCourse | null>(null);
   const c = q.data;
+  const st = status.data;
+  const running = st?.state === "Running";
   useEffect(() => { if (c && !editingUrl) setUrl(c.bolognaUrl ?? ""); }, [c, editingUrl]);
 
-  const done = (r: CatalogSyncResult) => {
-    qc.setQueryData(KEY, r.catalog);
+  // İş sürerken başka sekmeye geçilip dönülse de durum sunucudan okunur; biten iş bir kez bildirilir ve liste tazelenir.
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!st) return;
+    if (st.state === "Running") { if (seen.current === null) seen.current = ""; return; }   // sürerken görüldü: bitince bildir
+    if (st.state === "Idle" || !st.finishedAt) return;
+    const id = `${st.startedAt}|${st.finishedAt}`;
+    if (seen.current === null) { seen.current = id; return; }   // sayfa açılırken eski sonuç için bildirim gösterme
+    if (seen.current === id) return;
+    seen.current = id;
     qc.invalidateQueries({ queryKey: ["dept-catalog"] });
-    setLast(r);
-    setEditingUrl(false);
-    const outs = r.catalog.courses.reduce((n, x) => n + x.outcomes.length, 0);
-    toast.success(`Bologna'dan ${r.added} ders ve ${outs} öğrenim çıktısı getirildi.`);
+    qc.invalidateQueries({ queryKey: ["dept-overview"] });
+    if (st.state === "Succeeded" && st.result) {
+      setEditingUrl(false);
+      const outs = st.result.catalog.courses.reduce((n, x) => n + x.outcomes.length, 0);
+      toast.success(`Bologna'dan ${st.result.added} ders ve ${outs} öğrenim çıktısı getirildi.`);
+    } else if (st.state === "Failed") toast.error(st.error ?? "Bologna'dan dersler getirilemedi.");
+  }, [st, qc, toast]);
+
+  const started = (r: BolognaSyncStatus) => {
+    if (seen.current === null) seen.current = "";
+    qc.setQueryData(BOLOGNA_SYNC_KEY, r);
   };
   const sync = useMutation({
-    mutationFn: (overwrite: boolean) => api.post<CatalogSyncResult>(`/department/bologna-sync?overwriteEdited=${overwrite}`, {}),
-    onSuccess: done,
+    mutationFn: (overwrite: boolean) => api.post<BolognaSyncStatus>(`/department/bologna-sync?overwriteEdited=${overwrite}`, {}),
+    onSuccess: started,
     onError: (e) => toast.error(errorText(e)),
   });
   const saveUrl = useMutation({
-    mutationFn: () => api.put<CatalogSyncResult>("/department/bologna-url", { url: url.trim() }),
-    onSuccess: done,
+    mutationFn: () => api.put<BolognaSyncStatus>("/department/bologna-url", { url: url.trim() }),
+    onSuccess: started,
     onError: (e) => toast.error(errorText(e)),
   });
-  const busy = sync.isPending || saveUrl.isPending;
+  const busy = running || sync.isPending || saveUrl.isPending;
 
   const overwrite = async () => {
     const ok = await confirm({
@@ -52,16 +70,18 @@ export default function DepartmentCatalogSection() {
     if (ok) sync.mutate(true);
   };
 
+  const last = st?.state === "Succeeded" ? st.result : null;
+  const pct = st && st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
   return (
     <section className="space-y-4">
       <div className="card space-y-4 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-3">
           <div>
             <h2>Bölüm ders kataloğu</h2>
             {c ? <CatalogInfo catalog={c} /> : <p className="text-xs text-stone-500">Dersler ve öğrenim çıktıları bölümün Bologna "Dersler" sayfasından alınır.</p>}
           </div>
-          <button className="btn-primary" disabled={busy || !c?.bolognaUrl} onClick={() => sync.mutate(false)}>
-            {sync.isPending ? "Getiriliyor…" : "Bologna'dan dersleri getir"}
+          <button className="btn-primary ml-auto shrink-0" disabled={busy || !c?.bolognaUrl} onClick={() => sync.mutate(false)}>
+            {running ? "Dersler getiriliyor…" : "Bologna'dan dersleri getir"}
           </button>
         </div>
         <div>
@@ -70,18 +90,31 @@ export default function DepartmentCatalogSection() {
             <input className="input min-w-0 flex-1" value={url} disabled={busy}
               placeholder="https://bologna.selcuk.edu.tr/tr/Dersler/…"
               onChange={(e) => { setUrl(e.target.value); setEditingUrl(true); }} />
-            {editingUrl && (
+            {editingUrl && !running && (
               <>
                 <button className="btn-outline" disabled={busy} onClick={() => { setEditingUrl(false); setUrl(c?.bolognaUrl ?? ""); }}>Vazgeç</button>
-                <button className="btn-gold" disabled={busy || !url.trim() || url.trim() === c?.bolognaUrl} onClick={() => saveUrl.mutate()}>
-                  {saveUrl.isPending ? "Getiriliyor…" : "Kaydet ve getir"}
-                </button>
+                <button className="btn-gold" disabled={busy || !url.trim() || url.trim() === c?.bolognaUrl} onClick={() => saveUrl.mutate()}>Kaydet ve getir</button>
               </>
             )}
           </div>
           <p className="mt-1 text-xs text-stone-500">Adres değişince dersler yeni adresten getirilir; sayfa okunamazsa adres değişmez.</p>
         </div>
-        {busy && <p className="text-xs text-stone-500">Her dersin ayrıntı sayfası okunuyor; ders sayısına göre yarım dakika kadar sürebilir.</p>}
+        {running && (
+          <div className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">
+            <div className="flex justify-between gap-3">
+              <span>{st!.total > 0 ? `Dersler getiriliyor: ${st!.done} / ${st!.total} dersin ayrıntısı okundu.` : "Bologna'daki ders listesi okunuyor…"}</span>
+              {st!.total > 0 && <span className="font-medium">%{pct}</span>}
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-orange-100"><div className="h-full bg-orange-500 transition-all" style={{ width: `${pct}%` }} /></div>
+            <p className="mt-2 text-xs">İşlem sunucuda sürüyor; başka sekmeye ya da sayfaya geçebilirsiniz, döndüğünüzde durum burada görünür.</p>
+          </div>
+        )}
+        {st?.state === "Failed" && (
+          <Alert kind="error">
+            <b>Dersler getirilemedi.</b> {st.error} Katalogdaki mevcut dersler değişmedi.
+            {st.finishedAt && <span className="block text-xs opacity-80">{new Date(st.finishedAt).toLocaleString("tr-TR")}</span>}
+          </Alert>
+        )}
         {last && last.keptEdited > 0 && (
           <Alert kind="info">
             Elle düzenlediğiniz {last.keptEdited} ders korundu.{" "}

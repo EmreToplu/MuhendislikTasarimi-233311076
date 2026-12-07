@@ -26,6 +26,8 @@ public record SaveCatalogCourseRequest(string? Code, string? Name, int Curriculu
 public record CatalogOutcomeInput(string? Code, string? Description, string? Contribution);
 public record SaveBolognaUrlRequest(string? Url, bool OverwriteEdited = false);
 /// <summary>Bologna aktarımı sonucu: eklenen ders, korunan (elle düzenlenmiş) ders, çıktısı okunamayan ders kodları.</summary>
+/// <summary>Arka plandaki Bologna aktarımı: State = Idle | Running | Succeeded | Failed; Done/Total ders ayrıntısı ilerlemesi.</summary>
+public record BolognaSyncStatusDto(string State, string? Kind, DateTime? StartedAt, DateTime? FinishedAt, string? Error, int Done, int Total, CatalogSyncResultDto? Result);
 public record CatalogSyncResultDto(DepartmentCatalogResponse Catalog, int Added, int KeptEdited, List<string> OutcomeFailures);
 /// <summary>Bölüm ders kataloğu: veritabanındaki kayıtlar ve son Bologna aktarım zamanı.</summary>
 public record DepartmentCatalogResponse(int DepartmentId, string DepartmentName, string? BolognaUrl, DateTime? SyncedAt, List<DepartmentCatalogDto> Courses);
@@ -56,6 +58,17 @@ public record DeptCourseDto(int Id, string Code, string Name, string AcademicYea
     List<DeptInstructorDto> Instructors, List<DeptExamDto> Exams, bool CanEvaluateTerm);
 public record DeptPersonDto(int UserId, string DisplayName, string Email, UserRole Role);
 public record DeptOverviewDto(DepartmentDto Department, string FacultyName, string Year, List<string> Years,
-    List<DeptCourseDto> Courses, List<DeptPersonDto> People, bool CanAssign);
+    List<DeptCourseDto> Courses, List<DeptPersonDto> People, bool CanAssign, string Semester = "all",
+    List<DeptCatalogPendingDto>? Pending = null);
+/// <summary>
+/// [ROLLER] Bölüm kataloğunda olup seçili yıl/dönemde sistemde henüz açılmamış ders (Güz: tek, Bahar: çift müfredat dönemleri).
+/// Coordinator: Bologna'daki koordinatör adı; MatchedUserId: adı eşleşen bölüm hesabı (yoksa null).
+/// </summary>
+public record DeptCatalogPendingDto(int CatalogCourseId, string Code, string Name, Semester Semester, int CurriculumSemester, double Ects,
+    string CourseType, string Coordinator, int? MatchedUserId, string? MatchedName);
+/// <summary>Katalog dersini seçili yıl/dönemde açıp öğretim elemanı atama.</summary>
+public record OpenCatalogCourseRequest(string Year, Semester Semester, List<int> UserIds, List<int>? AssistantUserIds = null);
+public record OpenMatchedRequest(string Year, Semester? Semester);
+public record OpenMatchedResultDto(int Opened, int Skipped, List<string> Errors);
 /// <summary>Bölüm başkanı ders ataması: sorumlu öğretim elemanları ve (isteğe bağlı) yardımcı hesapları birlikte seçilir.</summary>
 public record SetCourseInstructorsRequest(List<int> UserIds, List<int>? AssistantUserIds = null);

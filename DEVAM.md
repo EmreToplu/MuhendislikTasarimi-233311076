@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: Bologna ders öğrenim çıktıları ve katalog düzenleme, 46. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: arka planda Bologna aktarımı, katalogdan ders açma, 47. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -213,6 +213,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Ders adına tıklayınca çıktılar açılır (başkan ve dekanın katalog penceresi).
    - Ders sayfasındaki "Bologna'dan getir" (`POST courses/{id}/outcomes/bologna`) ve sayısı artık önce dersin bölüm kataloğundan (aynı ders kodu), yoksa başka bölüm kataloğundan, o da yoksa eski CSV'den (`BolognaOutcomes`) okur (`BolognaCatalogService.OutcomesForCourseAsync`).
    - Doğrulama: gerçek Dersler sayfası (118 dersin hepsinde ayrıntı kimliği) ve gerçek MATEMATİK-1 ayrıntısı (6 çıktı) ile birim testleri (282 test); yerel sahte Bologna ile 118 ders/708 çıktı aktarımı, düzenleme, korunma, üzerine yazma, hatalı adres, ders sayfasında getirme denendi; kabul 9/9. CI örneği `tests/kabul/veri/bologna/Home/IDersAyrinti`.
+47. **Arka planda Bologna aktarımı, katalogdan ders açma (08.12.2026):**
+   - Başkanın aktarımı (`POST department/bologna-sync`, `PUT department/bologna-url`) artık arka plan işi (`BolognaSyncJobs`, tekil servis, bölüm başına tek iş, durum bellekte): istek hemen döner, durum `GET department/bologna-sync/status` (State Running/Succeeded/Failed, Done/Total, Error, Result). Arayüz `lib/bolognaSync.ts` ile 1,5 sn'de bir yokluyor; sekme/sayfa değişse de ilerleme çubuğu ve sekme başlığında "getiriliyor…" kalıyor; bitince bildirim. API yeniden başlarsa durum kaybolur (iş yarıda kalırsa katalog değişmez; adres ancak başarıda kaydedilir).
+   - Hata mesajları: 404 (adres), 403/429 (site reddetti), 5xx (site hatası), zaman aşımı, bağlantı hatası, tablo bulunamadı ayrı yazılır; başarısız aktarımda mevcut katalog değişmez ve kalıcı kırmızı kutu gösterilir.
+   - Katalog görünümü: ders/çıktı sayısı, altında son aktarım; kaynak adresi yalnızca dekan penceresinde; düğme sağda; tek "Tüm çıktıları aç" düğmesi (gri, açıkken turuncu "Tüm çıktıları kapat"); dönem tabloları `table-fixed` + aynı `colgroup` ile hizalı.
+   - Dersler ve atamalar: dönem seçici (Tüm dönemler/Güz/Bahar/Yaz). Başkana katalogda olup seçili yıl/dönemde açılmamış dersler de listelenir (Güz = tek, Bahar = çift müfredat dönemi; `DeptOverviewDto.Pending`). Bologna koordinatörü bölüm hesabıyla adından eşleşirse gösterilir (`Logic/PersonNameMatcher`, unvan ve Türkçe harf farkı yok sayılır, tek aday şartı); eşleşmezse ad gri "(sisteme kayıtlı değil)" ve üstte uyarı. "Aç ve ata" (`POST department/catalog/courses/{id}/open`) dersi o dönemde açıp atar; "Hocası eşleşen N dersi aç ve ata" (`POST department/catalog/open-matched`). Kapalı dönemde açma 409. Atama doğrulaması `ApplyInstructorsAsync`'te ortak.
+   - Doğrulama: 288 birim testi (6 yeni ad eşleştirme), kabul 9/9; yavaş sahte Bologna ile (ayrıntı başına 0,4–0,6 sn) aynı işin ikinci kez başlatılmaması, ilerleme, sekme değiştirip dönme, 503 hatası, ad eşleştirme, tek/toplu ders açma, yeniden açmada 409 denendi; ekranlar Playwright ile.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

@@ -153,11 +153,11 @@ function CatalogModal({ dept, onClose }: { dept: Department; onClose: () => void
     refetchOnMount: "always",
   });
   return (
-    <Modal open title={`${dept.name} · ders kataloğu`} onClose={onClose}
+    <Modal open wide title={`${dept.name} · ders kataloğu`} onClose={onClose}
       footer={<button className="btn-outline" onClick={onClose}>Kapat</button>}>
       {cat.isLoading ? <Spinner /> : cat.error ? <ErrorText error={cat.error} /> : cat.data && (
         <div className="space-y-4">
-          <CatalogInfo catalog={cat.data} />
+          <CatalogInfo catalog={cat.data} showSource />
           <CatalogTables catalog={cat.data}
             emptyText={cat.data.bolognaUrl ? "Katalog boş. Bölüm başkanı Bölüm Yönetimi'nden Bologna'dan dersleri getirdiğinde burada listelenir." : "Bu bölüm için Bologna adresi kayıtlı değil. Bölümü düzenleyip adresi girin."} />
         </div>

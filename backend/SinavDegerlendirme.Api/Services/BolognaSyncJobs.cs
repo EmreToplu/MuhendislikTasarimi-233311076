@@ -1,0 +1,84 @@
+using System.Collections.Concurrent;
+using SinavDegerlendirme.Api.Dtos;
+
+namespace SinavDegerlendirme.Api.Services;
+
+/// <summary>
+/// [ROLLER] Bölüm başına arka planda çalışan Bologna aktarımı. Aktarım her dersin ayrıntı sayfasını okuduğu için uzun sürebilir;
+/// istek beklemez, görev sunucuda sürer ve durumu <c>GET api/department/bologna-sync/status</c> ile izlenir. Sayfa değişse ya da
+/// kapansa da görev tamamlanır. Durum bellektedir (API yeniden başlarsa sıfırlanır). Bir bölümde aynı anda tek görev çalışır.
+/// </summary>
+public class BolognaSyncJobs
+{
+    private sealed class Job
+    {
+        public string State = "Running";
+        public DateTime StartedAt = DateTime.UtcNow;
+        public DateTime? FinishedAt;
+        public string Kind = "";
+        public string? Error;
+        public int Done, Total;
+        public CatalogSyncResultDto? Result;
+    }
+
+    private readonly ConcurrentDictionary<int, Job> _jobs = new();
+    private readonly IServiceScopeFactory _scopes;
+    private readonly ILogger<BolognaSyncJobs> _log;
+
+    public BolognaSyncJobs(IServiceScopeFactory scopes, ILogger<BolognaSyncJobs> log)
+    {
+        _scopes = scopes;
+        _log = log;
+    }
+
+    public BolognaSyncStatusDto Status(int departmentId) =>
+        _jobs.TryGetValue(departmentId, out var j) ? ToDto(j) : new BolognaSyncStatusDto("Idle", null, null, null, null, 0, 0, null);
+
+    private static BolognaSyncStatusDto ToDto(Job j)
+    {
+        lock (j) return new BolognaSyncStatusDto(j.State, j.Kind, j.StartedAt, j.FinishedAt, j.Error, j.Done, j.Total, j.Result);
+    }
+
+    /// <summary>
+    /// Görevi başlatır; bölümde zaten çalışan görev varsa yenisini başlatmaz, onun durumunu döner.
+    /// <paramref name="work"/> yeni bir DI kapsamında çalışır ve ilerlemeyi (okunan, toplam) bildirir.
+    /// </summary>
+    public BolognaSyncStatusDto Start(int departmentId, string kind, Func<IServiceProvider, Action<int, int>, Task<CatalogSyncResultDto>> work)
+    {
+        var job = new Job { Kind = kind };
+        while (true)
+        {
+            if (_jobs.TryGetValue(departmentId, out var cur))
+            {
+                lock (cur) if (cur.State == "Running") return ToDto(cur);
+                if (!_jobs.TryUpdate(departmentId, job, cur)) continue;
+            }
+            else if (!_jobs.TryAdd(departmentId, job)) continue;
+            break;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var scope = _scopes.CreateScope();
+                var result = await work(scope.ServiceProvider, (done, total) => { lock (job) { job.Done = done; job.Total = total; } });
+                lock (job) { job.Result = result; job.State = "Succeeded"; job.FinishedAt = DateTime.UtcNow; }
+            }
+            catch (ApiException ex)
+            {
+                lock (job) { job.Error = ex.Message; job.State = "Failed"; job.FinishedAt = DateTime.UtcNow; }
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Bologna aktarımı başarısız (bölüm {Dept})", departmentId);
+                lock (job)
+                {
+                    job.Error = $"Beklenmeyen bir hata oluştu, aktarım yapılmadı. Ayrıntı: {ex.GetType().Name}: {ex.Message}";
+                    job.State = "Failed"; job.FinishedAt = DateTime.UtcNow;
+                }
+            }
+        });
+        return ToDto(job);
+    }
+}

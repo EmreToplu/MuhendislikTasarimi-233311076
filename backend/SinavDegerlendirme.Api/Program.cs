@@ -69,6 +69,7 @@ builder.Services.AddScoped<OrganizationService>();
 builder.Services.AddSingleton<IBolognaSource, CsvBolognaSource>();
 builder.Services.AddScoped<BolognaService>();
 builder.Services.AddHttpClient<SinavDegerlendirme.Api.Services.BolognaCatalogService>();
+builder.Services.AddSingleton<SinavDegerlendirme.Api.Services.BolognaSyncJobs>();
 builder.Services.AddScoped<AnswerKeyAiService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AiSupport>();
