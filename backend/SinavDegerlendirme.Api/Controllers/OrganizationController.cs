@@ -115,7 +115,7 @@ public class OrganizationController : ControllerBase
         await _db.SaveChangesAsync();
         await _catalog.ReplaceCatalogAsync(dept, req.BolognaUrl!, rows);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentCreated, "Department", dept.Id.ToString(), null, new { dept.Name, dept.Code, Courses = rows.Count }, null, dept.Id);
+        await _audit.LogAsync(AuditActions.DepartmentCreated, "Department", dept.Id.ToString(), null, new { dept.Name, dept.Code, Courses = rows.Courses.Count }, null, dept.Id);
         return (await DepartmentDtosAsync(f.Id)).First(d => d.Id == dept.Id);
     }
 
@@ -139,7 +139,7 @@ public class OrganizationController : ControllerBase
         await _org.SyncCourseDepartmentNamesAsync(dept);
         if (rows != null) await _catalog.ReplaceCatalogAsync(dept, newUrl!, rows);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), before, new { dept.Name, dept.Code, dept.BolognaUrl, Courses = rows?.Count }, null, id);
+        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), before, new { dept.Name, dept.Code, dept.BolognaUrl, Courses = rows?.Courses.Count }, null, id);
         return (await DepartmentDtosAsync(dept.FacultyId)).First(d => d.Id == id);
     }
 

@@ -17,7 +17,16 @@ public record OrganizationDto(FacultyDto Faculty, List<DepartmentDto> Department
 public record SaveFacultyRequest(string Name, string? Code);
 public record SaveDepartmentRequest(string Name, string? Code, string? BolognaUrl = null);
 /// <summary>[ROLLER] Bologna'dan çekilmiş bölüm ders kataloğu satırı.</summary>
-public record DepartmentCatalogDto(string Code, string Name, int CurriculumSemester, double Ects, string CourseType, string Coordinator);
+public record CatalogOutcomeDto(string Code, string Description, string Contribution);
+public record DepartmentCatalogDto(int Id, string Code, string Name, int CurriculumSemester, double Ects, string CourseType, string Coordinator,
+    bool IsEdited, List<CatalogOutcomeDto> Outcomes);
+/// <summary>Bölüm başkanının katalog dersi düzenlemesi (çıktılar listesi tamamen yenilenir).</summary>
+public record SaveCatalogCourseRequest(string? Code, string? Name, int CurriculumSemester, double Ects, string? CourseType, string? Coordinator,
+    List<CatalogOutcomeInput>? Outcomes);
+public record CatalogOutcomeInput(string? Code, string? Description, string? Contribution);
+public record SaveBolognaUrlRequest(string? Url, bool OverwriteEdited = false);
+/// <summary>Bologna aktarımı sonucu: eklenen ders, korunan (elle düzenlenmiş) ders, çıktısı okunamayan ders kodları.</summary>
+public record CatalogSyncResultDto(DepartmentCatalogResponse Catalog, int Added, int KeptEdited, List<string> OutcomeFailures);
 /// <summary>Bölüm ders kataloğu: veritabanındaki kayıtlar ve son Bologna aktarım zamanı.</summary>
 public record DepartmentCatalogResponse(int DepartmentId, string DepartmentName, string? BolognaUrl, DateTime? SyncedAt, List<DepartmentCatalogDto> Courses);
 public record SetHeadRequest(int? UserId);

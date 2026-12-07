@@ -27,6 +27,7 @@ public class AppDbContext : DbContext
     public DbSet<Faculty> Faculties => Set<Faculty>();
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<DepartmentCatalogCourse> DepartmentCatalogCourses => Set<DepartmentCatalogCourse>();
+    public DbSet<DepartmentCatalogOutcome> DepartmentCatalogOutcomes => Set<DepartmentCatalogOutcome>();
     public DbSet<AcademicTerm> AcademicTerms => Set<AcademicTerm>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     // [SINAV]
@@ -108,6 +109,7 @@ public class AppDbContext : DbContext
         {
             e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.DepartmentId, x.Code }).IsUnique();
+            e.HasMany(x => x.Outcomes).WithOne().HasForeignKey(o => o.CatalogCourseId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<AcademicTerm>(e => e.HasIndex(x => new { x.Year, x.Semester, x.DepartmentId }).IsUnique());
         b.Entity<AuditLog>(e =>

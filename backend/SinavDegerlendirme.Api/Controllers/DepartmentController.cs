@@ -70,20 +70,59 @@ public class DepartmentController : ControllerBase
         return await _catalog.ReadAsync(dept);
     }
 
-    /// <summary>Bölüm başkanı: dekanlığın kaydettiği Bologna "Dersler" adresinden ders kodlarını ve adlarını çeker, kataloğu yeniler.</summary>
-    [HttpPost("bologna-sync")]
-    public async Task<DepartmentCatalogResponse> SyncBologna()
+    private async Task<Department> EnsureHeadDepartmentAsync(string what)
     {
         var s = await EnsureViewerAsync();
-        if (s.Role != UserRole.DepartmentHead) throw ApiException.Forbidden("Bologna'dan ders getirme işlemini bölüm başkanı yapar.");
-        var dept = await ResolveAsync(s, null);
-        if (string.IsNullOrWhiteSpace(dept.BolognaUrl))
-            throw ApiException.BadRequest("Bu bölüm için kayıtlı bir Bologna adresi yok. Dekanlıktan bölüm kaydına adresi eklemesini isteyin.");
-        var rows = await _catalog.FetchAsync(dept.BolognaUrl);
-        await _catalog.ReplaceCatalogAsync(dept, dept.BolognaUrl, rows);
+        if (s.Role != UserRole.DepartmentHead) throw ApiException.Forbidden($"{what} bölüm başkanı yapar.");
+        return await ResolveAsync(s, null);
+    }
+
+    private async Task<CatalogSyncResultDto> SyncAsync(Department dept, string url, bool overwriteEdited, string reason)
+    {
+        var fetched = await _catalog.FetchAsync(url);
+        var before = dept.BolognaUrl;
+        var (added, kept) = await _catalog.ReplaceCatalogAsync(dept, url, fetched, overwriteEdited);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", dept.Id.ToString(), null, new { dept.BolognaUrl, Courses = rows.Count }, "Bologna'dan dersler getirildi", dept.Id);
-        return await _catalog.ReadAsync(dept);
+        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", dept.Id.ToString(), before == dept.BolognaUrl ? null : new { BolognaUrl = before },
+            new { dept.BolognaUrl, Courses = added, KeptEdited = kept, Outcomes = fetched.Outcomes.Values.Sum(o => o.Count), OutcomeFailures = fetched.OutcomeFailures.Count },
+            reason, dept.Id);
+        return new CatalogSyncResultDto(await _catalog.ReadAsync(dept), added, kept, fetched.OutcomeFailures);
+    }
+
+    /// <summary>
+    /// Bölüm başkanı: kayıtlı Bologna "Dersler" adresinden ders kodlarını, adlarını ve her dersin öğrenim çıktılarını çeker.
+    /// Elle düzenlenmiş dersler <c>overwriteEdited</c> verilmedikçe korunur.
+    /// </summary>
+    [HttpPost("bologna-sync")]
+    public async Task<CatalogSyncResultDto> SyncBologna([FromQuery] bool overwriteEdited = false)
+    {
+        var dept = await EnsureHeadDepartmentAsync("Bologna'dan ders getirme işlemini");
+        if (string.IsNullOrWhiteSpace(dept.BolognaUrl))
+            throw ApiException.BadRequest("Bu bölüm için kayıtlı bir Bologna adresi yok. Önce kaynak adresini girin.");
+        return await SyncAsync(dept, dept.BolognaUrl, overwriteEdited, "Bologna'dan dersler getirildi");
+    }
+
+    /// <summary>Bölüm başkanı: kaynak (Bologna "Dersler") adresini değiştirir ve kataloğu yeni adresten getirir. Sayfa okunamazsa adres değişmez.</summary>
+    [HttpPut("bologna-url")]
+    public async Task<CatalogSyncResultDto> SaveBolognaUrl(SaveBolognaUrlRequest req)
+    {
+        var dept = await EnsureHeadDepartmentAsync("Kaynak adresini");
+        var err = BolognaCatalogParser.ValidateUrl(req.Url, out _);
+        if (err != null) throw ApiException.BadRequest(err);
+        return await SyncAsync(dept, req.Url!.Trim(), req.OverwriteEdited, "Bologna kaynak adresi değiştirildi");
+    }
+
+    /// <summary>Bölüm başkanı: katalogdaki bir dersin bilgilerini ve öğrenim çıktılarını düzenler.</summary>
+    [HttpPut("catalog/courses/{id:int}")]
+    public async Task<DepartmentCatalogDto> UpdateCatalogCourse(int id, SaveCatalogCourseRequest req)
+    {
+        var dept = await EnsureHeadDepartmentAsync("Katalog düzenlemesini");
+        var before = await _db.DepartmentCatalogCourses.AsNoTracking().Include(c => c.Outcomes).FirstOrDefaultAsync(c => c.Id == id && c.DepartmentId == dept.Id);
+        var c = await _catalog.UpdateCourseAsync(dept.Id, id, req);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.DepartmentUpdated, "DepartmentCatalogCourse", id.ToString(),
+            before == null ? null : BolognaCatalogService.ToDto(before), BolognaCatalogService.ToDto(c), "Katalog dersi düzenlendi", dept.Id);
+        return BolognaCatalogService.ToDto(c);
     }
 
     [HttpGet("overview")]

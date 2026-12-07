@@ -41,6 +41,23 @@ public class DepartmentCatalogCourse
     public string CourseType { get; set; } = "";
     public string Coordinator { get; set; } = "";
     public DateTime SyncedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Bologna'daki ders ayrıntısı kimliği (Dersler sayfasındaki sDgetir('…') değeri); çıktılar bununla çekilir.</summary>
+    public string? BolognaId { get; set; }
+    /// <summary>Bölüm başkanı elle düzenlediyse true: yeniden aktarımda (üzerine yaz seçilmedikçe) korunur.</summary>
+    public bool IsEdited { get; set; }
+    public List<DepartmentCatalogOutcome> Outcomes { get; set; } = new();
+}
+
+/// <summary>[ROLLER] Katalogdaki dersin Bologna ders öğrenim çıktısı (D.Ö.Ç.1 …).</summary>
+public class DepartmentCatalogOutcome
+{
+    public int Id { get; set; }
+    public int CatalogCourseId { get; set; }
+    public string Code { get; set; } = "";
+    public string Description { get; set; } = "";
+    /// <summary>Bologna'daki "Katkısı" (İyi, Çok İyi …); boş olabilir.</summary>
+    public string Contribution { get; set; } = "";
+    public int SortOrder { get; set; }
 }
 
 /// <summary>

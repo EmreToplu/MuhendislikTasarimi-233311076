@@ -840,7 +840,7 @@ public class ExamService
         var all = await _db.LearningOutcomes.Where(o => o.CourseCode == code).ToListAsync();
         var outcomes = all.Where(o => o.IsActive).OrderBy(o => o.Code).ToList();
         var activeIds = outcomes.Select(o => o.Id).ToHashSet();
-        var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == code);
+        var bologna = (await BolognaCatalogService.OutcomesForCourseAsync(_db, exam.Course.DepartmentId, code)).Count;
         var booklets = BookletsOf(exam);
         var map = booklets.SelectMany(b => Enumerable.Range(1, b == booklets[0] ? exam.QuestionCount : McCount(exam))
                 .Select(q =>

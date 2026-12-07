@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: bölüm başkanı Bologna'dan ders getirir, 45. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: Bologna ders öğrenim çıktıları ve katalog düzenleme, 46. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -207,6 +207,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - CI kabul testleri 722b81d'den beri kırmızıydı: bölüm oluşturmada adres gönderilmiyordu ve dekan artık hesap açamıyor. Kurulum: ilk kurulumdaki `ogretim@` geçici başkan atanır, iki başkan adayını açar; dekan onları A/B başkanı atar; başkanlar kendi bölümlerinin hesaplarını açar (yardımcı `Assistant` rolüyle). CI'da `bologna.selcuk.edu.tr` yerel sunucuya yönlenir (`tests/kabul/veri/bologna`, 3 ders), adres `KABUL_BOLOGNA_URL` ile verilir. Yerelde 9/9 geçti.
    - Bilinen eksik: yeni bir bölüme dekan doğrudan hesap açamaz; fakültede mevcut bir öğretim elemanını başkan atar (atama onu bölüme taşır).
    - Not: CI günlüğü ilk kurulum geçici şifrelerini yazdırıyor (test veritabanı, kalıcı değil).
+46. **Bologna ders öğrenim çıktıları, katalog düzenleme (08.12.2026):**
+   - Dersler sayfasındaki her ders bağlantısı `sDgetir('38467')` ile ayrıntıyı yükler; ayrıntı adresi `/Home/IDersAyrinti?id=…&lang=tr&programId=…` (`BolognaCatalogParser.DetailUri`). Aktarım her dersin ayrıntısını (aynı anda en fazla 6 istek) okuyup "DERS ÖĞRENİM ÇIKTILARI" tablosunu (kod, açıklama, katkı) `DepartmentCatalogOutcomes` tablosuna yazar; program çıktısı ilişki tablosu atlanır. Okunamayan dersler sonuçta listelenir (`CatalogSyncResultDto.OutcomeFailures`).
+   - Bölüm başkanı (Bölüm Yönetimi > Bologna sekmesi): kaynak adresini değiştirir (`PUT api/department/bologna-url`; sayfa okunamazsa adres değişmez), bir dersi çıktılarıyla düzenler (`PUT api/department/catalog/courses/{id}`; kod/ad/dönem/AKTS/tür/koordinatör, çıktı ekle/sil/sırala). Düzenlenen ders `IsEdited` olur ve yeniden aktarımda korunur; "Bunları da Bologna'dan yenile" (`?overwriteEdited=true`) onayla üzerine yazar.
+   - Ders adına tıklayınca çıktılar açılır (başkan ve dekanın katalog penceresi).
+   - Ders sayfasındaki "Bologna'dan getir" (`POST courses/{id}/outcomes/bologna`) ve sayısı artık önce dersin bölüm kataloğundan (aynı ders kodu), yoksa başka bölüm kataloğundan, o da yoksa eski CSV'den (`BolognaOutcomes`) okur (`BolognaCatalogService.OutcomesForCourseAsync`).
+   - Doğrulama: gerçek Dersler sayfası (118 dersin hepsinde ayrıntı kimliği) ve gerçek MATEMATİK-1 ayrıntısı (6 çıktı) ile birim testleri (282 test); yerel sahte Bologna ile 118 ders/708 çıktı aktarımı, düzenleme, korunma, üzerine yazma, hatalı adres, ders sayfasında getirme denendi; kabul 9/9. CI örneği `tests/kabul/veri/bologna/Home/IDersAyrinti`.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

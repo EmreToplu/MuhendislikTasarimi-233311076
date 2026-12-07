@@ -232,7 +232,7 @@ public class CoursesController : ControllerBase
         var course = await _access.GetCourseForViewAsync(User, id);
         var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code && o.IsActive).OrderBy(o => o.Code)
             .Select(o => new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive)).ToListAsync(); // [YZ] yalnızca etkin sürümler
-        var bologna = await _db.BolognaOutcomes.CountAsync(b => b.CourseCode == course.Code);
+        var bologna = (await BolognaCatalogService.OutcomesForCourseAsync(_db, course.DepartmentId, course.Code)).Count;
         return new CourseOutcomesDto(course.Code, list, bologna, course.OutcomeThreshold); // [YZ]
     }
 
@@ -313,13 +313,17 @@ public class CoursesController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Ders kodu Bologna listesinde varsa çıktıları getirir (var olan kodlar atlanır).</summary>
+    /// <summary>
+    /// Dersin Bologna çıktılarını getirir (var olan kodlar atlanır). Kaynak: bölüm başkanının Bologna'dan aktardığı bölüm kataloğu,
+    /// yoksa eski CSV listesi.
+    /// </summary>
     [HttpPost("{id:int}/outcomes/bologna")]
     public async Task<List<OutcomeDto>> ImportBologna(int id)
     {
         var course = await _access.GetCourseAsync(User, id);
-        var bologna = await _db.BolognaOutcomes.Where(b => b.CourseCode == course.Code).ToListAsync();
-        if (bologna.Count == 0) throw ApiException.NotFound($"{course.Code} dersi için Bologna listesinde öğrenme çıktısı bulunamadı.");
+        var bologna = await BolognaCatalogService.OutcomesForCourseAsync(_db, course.DepartmentId, course.Code);
+        if (bologna.Count == 0)
+            throw ApiException.NotFound($"{course.Code} dersi için Bologna kataloğunda öğrenme çıktısı bulunamadı. Bölüm başkanı Bölüm Yönetimi'nden Bologna'dan dersleri getirmeli ya da ders kodu katalogdakiyle aynı olmalı.");
 
         var existing = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).ToListAsync();
         foreach (var b in bologna.Where(b => !existing.Any(e => e.IsActive && e.Code == b.Code)))
