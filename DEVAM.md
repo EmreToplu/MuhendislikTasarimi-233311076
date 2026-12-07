@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 07.12.2026: rol yapısı, bölüm bazlı dönemler, API anahtarları, 43. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 07.12.2026: Bologna ders kataloğu, 44. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -193,6 +193,14 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Dönemler bölüm bazlı: `AcademicTerm.DepartmentId`; kayıtsız dönem açıktır. Dekanlık Dönemler sekmesinde yıl ve dönem (Güz/Bahar/Yaz) seçip bölümleri çoklu seçerek toplu aç/kapat/arşivle (`POST admin/terms/bulk`). Eski genel kayıtlar SchemaUpgrade "2026-12-donem-bolum" ile bölümlere kopyalanır.
    - Gemini API anahtarı: Yapay Zekâ sekmesinde ekle/sil (`AiApiKey`, DataProtection ile şifreli, yalnızca son 4 karakter gösterilir). En son eklenen anahtar kullanılır; silinip yenisi eklenince hemen yeni anahtarla çalışır. Anahtar halkası `dpkeys/` klasöründe (docker-compose volume).
    - Doğrulama: 267 xUnit geçiyor; frontend `tsc` + `vite build` temiz; tek seferlik SQL'ler eski veri benzeri satırlarla yerel PostgreSQL 16'da denendi; API ile dönem ve anahtar uçları denendi. Tarayıcıda ekranlar tek tek denenmedi.
+
+44. **Bologna'dan bölüm ders kataloğu (07.12.2026):**
+   - Yeni bölüm oluştururken Bologna "Dersler" sayfası adresi zorunlu (`bologna.selcuk.edu.tr` ve `/Dersler/` yolu; yanlış adres reddedilir). Sunucu sayfayı çeker, dönem tablolarını okur (kod, ad, AKTS, Zorunlu/Seçmeli, koordinatör) ve kataloğu `DepartmentCatalogCourses` tablosuna yazar; sayfa okunamazsa bölüm oluşturulmaz.
+   - Bölüm düzenlenirken yeni adres girilirse katalog yeniden çekilir. Bölüm satırında "Ders kataloğu" (kod, ad, dönem, AKTS, tür, koordinatör) ve "Yenile" düğmeleri var; `POST admin/departments/{id}/bologna-sync`, `GET departments/{id}/catalog` (oturum açmış herkes).
+   - `BolognaCatalogParser` (HtmlAgilityPack, saf mantık), `BolognaCatalogService` (HTTP + yazma). Mevcut dersler (`Courses`) otomatik oluşturulmaz; katalog yalnızca bölümün ders listesini tutar.
+   - Doğrulama: gerçek sayfa dosyası (8 dönem, 118 ders: 44 zorunlu, 74 seçmeli) ayrıştırıldı; yerel sahte sunucuyla oluşturma, yenileme ve hatalı adres uçtan uca denendi. Canlı siteye bu sandbox'tan erişilemediği için canlı indirme ortamda ayrıca denenmeli.
+   - **Hesap sıfırlama betiği** (`kullanici-sifirla.sql`, depoya girmez): tüm kullanıcıları siler; dekan, bölüm başkanı, öğretim elemanı ve yardımcı için birer hesap açar (BCrypt özetleri, düz şifre yok). Test veritabanında çalıştırılıp dört girişin rolleri doğrulandı.
+   - Toplam 278 test (267 + 11 Bologna).
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

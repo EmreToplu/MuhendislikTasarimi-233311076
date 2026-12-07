@@ -68,6 +68,7 @@ builder.Services.AddScoped<OrganizationService>();
 // [YZ] Bologna aktarımı (kaynak soyutlaması: şimdilik CSV), YZ cevap anahtarı, YZ kaydı/denetimi
 builder.Services.AddSingleton<IBolognaSource, CsvBolognaSource>();
 builder.Services.AddScoped<BolognaService>();
+builder.Services.AddHttpClient<SinavDegerlendirme.Api.Services.BolognaCatalogService>();
 builder.Services.AddScoped<AnswerKeyAiService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AiSupport>();

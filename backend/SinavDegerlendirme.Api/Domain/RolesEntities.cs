@@ -24,6 +24,23 @@ public class Department
     public string Code { get; set; } = "";
     /// <summary>Bölüm başkanı (kullanıcı). Atandığında kullanıcının rolü DepartmentHead olur.</summary>
     public int? HeadUserId { get; set; }
+    /// <summary>Bologna "Dersler" sayfasının adresi; ders kataloğu buradan çekilir.</summary>
+    public string? BolognaUrl { get; set; }
+}
+
+/// <summary>[ROLLER] Bologna sayfasından çekilen bölüm ders kataloğu (kod, ad, dönem, AKTS, tür, koordinatör).</summary>
+public class DepartmentCatalogCourse
+{
+    public int Id { get; set; }
+    public int DepartmentId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int CurriculumSemester { get; set; }
+    public double Ects { get; set; }
+    /// <summary>"Zorunlu" ya da "Seçmeli".</summary>
+    public string CourseType { get; set; } = "";
+    public string Coordinator { get; set; } = "";
+    public DateTime SyncedAt { get; set; } = DateTime.UtcNow;
 }
 
 /// <summary>

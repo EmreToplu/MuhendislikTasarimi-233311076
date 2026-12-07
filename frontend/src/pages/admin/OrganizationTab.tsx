@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Department, HeadCandidate, Organization } from "../../api/rolesTypes";
+import type { CatalogCourse, Department, HeadCandidate, Organization } from "../../api/rolesTypes";
 import { ErrorText, Modal, Spinner } from "../../components/ui";
 import { errorText, useToast } from "../../components/feedback";
 
@@ -19,6 +19,13 @@ export default function OrganizationTab() {
     qc.invalidateQueries({ queryKey: ["org-departments"] });
     qc.invalidateQueries({ queryKey: ["admin-users"] });
   };
+
+  const [catalogFor, setCatalogFor] = useState<Department | null>(null);
+  const sync = useMutation({
+    mutationFn: (d: Department) => api.post(`/admin/departments/${d.id}/bologna-sync`, {}),
+    onSuccess: () => { toast.success("Ders kataloğu Bologna'dan yenilendi."); refresh(); },
+    onError: (e) => toast.error(errorText(e)),
+  });
 
   const clearHead = useMutation({
     mutationFn: (d: Department) => api.put(`/admin/departments/${d.id}/head`, { userId: null }),
@@ -60,6 +67,7 @@ export default function OrganizationTab() {
               <th>Bölüm başkanı</th>
               <th>Ders</th>
               <th>Kullanıcı</th>
+              <th>Bologna</th>
               <th className="text-right">İşlem</th>
             </tr>
           </thead>
@@ -71,6 +79,14 @@ export default function OrganizationTab() {
                 <td>{d.headName ?? <span className="text-stone-400">Atanmadı</span>}</td>
                 <td>{d.courseCount}</td>
                 <td>{d.userCount}</td>
+                <td>
+                  {d.bolognaUrl ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button className="btn-outline btn-sm" onClick={() => setCatalogFor(d)}>Ders kataloğu</button>
+                      <button className="btn-outline btn-sm" disabled={sync.isPending} onClick={() => sync.mutate(d)}>Yenile</button>
+                    </div>
+                  ) : <span className="text-stone-400">Adres yok</span>}
+                </td>
                 <td className="text-right">
                   <div className="flex justify-end gap-2">
                     <button className="btn-outline btn-sm" onClick={() => setHeadFor(d)}>{d.headUserId ? "Başkanı değiştir" : "Başkan ata"}</button>
@@ -80,12 +96,13 @@ export default function OrganizationTab() {
                 </td>
               </tr>
             ))}
-            {departments.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-stone-500">Henüz bölüm tanımlı değil.</td></tr>}
+            {departments.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-stone-500">Henüz bölüm tanımlı değil.</td></tr>}
           </tbody>
         </table>
       </div>
 
       {editing && <DepartmentModal dept={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
+      {catalogFor && <CatalogModal dept={catalogFor} onClose={() => setCatalogFor(null)} />}
       {headFor && <HeadModal dept={headFor} onClose={() => setHeadFor(null)} onSaved={() => { setHeadFor(null); refresh(); }} />}
       {facultyEdit && <FacultyModal name={faculty.name} code={faculty.code} onClose={() => setFacultyEdit(false)} onSaved={() => { setFacultyEdit(false); refresh(); }} />}
     </div>
@@ -96,17 +113,30 @@ function DepartmentModal({ dept, onClose, onSaved }: { dept?: Department; onClos
   const toast = useToast();
   const [name, setName] = useState(dept?.name ?? "");
   const [code, setCode] = useState(dept?.code ?? "");
+  const [url, setUrl] = useState("");
   const save = useMutation({
-    mutationFn: () => (dept ? api.put(`/admin/departments/${dept.id}`, { name, code }) : api.post("/admin/departments", { name, code: code || null })),
-    onSuccess: () => { toast.success(dept ? "Bölüm güncellendi." : "Bölüm eklendi."); onSaved(); },
+    mutationFn: () => (dept
+      ? api.put(`/admin/departments/${dept.id}`, { name, code, bolognaUrl: url.trim() || null })
+      : api.post("/admin/departments", { name, code: code || null, bolognaUrl: url.trim() })),
+    onSuccess: () => { toast.success(dept ? "Bölüm güncellendi." : "Bölüm eklendi; ders kataloğu Bologna'dan çekildi."); onSaved(); },
   });
+  const urlOk = url.trim().length > 0 || (dept !== undefined && !!dept.bolognaUrl);
   return (
     <Modal open title={dept ? "Bölümü düzenle" : "Yeni bölüm"} onClose={onClose}
       footer={<>
         <button className="btn-outline" onClick={onClose}>Vazgeç</button>
-        <button className="btn-primary" disabled={!name.trim() || save.isPending} onClick={() => save.mutate()}>Kaydet</button>
+        <button className="btn-primary" disabled={!name.trim() || !urlOk || save.isPending} onClick={() => save.mutate()}>Kaydet</button>
       </>}>
       <div className="space-y-3">
+        <div>
+          <label className="label">Bologna ders sayfası adresi{dept ? "" : " *"}</label>
+          <input className="input" value={url} onChange={(e) => setUrl(e.target.value)}
+            placeholder={dept?.bolognaUrl ?? "https://bologna.selcuk.edu.tr/tr/Dersler/..."} />
+          <p className="mt-1 text-xs text-stone-500">
+            {dept ? (dept.bolognaUrl ? "Boş bırakırsanız mevcut adres ve katalog korunur; yeni adres girerseniz katalog yeniden çekilir." : "Bu bölüm için henüz adres yok; adres girerseniz katalog çekilir.")
+              : "Bölümün Bologna \"Dersler\" sayfasının adresi. Dersin kodu, adı, AKTS ve dönemi bu sayfadan otomatik alınır."}
+          </p>
+        </div>
         <div>
           <label className="label">Bölüm adı</label>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Bilgisayar Mühendisliği" autoFocus />
@@ -118,6 +148,42 @@ function DepartmentModal({ dept, onClose, onSaved }: { dept?: Department; onClos
         {dept && <p className="text-xs text-stone-500">Adı değiştirirseniz bölümdeki derslerin bölüm adı da güncellenir.</p>}
         <ErrorText error={save.error} />
       </div>
+    </Modal>
+  );
+}
+
+function CatalogModal({ dept, onClose }: { dept: Department; onClose: () => void }) {
+  const cat = useQuery({ queryKey: ["dept-catalog", dept.id], queryFn: () => api.get<CatalogCourse[]>(`/departments/${dept.id}/catalog`) });
+  const rows = cat.data ?? [];
+  const semesters = Array.from(new Set(rows.map((r) => r.curriculumSemester))).sort((a, b) => a - b);
+  return (
+    <Modal open title={`${dept.name} · ders kataloğu`} onClose={onClose}
+      footer={<button className="btn-outline" onClick={onClose}>Kapat</button>}>
+      {cat.isLoading ? <Spinner /> : cat.error ? <ErrorText error={cat.error} /> : (
+        <div className="space-y-4">
+          <p className="text-xs text-stone-500">{rows.length} ders · kaynak: {dept.bolognaUrl}</p>
+          {semesters.map((s) => (
+            <div key={s}>
+              <div className="mb-1 text-sm font-semibold text-stone-700">{s}. dönem</div>
+              <table className="table">
+                <thead><tr><th>Kod</th><th>Ders adı</th><th>AKTS</th><th>Tür</th><th>Koordinatör</th></tr></thead>
+                <tbody>
+                  {rows.filter((r) => r.curriculumSemester === s).map((r) => (
+                    <tr key={r.code}>
+                      <td className="font-mono text-xs">{r.code}</td>
+                      <td>{r.name}</td>
+                      <td>{r.ects}</td>
+                      <td>{r.courseType}</td>
+                      <td className="text-xs">{r.coordinator}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          {rows.length === 0 && <p className="py-6 text-center text-stone-500">Katalog boş. Bologna adresini kontrol edip yenileyin.</p>}
+        </div>
+      )}
     </Modal>
   );
 }

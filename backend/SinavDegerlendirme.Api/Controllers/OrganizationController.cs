@@ -22,13 +22,15 @@ public class OrganizationController : ControllerBase
     private readonly CourseAccessService _access;
     private readonly AuditService _audit;
     private readonly OrganizationService _org;
+    private readonly BolognaCatalogService _catalog;
 
-    public OrganizationController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org)
+    public OrganizationController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org, BolognaCatalogService catalog)
     {
         _db = db;
         _access = access;
         _audit = audit;
         _org = org;
+        _catalog = catalog;
     }
 
     private async Task<Subject> EnsureDeanAsync()
@@ -56,7 +58,7 @@ public class OrganizationController : ControllerBase
             .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N);
         return depts.Select(d => new DepartmentDto(d.Id, d.FacultyId, d.Name, d.Code, d.HeadUserId,
             d.HeadUserId != null && headUsers.TryGetValue(d.HeadUserId.Value, out var h) ? h.DisplayName : null,
-            courseCounts.GetValueOrDefault(d.Id), userCounts.GetValueOrDefault(d.Id))).ToList();
+            courseCounts.GetValueOrDefault(d.Id), userCounts.GetValueOrDefault(d.Id), d.BolognaUrl)).ToList();
     }
 
     // ------------------------------------------------------------------ Herkese açık: ders formu bölüm listesi
@@ -106,10 +108,14 @@ public class OrganizationController : ControllerBase
         var code = string.IsNullOrWhiteSpace(req.Code) ? OrgRules.MakeCode(name, all.Select(d => d.Code)) : req.Code.Trim().ToUpperInvariant();
         if (all.Any(d => d.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
             throw ApiException.BadRequest("Bu bölüm kodu zaten kullanılıyor.");
+        // Bologna ders sayfası zorunlu: önce çekilir; sayfa okunamazsa bölüm hiç oluşturulmaz.
+        var rows = await _catalog.FetchAsync(req.BolognaUrl ?? "");
         var dept = new Department { FacultyId = f.Id, Name = name, Code = code };
         _db.Departments.Add(dept);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentCreated, "Department", dept.Id.ToString(), null, new { dept.Name, dept.Code }, null, dept.Id);
+        await _catalog.ReplaceCatalogAsync(dept, req.BolognaUrl!, rows);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.DepartmentCreated, "Department", dept.Id.ToString(), null, new { dept.Name, dept.Code, Courses = rows.Count }, null, dept.Id);
         return (await DepartmentDtosAsync(f.Id)).First(d => d.Id == dept.Id);
     }
 
@@ -125,13 +131,41 @@ public class OrganizationController : ControllerBase
         if (others.Any(d => OrgRules.NameKey(d.Name) == OrgRules.NameKey(name))) throw ApiException.BadRequest("Bu adla bir bölüm zaten tanımlı.");
         var code = string.IsNullOrWhiteSpace(req.Code) ? dept.Code : req.Code.Trim().ToUpperInvariant();
         if (others.Any(d => d.Code.Equals(code, StringComparison.OrdinalIgnoreCase))) throw ApiException.BadRequest("Bu bölüm kodu zaten kullanılıyor.");
-        var before = new { dept.Name, dept.Code };
+        var before = new { dept.Name, dept.Code, dept.BolognaUrl };
+        var newUrl = string.IsNullOrWhiteSpace(req.BolognaUrl) ? null : req.BolognaUrl.Trim();
+        var rows = newUrl == null ? null : await _catalog.FetchAsync(newUrl);
         dept.Name = name;
         dept.Code = code;
         await _org.SyncCourseDepartmentNamesAsync(dept);
+        if (rows != null) await _catalog.ReplaceCatalogAsync(dept, newUrl!, rows);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), before, new { dept.Name, dept.Code }, null, id);
+        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), before, new { dept.Name, dept.Code, dept.BolognaUrl, Courses = rows?.Count }, null, id);
         return (await DepartmentDtosAsync(dept.FacultyId)).First(d => d.Id == id);
+    }
+
+    /// <summary>Kayıtlı Bologna adresinden ders kataloğunu yeniden çeker (dekan).</summary>
+    [HttpPost("admin/departments/{id:int}/bologna-sync")]
+    public async Task<DepartmentDto> SyncBologna(int id)
+    {
+        var s = await EnsureDeanAsync();
+        var dept = await _db.Departments.FirstOrDefaultAsync(d => d.Id == id) ?? throw ApiException.NotFound("Bölüm bulunamadı.");
+        if (s.FacultyId != null && dept.FacultyId != s.FacultyId) throw ApiException.Forbidden("Yalnızca kendi fakültenizdeki bölümleri güncelleyebilirsiniz.");
+        if (string.IsNullOrWhiteSpace(dept.BolognaUrl)) throw ApiException.BadRequest("Bu bölüm için kayıtlı bir Bologna adresi yok. Bölümü düzenleyip adresi girin.");
+        var rows = await _catalog.FetchAsync(dept.BolognaUrl);
+        await _catalog.ReplaceCatalogAsync(dept, dept.BolognaUrl, rows);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), null, new { dept.BolognaUrl, Courses = rows.Count }, "Bologna kataloğu yenilendi", id);
+        return (await DepartmentDtosAsync(dept.FacultyId)).First(d => d.Id == id);
+    }
+
+    /// <summary>Bölümün Bologna ders kataloğu (ders formunda kod seçimi ve bölüm yönetimi için).</summary>
+    [HttpGet("departments/{id:int}/catalog")]
+    public async Task<List<DepartmentCatalogDto>> Catalog(int id)
+    {
+        return await _db.DepartmentCatalogCourses.AsNoTracking().Where(c => c.DepartmentId == id)
+            .OrderBy(c => c.CurriculumSemester).ThenBy(c => c.Code)
+            .Select(c => new DepartmentCatalogDto(c.Code, c.Name, c.CurriculumSemester, c.Ects, c.CourseType, c.Coordinator))
+            .ToListAsync();
     }
 
     /// <summary>Bölüm başkanı atama (kullanıcının rolü DepartmentHead olur) ya da userId boşsa başkanı kaldırma.</summary>

@@ -31,7 +31,10 @@ export interface Department {
   headName: string | null;
   courseCount: number;
   userCount: number;
+  bolognaUrl?: string | null;
 }
+/** [ROLLER] Bologna'dan çekilen bölüm ders kataloğu satırı. */
+export interface CatalogCourse { code: string; name: string; curriculumSemester: number; ects: number; courseType: string; coordinator: string }
 export interface Organization { faculty: Faculty; departments: Department[] }
 export interface HeadCandidate { userId: number; displayName: string; email: string; role: UserRole; departmentId: number | null }
 
