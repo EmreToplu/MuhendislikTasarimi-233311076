@@ -36,8 +36,11 @@ services:
       Gemini__FallbackModels: ${GEMINI_FALLBACK_MODELS:-gemini-3.6-flash,gemini-3.5-flash-lite}
       # Yönetim panelindeki "Yedekler" sekmesi için yedek klasörü (salt okunur)
       Backup__Directory: /backups
+      # Yapay Zekâ sekmesinden eklenen API anahtarlarını şifreleyen anahtar halkası (kalıcı klasör)
+      DataProtection__KeysDirectory: /app/dpkeys
     volumes:
       - ./yedekler:/backups:ro
+      - ./dpkeys:/app/dpkeys
 
   # Her gün 02:30'da (Europe/Istanbul) pg_dump -Fc ile yedek alır, 14 günden eski yedekleri siler.
   # Yedekler proje klasöründeki ./yedekler içinde sinav_YYYYMMDD_HHMM.dump adıyla saklanır.

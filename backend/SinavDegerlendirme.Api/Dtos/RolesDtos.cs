@@ -21,9 +21,14 @@ public record SetHeadRequest(int? UserId);
 public record HeadCandidateDto(int UserId, string DisplayName, string Email, UserRole Role, int? DepartmentId);
 
 // ---------------------------------------------------------------- Akademik dönem
-public record AcademicTermDto(int Id, string Year, Semester Semester, TermStatus Status, DateTime OpenedAt,
+public record AcademicTermDto(int Id, string Year, Semester Semester, int? DepartmentId, TermStatus Status, DateTime OpenedAt,
     DateTime? ClosedAt, DateTime? ArchivedAt, int CourseCount);
-public record OpenTermRequest(string Year, Semester Semester);
+/// <summary>Bir bölümün seçili yıl/yarıyıl dönemi. Kaydı yoksa Status = Open (varsayılan).</summary>
+public record TermDepartmentDto(int DepartmentId, string DepartmentName, string DepartmentCode, int? TermId, TermStatus Status,
+    DateTime? ClosedAt, DateTime? ArchivedAt, int CourseCount);
+/// <summary>Seçili bölümler için toplu durum değişikliği. Status: Open (aç), Closed (kapat), Archived (arşivle).</summary>
+public record BulkTermRequest(string Year, Semester Semester, List<int> DepartmentIds, TermStatus Status, string? Reason);
+public record BulkTermResult(int Changed, List<string> Skipped);
 public record SetTermStatusRequest(TermStatus Status, string? Reason);
 
 // ---------------------------------------------------------------- Denetim kaydı
@@ -39,4 +44,5 @@ public record DeptCourseDto(int Id, string Code, string Name, string AcademicYea
 public record DeptPersonDto(int UserId, string DisplayName, string Email, UserRole Role);
 public record DeptOverviewDto(DepartmentDto Department, string FacultyName, string Year, List<string> Years,
     List<DeptCourseDto> Courses, List<DeptPersonDto> People, bool CanAssign);
-public record SetCourseInstructorsRequest(List<int> UserIds);
+/// <summary>Bölüm başkanı ders ataması: sorumlu öğretim elemanları ve (isteğe bağlı) yardımcı hesapları birlikte seçilir.</summary>
+public record SetCourseInstructorsRequest(List<int> UserIds, List<int>? AssistantUserIds = null);

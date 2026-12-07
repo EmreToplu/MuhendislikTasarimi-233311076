@@ -51,7 +51,10 @@ public class AssistantsController : ControllerBase
         await _access.EnsureResponsibleAsync(User, courseId);
         var me = await _access.GetSubjectAsync(User);
         var inCourse = _db.CourseInstructors.Where(ci => ci.CourseId == courseId).Select(ci => ci.UserId);
-        var query = _db.Users.Where(u => u.IsActive && u.Role != UserRole.Admin && !inCourse.Contains(u.Id)
+        var courseDeptId = await _db.Courses.Where(c => c.Id == courseId).Select(c => c.DepartmentId).FirstOrDefaultAsync();
+        // Yardımcı olarak yalnızca Yardımcı Öğretim Elemanı hesapları (bölüm başkanı tarafından açılır) seçilebilir.
+        var query = _db.Users.Where(u => u.IsActive && u.Role == UserRole.Assistant && !inCourse.Contains(u.Id)
+                                         && (courseDeptId == null || u.DepartmentId == courseDeptId)
                                          && (me!.Value.FacultyId == null || u.FacultyId == null || u.FacultyId == me.Value.FacultyId));
         var text = (q ?? "").Trim().ToLower();
         if (text.Length > 0)

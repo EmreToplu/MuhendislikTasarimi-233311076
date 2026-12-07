@@ -9,21 +9,20 @@ import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
 import { displayName, roleLabel, semesterLabel } from "../../lib/labels";
 import { TITLES } from "../../components/CourseFormModal";
 
-const ROLES: UserRole[] = ["Instructor", "DepartmentHead", "AdminInstructor", "Admin"]; // [ROLLER]
+/** Bölüm başkanının açabileceği hesap türleri. Bölüm başkanlığını Dekanlık atar. */
+const ROLES: UserRole[] = ["Instructor", "Assistant"]; // [ROLLER]
 const roleBadge: Record<UserRole, string> = {
-  Admin: "bg-brand-dark text-white",
-  AdminInstructor: "bg-brand-gold text-brand-dark",
+  Dean: "bg-brand-dark text-white",
   Instructor: "bg-stone-200 text-stone-700",
   DepartmentHead: "bg-orange-100 text-orange-800",
+  Assistant: "bg-sky-50 text-sky-700",
 };
 
 /** Kullanıcı işlemleri: yeni kullanıcı, düzenleme (ders atama dahil), silme, yetkilendirme. */
 export default function UsersTab() {
   const qc = useQueryClient();
   const { user: me, refreshUser } = useAuth();
-  /** Admin herkesi yönetir; Admin + Öğretim Üyesi yalnızca öğretim üyelerini (sunucu listeyi buna göre süzer). */
-  const fullAdmin = me?.role === "Admin";
-  const isHead = me?.role === "DepartmentHead"; // [ROLLER] bölüm başkanı yalnızca kendi bölümündeki öğretim elemanlarını yönetir
+  // [ROLLER] Hesapları yalnızca bölüm başkanı yönetir; yalnızca kendi bölümündeki öğretim elemanı ve yardımcı hesapları (sunucu süzer).
   const users = useQuery({ queryKey: ["admin-users"], queryFn: () => api.get<AdminUser[]>("/admin/users") });
   const courses = useQuery({ queryKey: ["admin-courses"], queryFn: () => api.get<AdminCourse[]>("/admin/courses") });
   const departments = useQuery({ queryKey: ["org-departments"], queryFn: () => api.get<Department[]>("/organization/departments") });
@@ -38,13 +37,6 @@ export default function UsersTab() {
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin-users"] });
 
-  const setRole = useMutation({
-    mutationFn: ({ id, role }: { id: number; role: UserRole }) => api.put(`/admin/users/${id}/role`, { role }),
-    onSuccess: (_r, v) => {
-      setInfo(`Yetki güncellendi: ${roleLabel[v.role]}`);
-      refresh();
-    },
-  });
   const activate = useMutation({ mutationFn: (id: number) => api.post(`/admin/users/${id}/activate`), onSuccess: refresh });
 
   if (users.isLoading) return <Spinner />;
@@ -56,11 +48,7 @@ export default function UsersTab() {
         <div>
           <h2>Kullanıcı işlemleri</h2>
           <p className="mt-1 text-sm text-stone-600">
-            {fullAdmin
-              ? "Yeni kullanıcı ekleyin, bilgilerini, bölümünü ve derslerini düzenleyin, yetkisini değiştirin."
-              : isHead
-                ? "Kurumsal kimlik servisi yokken bölümünüzdeki öğretim elemanlarının hesaplarını ekleyin, düzenleyin ve derslerini atayın. Yeni hesabın geçici şifresi yalnızca bir kez gösterilir."
-                : "Öğretim elemanlarını ekleyin, bilgilerini ve derslerini düzenleyin. Yönetici hesaplarını ve yetkileri yalnızca Admin yönetebilir."}
+            Kurumsal kimlik servisi yokken bölümünüzdeki öğretim elemanı ve yardımcı hesaplarını ekleyin, düzenleyin ve derslerini atayın. Yeni hesabın geçici şifresi yalnızca bir kez gösterilir.
           </p>
         </div>
         <div className="flex gap-2">
@@ -71,7 +59,7 @@ export default function UsersTab() {
 
       <div className="mt-4 space-y-2">
         {info && <Alert kind="success">{info}</Alert>}
-        <ErrorText error={users.error || setRole.error || activate.error} />
+        <ErrorText error={users.error || activate.error} />
       </div>
 
       <div className="mt-3 overflow-x-auto">
@@ -98,16 +86,9 @@ export default function UsersTab() {
                 <td>{u.email}</td>
                 <td className="font-mono">{u.staffNo}</td>
                 <td className="text-xs text-stone-600">{deptName(u.departmentId)}</td>
-                <td>{u.role === "Admin" ? "—" : u.courseIds.length}</td>
+                <td>{u.role === "Dean" ? "—" : u.courseIds.length}</td>
                 <td>
-                  {u.id === me?.id || !fullAdmin ? (
-                    <span className={`badge ${roleBadge[u.role]}`}>{roleLabel[u.role]}{u.id === me?.id && " (siz)"}</span>
-                  ) : (
-                    <select className={`rounded-full border-0 px-2 py-1 text-xs font-medium ${roleBadge[u.role]}`} value={u.role}
-                      onChange={(e) => setRole.mutate({ id: u.id, role: e.target.value as UserRole })} aria-label="Yetki">
-                      {ROLES.map((r) => <option key={r} value={r} className="bg-white text-stone-800">{roleLabel[r]}</option>)}
-                    </select>
-                  )}
+                  <span className={`badge ${roleBadge[u.role]}`}>{roleLabel[u.role]}{u.id === me?.id && " (siz)"}</span>
                 </td>
                 <td className="text-right">
                   <div className="flex justify-end gap-2">
@@ -122,10 +103,10 @@ export default function UsersTab() {
         </table>
       </div>
 
-      <UserFormModal open={creating} onClose={() => setCreating(false)} courses={courses.data ?? []} departments={departments.data ?? []}
+      <UserFormModal open={creating} onClose={() => setCreating(false)} courses={courses.data ?? []}
         onSaved={(msg, t) => { setInfo(msg); if (t) setTemp(t); refresh(); }} />
       {editing && (
-        <UserFormModal open user={editing} onClose={() => setEditing(null)} courses={courses.data ?? []} departments={departments.data ?? []}
+        <UserFormModal open user={editing} onClose={() => setEditing(null)} courses={courses.data ?? []}
           onSaved={(msg) => { setInfo(msg); refresh(); if (editing?.id === me?.id) void refreshUser(); }} />
       )}
       <TempPasswordModal open={temp !== null} name={temp?.name ?? ""} password={temp?.password ?? ""} onClose={() => setTemp(null)} />
@@ -134,35 +115,32 @@ export default function UsersTab() {
   );
 }
 
-function UserFormModal({ open, user, courses, departments, onClose, onSaved }: {
+function UserFormModal({ open, user, courses, onClose, onSaved }: {
   open: boolean;
   user?: AdminUser;
   courses: AdminCourse[];
-  departments: Department[];
   onClose: () => void;
   onSaved: (msg: string, temp?: { name: string; password: string }) => void;
 }) {
-  const { user: me } = useAuth();
   const [fullName, setFullName] = useState(user?.fullName ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [staffNo, setStaffNo] = useState(user?.staffNo ?? "");
   const [title, setTitle] = useState(user?.title ?? "");
   const [role, setRole] = useState<UserRole>(user?.role ?? "Instructor");
   const [departmentId, setDepartmentId] = useState<string>(user?.departmentId ? String(user.departmentId) : "");
-  const dean = me?.role === "Admin" || me?.role === "AdminInstructor"; // bölüm seçimini dekanlık yapar (başkan: kendi bölümü)
   const [courseIds, setCourseIds] = useState<Set<number>>(new Set(user?.courseIds ?? []));
   const [courseFilter, setCourseFilter] = useState("");
 
   const save = useMutation({
     mutationFn: async () => {
-      const body = { fullName, email, staffNo, role, title, departmentId: dean && departmentId ? Number(departmentId) : null };
+      const body = { fullName, email, staffNo, role, title, departmentId: null };
       if (user) {
         await api.put(`/admin/users/${user.id}`, body);
-        if (user.role !== "Admin") await api.put(`/admin/users/${user.id}/courses`, { courseIds: [...courseIds] });
+        if (user.role !== "Dean") await api.put(`/admin/users/${user.id}/courses`, { courseIds: [...courseIds] });
         return `${displayName({ title, fullName })} güncellendi.`;
       }
       const res = await api.post<{ user: AdminUser; initialPassword: string }>("/admin/users", body);
-      if (role !== "Admin" && courseIds.size > 0) await api.put(`/admin/users/${res.user.id}/courses`, { courseIds: [...courseIds] });
+      if (role !== "Dean" && courseIds.size > 0) await api.put(`/admin/users/${res.user.id}/courses`, { courseIds: [...courseIds] });
       return { msg: `${displayName({ title, fullName })} eklendi. Geçici şifre bir kez gösterilir; ilk girişte değiştirmesi istenecek.`,
         temp: { name: displayName({ title, fullName }), password: res.initialPassword } };
     },
@@ -176,7 +154,7 @@ function UserFormModal({ open, user, courses, departments, onClose, onSaved }: {
     },
   });
 
-  const showCourses = (user ? user.role : role) !== "Admin";
+  const showCourses = (user ? user.role : role) !== "Dean";
   const filtered = courses.filter((c) => !courseFilter || `${c.code} ${c.name}`.toLocaleLowerCase("tr").includes(courseFilter.toLocaleLowerCase("tr")));
 
   return (
@@ -208,21 +186,11 @@ function UserFormModal({ open, user, courses, departments, onClose, onSaved }: {
             <label className="label">Personel numarası</label>
             <input className="input" value={staffNo} onChange={(e) => setStaffNo(e.target.value)} />
           </div>
-          {!user && me?.role === "Admin" && (
+          {!user && (
             <div>
-              <label className="label">Yetki</label>
+              <label className="label">Hesap türü</label>
               <select className="input" value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
                 {ROLES.map((r) => <option key={r} value={r}>{roleLabel[r]}</option>)}
-              </select>
-            </div>
-          )}
-          {dean && (
-            <div>
-              <label className="label">Bölüm{role === "DepartmentHead" ? " (zorunlu)" : ""}</label>
-              <select className="input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}
-                disabled={user?.role === "DepartmentHead"} title={user?.role === "DepartmentHead" ? "Bölüm başkanının bölümü, başkanlık devredilmeden değiştirilemez" : undefined}>
-                <option value="">— Bölüm yok —</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </div>
           )}

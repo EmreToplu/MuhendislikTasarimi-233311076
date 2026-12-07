@@ -11,8 +11,8 @@ public class AccessRulesTests
 
     private static Subject Instr(int id, int? dept = DeptBil) => new(UserRole.Instructor, id, dept, Faculty1);
     private static Subject Head(int id, int dept = DeptBil) => new(UserRole.DepartmentHead, id, dept, Faculty1);
-    private static Subject Dean(int id = 900, int faculty = Faculty1) => new(UserRole.Admin, id, null, faculty);
-    private static Subject DeanInstr(int id = 901) => new(UserRole.AdminInstructor, id, null, Faculty1);
+    private static Subject Dean(int id = 900, int faculty = Faculty1) => new(UserRole.Dean, id, null, faculty);
+    private static Subject DeanInstr(int id = 901) => new(UserRole.Dean, id, null, Faculty1);
 
     private static CourseScope Course(CourseRole? mine, int dept = DeptBil, int faculty = Faculty1) => new(dept, faculty, mine);
 
@@ -86,8 +86,11 @@ public class AccessRulesTests
     }
 
     [Fact]
-    public void Admin_rolu_ders_vermez_kaydi_olsa_bile_yazamaz()
-        => Assert.False(AccessRules.CanWrite(Dean(), Course(CourseRole.Responsible)));
+    public void Dekan_dersi_yoksa_yazamaz_dersi_varsa_yazabilir()
+    {
+        Assert.False(AccessRules.CanWrite(Dean(), Course(null)));
+        Assert.True(AccessRules.CanWrite(Dean(), Course(CourseRole.Responsible)));
+    }
 
     [Fact]
     public void Dekanlik_ogretim_elemani_kendi_dersine_yazabilir()
@@ -98,9 +101,10 @@ public class AccessRulesTests
     public void Sorumlu_yardimci_atayabilir()
     {
         var owner = Instr(1);
-        var target = Instr(2);
+        var target = new Subject(UserRole.Assistant, 2, DeptBil, Faculty1);   // yardımcı yalnızca Yardımcı hesabıdır
         var scope = Course(CourseRole.Responsible);
         Assert.Null(AccessRules.CheckAssistantAssignment(owner, scope, target, true, null));
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Instr(2), true, null));   // öğretim elemanı yardımcı olamaz
     }
 
     [Fact]
@@ -167,13 +171,16 @@ public class AccessRulesTests
     }
 
     [Fact]
-    public void Dekanlik_yonetim_kurallari()
+    public void Hesap_yonetimi_bolum_baskanindadir()
     {
-        Assert.True(AccessRules.CanManageUser(Dean(), Head(6)));
-        Assert.True(AccessRules.CanManageUser(Dean(), DeanInstr()));
-        Assert.False(AccessRules.CanManageUser(Dean(faculty: Faculty2), Instr(2)));
-        Assert.True(AccessRules.CanManageUser(DeanInstr(), Instr(2)));
-        Assert.False(AccessRules.CanManageUser(DeanInstr(), Head(6)));
+        // Dekanlık hesap yönetmez
+        Assert.False(AccessRules.CanManageUser(Dean(), Instr(2)));
+        Assert.False(AccessRules.CanManageUser(Dean(), Head(6)));
+        // Bölüm başkanı kendi bölümündeki öğretim elemanı ve yardımcı hesaplarını yönetir
+        Assert.True(AccessRules.CanManageUser(Head(5, DeptBil), Instr(2)));
+        Assert.True(AccessRules.CanManageUser(Head(5, DeptBil), new Subject(UserRole.Assistant, 3, DeptBil, Faculty1)));
+        Assert.False(AccessRules.CanManageUser(Head(5, DeptBil), Instr(2, DeptEle)));
+        Assert.False(AccessRules.CanManageUser(Head(5, DeptBil), Head(6)));
         Assert.False(AccessRules.CanManageUser(Instr(1), Instr(2)));
     }
 
@@ -181,8 +188,8 @@ public class AccessRulesTests
     public void Dekanlik_hesabi_bolum_baskani_yapilamaz()
     {
         Assert.True(AccessRules.CanBecomeDepartmentHead(UserRole.Instructor));
-        Assert.False(AccessRules.CanBecomeDepartmentHead(UserRole.Admin));
-        Assert.False(AccessRules.CanBecomeDepartmentHead(UserRole.AdminInstructor));
+        Assert.False(AccessRules.CanBecomeDepartmentHead(UserRole.Dean));
+        Assert.False(AccessRules.CanBecomeDepartmentHead(UserRole.Dean));
     }
 
     // ---- Bölüm paneli, denetim, dönem
@@ -194,9 +201,9 @@ public class AccessRulesTests
         Assert.True(AccessRules.CanViewDepartment(Dean(), DeptEle, Faculty1));
         Assert.False(AccessRules.CanViewDepartment(Instr(1), DeptBil, Faculty1));
 
+        // İşlem kayıtları yalnızca dekanlıkta
         Assert.True(AccessRules.CanViewAuditEntry(Dean(), null));
-        Assert.True(AccessRules.CanViewAuditEntry(Head(5, DeptBil), DeptBil));
-        Assert.False(AccessRules.CanViewAuditEntry(Head(5, DeptBil), DeptEle));
+        Assert.False(AccessRules.CanViewAuditEntry(Head(5, DeptBil), DeptBil));
         Assert.False(AccessRules.CanViewAuditEntry(Head(5, DeptBil), null));
         Assert.False(AccessRules.CanViewAuditEntry(Instr(1), DeptBil));
     }
@@ -219,10 +226,10 @@ public class AccessRulesTests
     [Fact]
     public void Rol_sayisal_degerleri_korunur()
     {
-        Assert.Equal(0, (int)UserRole.Admin);
-        Assert.Equal(1, (int)UserRole.AdminInstructor);
+        Assert.Equal(0, (int)UserRole.Dean);
         Assert.Equal(2, (int)UserRole.Instructor);
         Assert.Equal(3, (int)UserRole.DepartmentHead);
+        Assert.Equal(4, (int)UserRole.Assistant);
         Assert.Equal(0, (int)CourseRole.Responsible);
         Assert.Equal(1, (int)CourseRole.Assistant);
     }

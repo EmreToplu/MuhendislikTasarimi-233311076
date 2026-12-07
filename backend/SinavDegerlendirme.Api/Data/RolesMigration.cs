@@ -65,7 +65,7 @@ public static class RolesMigration
         foreach (var u in await db.Users.Where(u => u.FacultyId == null).ToListAsync()) { u.FacultyId = faculty.Id; changed++; }
         await db.SaveChangesAsync();
 
-        var userDepts = await db.CourseInstructors.Where(ci => ci.Course.DepartmentId != null && ci.User.DepartmentId == null && ci.User.Role != UserRole.Admin)
+        var userDepts = await db.CourseInstructors.Where(ci => ci.Course.DepartmentId != null && ci.User.DepartmentId == null && ci.User.Role != UserRole.Dean)
             .Select(ci => new { ci.UserId, DeptId = ci.Course.DepartmentId!.Value }).ToListAsync();
         foreach (var g in userDepts.GroupBy(x => x.UserId))
         {
@@ -77,17 +77,7 @@ public static class RolesMigration
         return changed;
     }
 
-    private static async Task<int> Terms(AppDbContext db)
-    {
-        var pairs = await db.Courses.Select(c => new { c.AcademicYear, c.Semester }).Distinct().ToListAsync();
-        var have = (await db.AcademicTerms.Select(t => new { t.Year, t.Semester }).ToListAsync()).Select(t => (t.Year, t.Semester)).ToHashSet();
-        var n = 0;
-        foreach (var p in pairs.Where(p => !string.IsNullOrWhiteSpace(p.AcademicYear) && !have.Contains((p.AcademicYear, p.Semester))))
-        {
-            db.AcademicTerms.Add(new AcademicTerm { Year = p.AcademicYear, Semester = p.Semester, Status = TermStatus.Open, OpenedAt = DateTime.UtcNow });
-            n++;
-        }
-        await db.SaveChangesAsync();
-        return n;
-    }
+    // Dönemler artık bölüm bazlıdır ve kayıtsız dönem açık sayılır; eski sürümde oluşturulan genel kayıtlar
+    // SchemaUpgrade ("2026-12-donem-bolum") ile bölümlere dağıtılır. Burada yeni genel kayıt üretilmez.
+    private static Task<int> Terms(AppDbContext db) => Task.FromResult(0);
 }

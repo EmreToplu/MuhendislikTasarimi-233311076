@@ -10,6 +10,7 @@ dist/
 .env
 # Veritabanı yedekleri (backup hizmeti üretir)
 yedekler/
+dpkeys/
 # Kabul testleri çıktıları
 tests/kabul/__pycache__/
 tests/kabul/cikti/

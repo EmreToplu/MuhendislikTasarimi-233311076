@@ -113,7 +113,7 @@ public class AutoMatchService
         return new AutoParseResultDto(
             booklets.Select((b, i) => new AutoBookletDto(i, b.P.FileName, b.Letter, b.Source,
                 b.P.Questions.Select(q => new AutoQuestionDto(q.No, q.Stem, q.Options)).ToList(), b.P.Warnings)).ToList(),
-            matched, suggestions, examBooklets, exam.QuestionCount, _gemini.IsConfigured, warnings);
+            matched, suggestions, examBooklets, exam.QuestionCount, await _gemini.IsConfiguredAsync(), warnings);
     }
 
     // =====================================================================

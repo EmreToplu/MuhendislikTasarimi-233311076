@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -80,6 +81,10 @@ builder.Services.AddScoped<OrgReportService>();   // [RAPOR2]
 // Google Gemini (öğrenme çıktısı otomatik eşleştirme). Anahtar: .env → GEMINI_API_KEY (bkz. README)
 builder.Services.AddSingleton(builder.Configuration.GetSection("Gemini").Get<GeminiOptions>() ?? new GeminiOptions());
 builder.Services.AddHttpClient<GeminiService>();
+builder.Services.AddScoped<AiKeyStore>();
+// [YZ] Gemini anahtarları DataProtection ile şifrelenir; anahtar halkası konteyner yeniden kurulunca kaybolmasın diye klasöre yazılır.
+builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(
+    builder.Configuration["DataProtection:KeysDirectory"] ?? Path.Combine(AppContext.BaseDirectory, "dpkeys")));
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));

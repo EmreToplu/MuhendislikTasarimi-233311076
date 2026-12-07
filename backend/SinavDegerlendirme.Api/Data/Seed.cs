@@ -19,7 +19,7 @@ public static class Seed
         {
             var adminPw = PasswordRules.GenerateTemporaryPassword();
             var demoPw = PasswordRules.GenerateTemporaryPassword();
-            var admin = NewUser("Sistem Yöneticisi", "admin@selcuk.edu.tr", "00001", UserRole.Admin, adminPw, faculty.Id);
+            var admin = NewUser("Sistem Yöneticisi", "admin@selcuk.edu.tr", "00001", UserRole.Dean, adminPw, faculty.Id);
             var demo = NewUser("Örnek Öğretim Üyesi", "ogretim@selcuk.edu.tr", "12345", UserRole.Instructor, demoPw, faculty.Id);
             demo.Title = "Dr. Öğr. Üyesi";
             db.Users.AddRange(admin, demo);
@@ -33,13 +33,7 @@ public static class Seed
                 """, adminPw, demoPw);
         }
 
-        // [ROLLER] Akademik dönemler: içinde bulunulan yıl için hiç dönem yoksa Güz ve Bahar açık olarak oluşturulur
-        var year = Controllers.CoursesController.CurrentAcademicYear();
-        if (!await db.AcademicTerms.AnyAsync(t => t.Year == year))
-        {
-            db.AcademicTerms.Add(new AcademicTerm { Year = year, Semester = Semester.Guz, Status = TermStatus.Open });
-            db.AcademicTerms.Add(new AcademicTerm { Year = year, Semester = Semester.Bahar, Status = TermStatus.Open });
-        }
+        // [ROLLER] Dönem kaydı yoktur: kayıtsız dönem varsayılan olarak açıktır (bkz. TermGuard).
 
         if (!await db.SystemSettings.AnyAsync())
             db.SystemSettings.Add(new SystemSettings { Id = 1, MidtermWeight = 40, FinalWeight = 60, MakeupRule = MakeupRule.MakeupReplacesFinal });

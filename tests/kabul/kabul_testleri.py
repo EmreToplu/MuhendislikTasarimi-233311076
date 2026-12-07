@@ -541,8 +541,7 @@ class Ctx:
         """Gecen yilin (arsive alinacak) BIL101 dersi ve tamamlanmis Final sinavi. (course_id, exam_id)"""
         if not hasattr(self, "_old"):
             self.outcomes()
-            r = self.admin.post("/api/admin/terms", {"year": self.prev_year(), "semester": "Guz"})
-            check(r.status in (200, 409), "gecen yil donemi acilamadi: %s" % r.msg())
+            # [ROLLER-2] Dönemler bölüm bazlıdır; kayıtsız dönem açık sayılır, ek bir açma adımı gerekmez.
             cid = self.new_course("hocaA1", "BIL101", "BIL101 Eski Ders Adi", "A", year=self.prev_year())
             eid = self.run_flow("hocaA1", cid, "Final", "final_optik.txt", "sinif_listesi.xlsx", 8, "ABCDABCD", 100, lambda q: "ÖÇ%d" % (1 + q % 3))
             self._old = (cid, eid)
@@ -637,10 +636,12 @@ def madde3(c):
     d = []
 
     # Gecen yilin donemi arsive alinir (arsiv donemi yeni ayarlardan/degisikliklerden korunur)
-    terms = ok(admin.get("/api/admin/terms"), "donemler")
-    prev = next(t for t in terms if t["year"] == c.prev_year() and t["semester"] == "Guz")
-    if prev["status"] != "Archived":
-        ok(admin.put("/api/admin/terms/%d/status" % prev["id"], {"status": "Archived", "reason": "kabul testi: arsiv"}), "donem arsivleme")
+    # [ROLLER-2] Dönemler bölüm bazlı: geçen yılın güz döneminin tüm bölümleri toplu arşivlenir.
+    terms = ok(admin.get("/api/admin/terms?year=%s&semester=Guz" % c.prev_year()), "donemler")
+    to_archive = [t["departmentId"] for t in terms if t["status"] != "Archived"]
+    if to_archive:
+        ok(admin.post("/api/admin/terms/bulk", {"year": c.prev_year(), "semester": "Guz", "departmentIds": to_archive,
+                                                 "status": "Archived", "reason": "kabul testi: arsiv"}), "donem arsivleme")
 
     def snap():
         old_rep = ok(api.get("/api/exams/%d/report" % old_eid), "eski sinav raporu")

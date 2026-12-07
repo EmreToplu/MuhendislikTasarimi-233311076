@@ -22,14 +22,16 @@ public class YzController : ControllerBase
     private readonly AiSupport _support;
     private readonly GeminiService _gemini;
     private readonly GeminiOptions _opt;
+    private readonly AiKeyStore _keys;
     private readonly AnswerKeyAiService _keyAi;
     private readonly ExamAnalysisService _analysis;
     private readonly AuditService _audit;
     private readonly TermGuard _terms;
 
     public YzController(AppDbContext db, CourseAccessService access, AiSupport support, GeminiService gemini, GeminiOptions opt,
-        AnswerKeyAiService keyAi, ExamAnalysisService analysis, AuditService audit, TermGuard terms)
+        AnswerKeyAiService keyAi, ExamAnalysisService analysis, AuditService audit, TermGuard terms, AiKeyStore keys)
     {
+        _keys = keys;
         _audit = audit;
         _terms = terms;
         _db = db;
@@ -44,20 +46,51 @@ public class YzController : ControllerBase
     private void EnsureAdmin()
     {
         var role = User.Role();
-        if (role != UserRole.Admin && role != UserRole.AdminInstructor)
+        if (role != UserRole.Dean)
             throw ApiException.Forbidden("Bu ayarlara yalnızca yöneticiler erişebilir.");
     }
 
     // ------------------------------------------------------------- Durum ve yönetim ayarları
     [HttpGet("ai/status")]
-    public async Task<AiStatusDto> Status() => new(await _support.IsEnabledAsync(), _gemini.IsConfigured);
+    public async Task<AiStatusDto> Status() => new(await _support.IsEnabledAsync(), await _gemini.IsConfiguredAsync());
 
     [HttpGet("admin/yz-settings")]
     public async Task<YzSettingsDto> GetSettings()
     {
         EnsureAdmin();
         var s = await _db.SystemSettings.FirstAsync();
-        return new YzSettingsDto(s.OutcomeThreshold, s.AiEnabled, _gemini.IsConfigured, _opt.Model, _opt.FallbackModels);
+        return new YzSettingsDto(s.OutcomeThreshold, s.AiEnabled, await _gemini.IsConfiguredAsync(), _opt.Model, _opt.FallbackModels);
+    }
+
+    // ------------------------------------------------------------- Gemini API anahtarları (yalnızca dekanlık)
+    [HttpGet("admin/ai-keys")]
+    public async Task<List<AiKeyDto>> ListKeys()
+    {
+        EnsureAdmin();
+        var keys = await _keys.ListAsync();
+        var active = keys.FirstOrDefault()?.Id;   // en son eklenen kullanılır
+        return keys.Select(k => new AiKeyDto(k.Id, k.Label, k.Hint, k.CreatedAt, k.Id == active)).ToList();
+    }
+
+    [HttpPost("admin/ai-keys")]
+    public async Task<AiKeyDto> AddKey(AddAiKeyRequest req)
+    {
+        EnsureAdmin();
+        if (string.IsNullOrWhiteSpace(req.Key) || req.Key.Trim().Length < 20)
+            throw ApiException.BadRequest("Geçerli bir Gemini API anahtarı girin.");
+        var row = await _keys.AddAsync(req.Label ?? "", req.Key);
+        await _audit.LogAsync("AiKeyAdded", "AiApiKey", row.Id.ToString(), null, new { row.Label, row.Hint }, null);
+        return new AiKeyDto(row.Id, row.Label, row.Hint, row.CreatedAt, true);
+    }
+
+    [HttpDelete("admin/ai-keys/{id:int}")]
+    public async Task<IActionResult> DeleteKey(int id)
+    {
+        EnsureAdmin();
+        var key = (await _keys.ListAsync()).FirstOrDefault(k => k.Id == id) ?? throw ApiException.NotFound("Anahtar bulunamadı.");
+        await _keys.DeleteAsync(id);
+        await _audit.LogAsync("AiKeyDeleted", "AiApiKey", id.ToString(), new { key.Label, key.Hint }, null, null);
+        return NoContent();
     }
 
     [HttpPut("admin/yz-settings")]
@@ -71,7 +104,7 @@ public class YzController : ControllerBase
         s.AiEnabled = req.AiEnabled;
         await _audit.LogAsync("AiSettingsChanged", "SystemSettings", "1", null, new { req.OutcomeThreshold, req.AiEnabled }, null);
         await _db.SaveChangesAsync();
-        return new YzSettingsDto(s.OutcomeThreshold, s.AiEnabled, _gemini.IsConfigured, _opt.Model, _opt.FallbackModels);
+        return new YzSettingsDto(s.OutcomeThreshold, s.AiEnabled, await _gemini.IsConfiguredAsync(), _opt.Model, _opt.FallbackModels);
     }
 
     /// <summary>Son YZ istekleri (model ve sürüm kaydı).</summary>

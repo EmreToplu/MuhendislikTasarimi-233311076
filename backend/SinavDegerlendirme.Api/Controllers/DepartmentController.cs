@@ -89,7 +89,7 @@ public class DepartmentController : ControllerBase
             }).ToList(),
             TermService.CanEvaluate(c.Exams))).ToList();
 
-        var people = (await _db.Users.Where(u => u.IsActive && u.DepartmentId == dept.Id && u.Role != UserRole.Admin).OrderBy(u => u.FullName).ToListAsync())
+        var people = (await _db.Users.Where(u => u.IsActive && u.DepartmentId == dept.Id && u.Role != UserRole.Dean).OrderBy(u => u.FullName).ToListAsync())
             .Select(u => new DeptPersonDto(u.Id, u.DisplayName, u.Email, u.Role)).ToList();
 
         var head = dept.HeadUserId != null ? await _db.Users.FirstOrDefaultAsync(u => u.Id == dept.HeadUserId) : null;
@@ -112,8 +112,16 @@ public class DepartmentController : ControllerBase
         if (users.Count != wanted.Count) throw ApiException.BadRequest("Geçersiz kullanıcı seçimi.");
         // Derste zaten görevli olanlar korunabilir; yeni eklenenler kendi bölümünden, aktif ve ders verebilen kullanıcı olmalı
         var already = course.Instructors.Select(i => i.UserId).ToHashSet();
-        if (users.Any(u => !already.Contains(u.Id) && (!u.IsActive || u.DepartmentId != s.DepartmentId || !AccessRules.CanTeach(u.Role))))
-            throw ApiException.BadRequest("Yalnızca kendi bölümünüzdeki aktif öğretim elemanları atanabilir.");
+        if (users.Any(u => !already.Contains(u.Id) && (!u.IsActive || u.DepartmentId != s.DepartmentId || !AccessRules.CanBeResponsible(u.Role))))
+            throw ApiException.BadRequest("Yalnızca kendi bölümünüzdeki aktif öğretim elemanları sorumlu olarak atanabilir.");
+
+        // Yardımcılar: bölümdeki aktif Yardımcı Öğretim Elemanı hesapları. Listede olmayan yardımcılar dersten çıkarılır.
+        var assistantIds = (req.AssistantUserIds ?? new()).Distinct().ToHashSet();
+        if (assistantIds.Overlaps(wanted)) throw ApiException.BadRequest("Aynı kişi hem sorumlu hem yardımcı olarak atanamaz.");
+        var assistants = await _db.Users.Where(u => assistantIds.Contains(u.Id)).ToListAsync();
+        if (assistants.Count != assistantIds.Count) throw ApiException.BadRequest("Geçersiz yardımcı seçimi.");
+        if (assistants.Any(u => !u.IsActive || u.DepartmentId != s.DepartmentId || u.Role != UserRole.Assistant))
+            throw ApiException.BadRequest("Yardımcı olarak yalnızca kendi bölümünüzdeki aktif Yardımcı Öğretim Elemanı hesapları atanabilir.");
 
         var before = course.Instructors.Where(i => i.Role == CourseRole.Responsible).Select(i => i.UserId).OrderBy(x => x).ToList();
         foreach (var ci in course.Instructors.Where(i => i.Role == CourseRole.Responsible && !wanted.Contains(i.UserId)).ToList())
@@ -128,6 +136,18 @@ public class DepartmentController : ControllerBase
                 course.Instructors.Add(new CourseInstructor { CourseId = courseId, UserId = uid, Role = CourseRole.Responsible, AssignedByUserId = s.UserId, AssignedAt = DateTime.UtcNow });
             else if (existing.Role != CourseRole.Responsible)
                 existing.Role = CourseRole.Responsible;
+        }
+        // Yardımcılar: liste gönderildiyse dersin yardımcıları buna göre eşitlenir (gönderilmediyse olduğu gibi kalır).
+        if (req.AssistantUserIds != null)
+        {
+            foreach (var ci in course.Instructors.Where(i => i.Role == CourseRole.Assistant && !assistantIds.Contains(i.UserId)).ToList())
+            {
+                _db.CourseInstructors.Remove(ci);
+                course.Instructors.Remove(ci);
+            }
+            foreach (var uid in assistantIds)
+                if (!course.Instructors.Any(i => i.UserId == uid))
+                    course.Instructors.Add(new CourseInstructor { CourseId = courseId, UserId = uid, Role = CourseRole.Assistant, AssignedByUserId = s.UserId, AssignedAt = DateTime.UtcNow });
         }
         await _db.SaveChangesAsync();
         await _audit.LogAsync(AuditActions.InstructorsAssigned, "Course", courseId.ToString(), new { Responsible = before },

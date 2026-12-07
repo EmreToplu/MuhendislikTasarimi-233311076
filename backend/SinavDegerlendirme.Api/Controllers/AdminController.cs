@@ -32,7 +32,7 @@ public class AdminController : ControllerBase
     private void EnsureAdmin()
     {
         var role = User.Role();
-        if (role != UserRole.Admin && role != UserRole.AdminInstructor)
+        if (role != UserRole.Dean)
             throw ApiException.Forbidden("Yönetim paneline yalnızca yöneticiler erişebilir.");
     }
 
@@ -42,13 +42,12 @@ public class AdminController : ControllerBase
     private async Task<Subject> EnsureUserManagerAsync()
     {
         var s = await _access.GetSubjectAsync(User);
-        if (s == null || !(AccessRules.IsDean(s.Value.Role) || s.Value.Role == UserRole.DepartmentHead))
-            throw ApiException.Forbidden("Bu işlem için yetkiniz yok. Yalnızca dekanlık yönetimi ve bölüm başkanları kullanıcıları yönetebilir.");
+        // Hesap yönetimi Bölüm Başkanlığına aittir (Dekanlık hesap yönetmez).
+        if (s == null || s.Value.Role != UserRole.DepartmentHead)
+            throw ApiException.Forbidden("Bu işlem için yetkiniz yok. Hesapları yalnızca bölüm başkanı yönetir.");
         _actor = s.Value;
         return _actor;
     }
-
-    private bool IsFullAdmin => _actor.Role == UserRole.Admin;
 
     private static Subject ToSubject(User u) => new(u.Role, u.Id, u.DepartmentId, u.FacultyId);
 
@@ -163,9 +162,8 @@ public class AdminController : ControllerBase
     {
         await EnsureUserManagerAsync();
         var role = req.Role;
-        if (_actor.Role == UserRole.DepartmentHead) role = UserRole.Instructor;
-        else if (!IsFullAdmin && role != UserRole.Instructor)
-            throw ApiException.Forbidden("Admin + Öğretim Elemanı yetkisiyle yalnızca öğretim elemanı eklenebilir.");
+        if (role is not (UserRole.Instructor or UserRole.Assistant))
+            throw ApiException.Forbidden("Bölüm başkanı yalnızca Öğretim Elemanı ya da Yardımcı Öğretim Elemanı hesabı açabilir.");
         var (name, email, staffNo) = await ValidateUser(req, null);
         var dept = await ResolveDepartmentAsync(req.DepartmentId);
         if (role == UserRole.DepartmentHead && dept == null)
@@ -221,7 +219,8 @@ public class AdminController : ControllerBase
     {
         await EnsureUserManagerAsync();
         if (id == _actor.UserId) throw ApiException.BadRequest("Kendi yetkinizi değiştiremezsiniz.");
-        if (!IsFullAdmin) throw ApiException.Forbidden("Yetki değişikliğini yalnızca Admin yapabilir.");
+        if (req.Role is not (UserRole.Instructor or UserRole.Assistant))
+            throw ApiException.Forbidden("Bölüm başkanlığını yalnızca Dekanlık atar. Bu ekrandan yalnızca Öğretim Elemanı ya da Yardımcı rolü verilebilir.");
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         EnsureCanManage(user);
         var before = Snapshot(user);
@@ -254,7 +253,6 @@ public class AdminController : ControllerBase
         await EnsureUserManagerAsync();
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         EnsureCanManage(user, allowSelf: true);
-        if (user.Role == UserRole.Admin) throw ApiException.BadRequest("Yönetici hesabına ders atanamaz.");
 
         var wanted = req.CourseIds.Distinct().ToHashSet();
         var courses = await _db.Courses.Where(c => wanted.Contains(c.Id)).Select(c => new { c.Id, c.DepartmentId }).ToListAsync();

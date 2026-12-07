@@ -20,7 +20,7 @@ Tarayıcı ──► Nginx (web, :8080) ──/api──► ASP.NET Core 8 API (
 | Arayüz | React 18 + TypeScript, Vite 5, Tailwind 3.4 (beyaz + turuncu tema), TanStack Query 5, React Router 6, Recharts (animasyon kapalı) |
 | Dağıtım | Docker Compose (db, api, web), Nginx `/api` proxy, GitHub Actions CI (test + build + docker) |
 
-**Roller (yönergeye göre, 18.11.2026):** Admin = Dekanlık Yönetimi (yönetim paneli, fakültesini salt okuma görür) · AdminInstructor = Dekanlık + Öğretim Elemanı · DepartmentHead = Bölüm Başkanı (`/bolum`, kendi bölümü salt okuma, ders/öğretim elemanı atama, Bologna aktarımı) · Instructor = Öğretim Elemanı. Derste `CourseInstructor.Role`: Sorumlu ya da Yardımcı (yardımcı sınav/not/rapor yapar, yardımcı atayamaz, ders bilgisi değiştiremez). Okuma/yazma ayrımı: `CourseAccessService.CanViewAsync` / `CanAccessAsync`; kararlar `Logic/AccessRules.cs`.
+**Roller (güncel, 07.12.2026):** Dean = Dekanlık Yönetimi (`UserRole.Dean` = 0; Yönetim Paneli'nin adı; dersi varsa Ders Panosu da görünür) · Instructor = Öğretim Elemanı (sorumlu) · DepartmentHead = Bölüm Başkanlığı (Bölüm Yönetimi `/bolum-yonetimi`, Bölüm Raporları, varsa Ders Panosu) · Assistant = Yardımcı Öğretim Elemanı (ayrı hesap; yalnızca kendisine atanan dersler, sorumlu ile aynı işlemler). AdminInstructor kaldırıldı (eski kayıtlar Dean'e geçer). Derste `CourseInstructor.Role`: Responsible ya da Assistant (yardımcı atama Sorumlu ya da bölüm başkanı tarafından; yardımcı sorumlu olamaz). Erişim kararları `Logic/AccessRules.cs`; okuma/yazma `CourseAccessService`.
 **Kimlik:** JWT (`nameid`, `role`, `mcp` = şifre değiştirmeli). `MustChangePasswordMiddleware`, girişte hız sınırı (20/dk).
 **Şifre kuralı (18.11.2026):** eski "e-posta öneki + personel no + *" kuralı kaldırıldı (yönerge tahmin edilebilir şifreyi yasaklıyor). Yeni kullanıcı ve onaylanan sıfırlamada 12 karakterlik rastgele geçici şifre üretilir, yöneticiye bir kez gösterilir; ilk girişte değiştirilir (en az 8 karakter, harf + rakam). Boş veritabanında ilk kurulum şifreleri API günlüğüne bir kez yazılır.
 
@@ -185,6 +185,14 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - **Yedekleme:** docker-compose `backup` hizmeti (her gün 02:30, 14 gün saklar, `./yedekler`), `yedekle.bat`, `geri-yukle.bat`, yönetim paneli "Yedekler" (son yedek 36 saatten eskiyse uyarı). CI'ya `acceptance` işi eklendi.
    - Kodda alan etiketleri: `// [ROLLER]`, `[SINAV]`, `[YZ]`, `[RAPOR]`, `[RAPOR2]`, `[KABUL]`; yeni varlıklar `Domain/<Alan>Entities.cs`, DTO'lar `Dtos/<Alan>Dtos.cs`.
    - Bilinen sınırlar: arayüz Playwright ile göz kontrolünden geçti ama tüm yeni ekranlar tek tek tıklanarak denenmedi; Docker'daki `backup` hizmeti çalıştırılarak denenmedi; dönem sonu çıktı başarısına bütünleme de ayrı sınav olarak girer; bölüm/fakülte raporu çok derste yavaşlayabilir.
+
+43. **Rol yapısı, bölüm bazlı dönemler, API anahtarları (07.12.2026):**
+   - Roller: Admin → Dean (`/dekanlik`, Dekanlık Yönetimi), AdminInstructor kaldırıldı (hibrit: Dean + dersi varsa Ders Panosu, dersi yoksa Ders Panosu yine görünür), yardımcı ayrı hesap (`Assistant` = 4). Bölüm başkanı Dekanlık tarafından atanır.
+   - Hesap yönetimi yalnızca Bölüm Başkanlığında (kendi bölümündeki öğretim elemanı ve yardımcılar). Dekanlıkta Kullanıcılar, Şifre Talepleri ve Bologna sekmeleri kaldırıldı; Bologna ve şifre talepleri Bölüm Yönetimi'nde.
+   - Yeni sayfa `/bolum-yonetimi` (Bölüm Yönetimi): Dersler ve atamalar (sorumlu + yardımcı seçimi, `SetCourseInstructorsRequest.AssistantUserIds`), Öğretim elemanları ve yardımcılar, Şifre talepleri, Bologna'dan dersleri getir. `/bolum-raporlari` yalnızca raporlar (salt okunur).
+   - Dönemler bölüm bazlı: `AcademicTerm.DepartmentId`; kayıtsız dönem açıktır. Dekanlık Dönemler sekmesinde yıl ve dönem (Güz/Bahar/Yaz) seçip bölümleri çoklu seçerek toplu aç/kapat/arşivle (`POST admin/terms/bulk`). Eski genel kayıtlar SchemaUpgrade "2026-12-donem-bolum" ile bölümlere kopyalanır.
+   - Gemini API anahtarı: Yapay Zekâ sekmesinde ekle/sil (`AiApiKey`, DataProtection ile şifreli, yalnızca son 4 karakter gösterilir). En son eklenen anahtar kullanılır; silinip yenisi eklenince hemen yeni anahtarla çalışır. Anahtar halkası `dpkeys/` klasöründe (docker-compose volume).
+   - Doğrulama: 267 xUnit geçiyor; frontend `tsc` + `vite build` temiz; tek seferlik SQL'ler eski veri benzeri satırlarla yerel PostgreSQL 16'da denendi; API ile dönem ve anahtar uçları denendi. Tarayıcıda ekranlar tek tek denenmedi.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

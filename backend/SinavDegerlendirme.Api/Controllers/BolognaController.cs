@@ -25,7 +25,7 @@ public class BolognaController : ControllerBase
     private async Task<HashSet<string>?> AllowedCodesAsync()
     {
         var me = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == User.UserId()) ?? throw ApiException.Forbidden("Oturum geçersiz.");
-        if (me.Role is UserRole.Admin or UserRole.AdminInstructor) return null;
+        if (me.Role is UserRole.Dean) return null;
         if (me.Role != UserRole.DepartmentHead || me.DepartmentId == null)
             throw ApiException.Forbidden("Bologna aktarımını yalnızca dekanlık ve bölüm başkanları yapabilir.");
         var codes = await _db.Courses.Where(c => c.DepartmentId == me.DepartmentId).Select(c => c.Code.ToUpper()).Distinct().ToListAsync();

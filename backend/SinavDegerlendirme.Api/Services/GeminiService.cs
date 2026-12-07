@@ -48,18 +48,33 @@ public class GeminiService
     private readonly GeminiOptions _opt;
     private readonly ILogger<GeminiService> _log;
     private readonly AiSupport? _support;   // [YZ] yapay zekâ açık/kapalı denetimi ve istek kaydı (testlerde null)
+    private readonly AiKeyStore? _keys;     // [YZ] veritabanındaki anahtarlar (testlerde null: yalnızca .env/appsettings anahtarı)
+    private string? _activeKey;             // bu istek için çözülmüş anahtar
     private static readonly TimeZoneInfo Istanbul = FindTz("Europe/Istanbul", "Turkey Standard Time");
 
-    public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log, AiSupport? support = null)
+    public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log, AiSupport? support = null, AiKeyStore? keys = null)
     {
         _http = http;
         _opt = opt;
         _log = log;
         _support = support;
+        _keys = keys;
         _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, opt.TimeoutSeconds) + 10); // asıl sınır deneme başına CancelAfter ile
     }
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(_opt.ApiKey);
+    /// <summary>Kullanılabilir bir anahtar var mı: önce veritabanındaki (en son eklenen), yoksa .env/appsettings anahtarı.</summary>
+    public async Task<bool> IsConfiguredAsync() => await ResolveKeyAsync() != null;
+
+    private async Task<string?> ResolveKeyAsync()
+    {
+        if (_keys != null)
+        {
+            var stored = await _keys.GetActiveKeyAsync();
+            if (!string.IsNullOrWhiteSpace(stored)) return stored.Trim();
+        }
+        return string.IsNullOrWhiteSpace(_opt.ApiKey) ? null : _opt.ApiKey.Trim();
+    }
+
     public string Model => _opt.Model;
 
     /// <summary>Denenecek modeller sırasıyla (tekrarlar çıkarılır).</summary>
@@ -117,9 +132,10 @@ public class GeminiService
         // [YZ] Gizlilik: istemden öğrenci numarası ve (verilirse) sınıf listesindeki adlar temizlenir
         prompt = Anonymizer.Clean(prompt, studentNames);
 
-        if (!IsConfigured)
+        _activeKey = await ResolveKeyAsync();
+        if (_activeKey == null)
             throw Fail(503, "GEMINI_KEY_MISSING",
-                "Gemini API anahtarı tanımlı değil. Proje klasöründeki .env dosyasına GEMINI_API_KEY=... satırını ekleyip guncelle.bat ile sistemi yeniden başlatın.");
+                "Gemini API anahtarı tanımlı değil. Yapay Zekâ sekmesinden bir anahtar ekleyin (ya da proje klasöründeki .env dosyasına GEMINI_API_KEY=... yazın).");
 
         var models = Models;
         var started = DateTime.UtcNow;
@@ -378,7 +394,7 @@ public class GeminiService
         {
             Content = new StringContent(BuildBody(model, prompt, schema, variant, attachments).ToJsonString(), Encoding.UTF8, "application/json"),
         };
-        req.Headers.Add("x-goog-api-key", _opt.ApiKey.Trim());
+        req.Headers.Add("x-goog-api-key", (_activeKey ?? _opt.ApiKey).Trim());
 
         HttpResponseMessage res;
         string raw;

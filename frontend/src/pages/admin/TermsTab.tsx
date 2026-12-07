@@ -1,129 +1,176 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { AcademicTerm, TermStatus } from "../../api/rolesTypes";
+import type { TermStatus } from "../../api/rolesTypes";
 import type { Semester } from "../../api/types";
-import { ErrorText, Spinner } from "../../components/ui";
+import { Alert, ErrorText, Spinner } from "../../components/ui";
 import { errorText, useConfirm, useToast } from "../../components/feedback";
 import { currentAcademicYear, semesterLabel, termStatusLabel } from "../../lib/labels";
+
+/** Bir bölümün seçili yıl/yarıyıl dönemi (kaydı yoksa Açık). */
+interface TermDepartment {
+  departmentId: number;
+  departmentName: string;
+  departmentCode: string;
+  termId: number | null;
+  status: TermStatus;
+  closedAt: string | null;
+  archivedAt: string | null;
+  courseCount: number;
+}
+interface BulkResult { changed: number; skipped: string[] }
 
 const SEMESTERS: Semester[] = ["Guz", "Bahar", "Yaz"];
 const badge: Record<TermStatus, string> = {
   Open: "bg-emerald-100 text-emerald-800",
-  Closed: "bg-amber-100 text-amber-800",
-  Archived: "bg-stone-200 text-stone-600",
+  Closed: "bg-stone-200 text-stone-700",
+  Archived: "bg-stone-800 text-white",
 };
-const dt = (s: string | null) => (s ? new Date(s).toLocaleDateString("tr-TR") : "—");
 
-/** Önümüzdeki yıldan geriye doğru akademik yıllar. */
-function yearChoices(): string[] {
-  const start = Number(currentAcademicYear().slice(0, 4));
-  return Array.from({ length: 8 }, (_, i) => `${start + 1 - i}-${start + 2 - i}`);
+/** Yıl seçenekleri: içinde bulunulan akademik yılın 3 yıl öncesinden 1 yıl sonrasına. */
+function yearOptions(): string[] {
+  const start = Number(currentAcademicYear().split("-")[0]);
+  return Array.from({ length: 5 }, (_, i) => `${start - 3 + i}-${start - 2 + i}`);
 }
 
-/** [ROLLER] Dekanlık: akademik dönemleri aç / kapat / arşivle. Kapalı ve arşivli dönemde sınav yazma işlemleri engellenir. */
+/**
+ * [ROLLER] Dönemler (Dekanlık Yönetimi). Her bölüm için ayrı açılıp kapatılır; varsayılan olarak tüm dönemler açıktır.
+ * Bölümler listelenir, birden fazla bölüm seçilip toplu açılabilir, kapatılabilir ya da arşivlenebilir. Yaz dönemi de açılabilir.
+ */
 export default function TermsTab() {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
   const [year, setYear] = useState(currentAcademicYear());
   const [semester, setSemester] = useState<Semester>("Guz");
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [result, setResult] = useState<BulkResult | null>(null);
 
-  const terms = useQuery({ queryKey: ["admin-terms"], queryFn: () => api.get<AcademicTerm[]>("/admin/terms") });
-  const refresh = () => qc.invalidateQueries({ queryKey: ["admin-terms"] });
+  const terms = useQuery({
+    queryKey: ["admin-terms", year, semester],
+    queryFn: () => api.get<TermDepartment[]>(`/admin/terms?year=${encodeURIComponent(year)}&semester=${semester}`),
+  });
+  useEffect(() => { setSelected(new Set()); setResult(null); }, [year, semester]);
 
-  const open = useMutation({
-    mutationFn: () => api.post<AcademicTerm>("/admin/terms", { year, semester }),
-    onSuccess: () => { toast.success(`${year} ${semesterLabel[semester]} dönemi açıldı.`); refresh(); },
+  const rows = terms.data ?? [];
+  const allChecked = rows.length > 0 && rows.every((r) => selected.has(r.departmentId));
+  const toggle = (id: number, on: boolean) => setSelected((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
+
+  const bulk = useMutation({
+    mutationFn: (status: TermStatus) => api.post<BulkResult>("/admin/terms/bulk", {
+      year, semester, departmentIds: [...selected], status, reason: null,
+    }),
+    onSuccess: (r, status) => {
+      toast.success(`${r.changed} bölümün ${semesterLabel[semester]} dönemi ${termStatusLabel[status].toLowerCase()} yapıldı.`);
+      setResult(r);
+      setSelected(new Set());
+      qc.invalidateQueries({ queryKey: ["admin-terms"] });
+    },
     onError: (e) => toast.error(errorText(e)),
   });
-  const setStatus = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: TermStatus }) => api.put<AcademicTerm>(`/admin/terms/${id}/status`, { status }),
-    onSuccess: (t) => { toast.success(`${t.year} ${semesterLabel[t.semester]} dönemi: ${termStatusLabel[t.status].toLowerCase()}.`); refresh(); },
-    onError: (e) => toast.error(errorText(e)),
-  });
 
-  const change = async (t: AcademicTerm, status: TermStatus) => {
-    const name = `${t.year} ${semesterLabel[t.semester]} dönemi`;
-    if (status === "Closed") {
+  const act = async (status: TermStatus) => {
+    if (selected.size === 0) return;
+    if (status !== "Open") {
       const ok = await confirm({
-        title: `${name} kapatılsın mı?`,
-        message: "Kapalı dönemde yeni sınav oluşturulamaz ve notlar değiştirilemez. Dilerseniz dönemi daha sonra yeniden açabilirsiniz.",
-        confirmText: "Dönemi kapat", tone: "danger",
-      });
-      if (!ok) return;
-    } else if (status === "Archived") {
-      const ok = await confirm({
-        title: `${name} arşivlensin mi?`,
-        message: "Arşivlenen dönem yalnızca görüntülenebilir ve yeniden açılamaz. Bu işlem geri alınamaz.",
-        confirmText: "Arşivle", tone: "danger",
+        title: status === "Closed" ? "Seçili bölümlerin dönemi kapatılsın mı?" : "Seçili bölümlerin dönemi arşivlensin mi?",
+        message: status === "Closed"
+          ? "Kapalı dönemde yeni sınav oluşturulamaz ve notlar değiştirilemez. Dönemi daha sonra yeniden açabilirsiniz."
+          : "Arşivlenen dönem yalnızca görüntülenebilir ve yeniden açılamaz. Bu işlem geri alınamaz.",
+        confirmText: status === "Closed" ? "Dönemi kapat" : "Arşivle", tone: "danger",
       });
       if (!ok) return;
     }
-    setStatus.mutate({ id: t.id, status });
+    bulk.mutate(status);
   };
 
-  return (
-    <div className="card p-6">
-      <h2>Akademik dönemler</h2>
-      <p className="mt-1 text-sm text-stone-600">
-        Yeni ders yalnızca <b>açık</b> döneme eklenebilir. <b>Kapalı</b> ya da <b>arşivli</b> dönemdeki derslerde sınav oluşturma ve not değiştirme engellenir;
-        arşivli dönem yalnızca görüntülenir.
-      </p>
+  const yOpts = useMemo(() => {
+    const o = yearOptions();
+    return o.includes(year) ? o : [year, ...o];
+  }, [year]);
 
-      <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-stone-200 bg-stone-50/60 p-4">
+  return (
+    <div className="card space-y-5 p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <label className="label">Akademik yıl</label>
-          <select className="input" value={year} onChange={(e) => setYear(e.target.value)}>
-            {yearChoices().map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
+          <h2>Dönemler</h2>
+          <p className="mt-1 text-sm text-stone-600">
+            Her bölümün dönemi ayrı ayrı açılıp kapatılır. Kayıtsız dönemler varsayılan olarak açıktır. Birden fazla bölüm seçip toplu işlem yapabilirsiniz.
+          </p>
         </div>
-        <div>
-          <label className="label">Dönem</label>
-          <select className="input" value={semester} onChange={(e) => setSemester(e.target.value as Semester)}>
-            {SEMESTERS.map((s) => <option key={s} value={s}>{semesterLabel[s]}</option>)}
-          </select>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="label">Akademik yıl</label>
+            <select className="input w-auto" value={year} onChange={(e) => setYear(e.target.value)}>
+              {yOpts.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="label">Dönem</label>
+            <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+              {SEMESTERS.map((s) => (
+                <button key={s} onClick={() => setSemester(s)}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium ${semester === s ? "bg-white text-brand-dark shadow-sm" : "text-stone-600"}`}>
+                  {semesterLabel[s]}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-        <button className="btn-primary" disabled={open.isPending} onClick={() => open.mutate()}>+ Dönemi aç</button>
       </div>
 
-      <div className="mt-4"><ErrorText error={terms.error} /></div>
-      {terms.isLoading ? <Spinner /> : (
-        <div className="mt-3 overflow-x-auto">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 px-3 py-2">
+        <span className="text-sm text-stone-600">{selected.size} bölüm seçili</span>
+        <span className="flex-1" />
+        <button className="btn-outline btn-sm" disabled={selected.size === 0 || bulk.isPending} onClick={() => act("Open")}>Seçilenleri aç</button>
+        <button className="btn-outline btn-sm" disabled={selected.size === 0 || bulk.isPending} onClick={() => act("Closed")}>Seçilenleri kapat</button>
+        <button className="btn-outline btn-sm" disabled={selected.size === 0 || bulk.isPending} onClick={() => act("Archived")}>Seçilenleri arşivle</button>
+      </div>
+
+      {result && result.skipped.length > 0 && (
+        <Alert kind="warning">
+          <div className="space-y-1">
+            <p>{result.skipped.length} bölüm değiştirilmedi:</p>
+            <ul className="list-disc pl-5">{result.skipped.map((x) => <li key={x}>{x}</li>)}</ul>
+          </div>
+        </Alert>
+      )}
+
+      {terms.isLoading ? <Spinner /> : terms.error ? <ErrorText error={terms.error} /> : (
+        <div className="overflow-x-auto">
           <table className="table">
             <thead>
               <tr>
-                <th>Akademik yıl</th>
-                <th>Dönem</th>
+                <th className="w-10">
+                  <input type="checkbox" aria-label="Tümünü seç" checked={allChecked}
+                    onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.departmentId)) : new Set())} />
+                </th>
+                <th>Bölüm</th>
                 <th>Durum</th>
-                <th>Açılış</th>
-                <th>Kapanış</th>
-                <th>Arşiv</th>
-                <th>Ders</th>
-                <th className="text-right">İşlem</th>
+                <th>Ders sayısı</th>
+                <th>Kapatılma / arşivlenme</th>
               </tr>
             </thead>
             <tbody>
-              {terms.data!.map((t) => (
-                <tr key={t.id}>
-                  <td className="font-medium">{t.year}</td>
-                  <td>{semesterLabel[t.semester]}</td>
-                  <td><span className={`badge ${badge[t.status]}`}>{termStatusLabel[t.status]}</span></td>
-                  <td>{dt(t.openedAt)}</td>
-                  <td>{dt(t.closedAt)}</td>
-                  <td>{dt(t.archivedAt)}</td>
-                  <td>{t.courseCount}</td>
-                  <td className="text-right">
-                    <div className="flex justify-end gap-2">
-                      {t.status === "Open" && <button className="btn-outline btn-sm" disabled={setStatus.isPending} onClick={() => change(t, "Closed")}>Kapat</button>}
-                      {t.status === "Closed" && <button className="btn-outline btn-sm" disabled={setStatus.isPending} onClick={() => change(t, "Open")}>Yeniden aç</button>}
-                      {t.status !== "Archived" && <button className="btn-danger btn-sm" disabled={setStatus.isPending} onClick={() => change(t, "Archived")}>Arşivle</button>}
-                      {t.status === "Archived" && <span className="text-xs text-stone-400">Yalnızca görüntülenir</span>}
-                    </div>
+              {rows.map((r) => (
+                <tr key={r.departmentId}>
+                  <td>
+                    <input type="checkbox" checked={selected.has(r.departmentId)} onChange={(e) => toggle(r.departmentId, e.target.checked)}
+                      aria-label={`${r.departmentName} seç`} />
+                  </td>
+                  <td>
+                    <span className="font-medium text-stone-900">{r.departmentName}</span>
+                    <span className="ml-2 text-xs text-stone-500">{r.departmentCode}</span>
+                  </td>
+                  <td><span className={`badge ${badge[r.status]}`}>{termStatusLabel[r.status]}</span></td>
+                  <td>{r.courseCount}</td>
+                  <td className="text-xs text-stone-600">
+                    {r.archivedAt ? `Arşivlendi: ${new Date(r.archivedAt).toLocaleDateString("tr-TR")}`
+                      : r.closedAt ? `Kapatıldı: ${new Date(r.closedAt).toLocaleDateString("tr-TR")}` : "—"}
                   </td>
                 </tr>
               ))}
-              {terms.data!.length === 0 && <tr><td colSpan={8} className="py-8 text-center text-stone-500">Henüz dönem tanımlı değil.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={5} className="py-10 text-center text-stone-500">Fakültede tanımlı bölüm yok. “Fakülte / Bölümler” sekmesinden ekleyin.</td></tr>}
             </tbody>
           </table>
         </div>

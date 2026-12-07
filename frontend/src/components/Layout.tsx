@@ -1,18 +1,13 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
-import type { Course } from "../api/types";
-import { canSeeDepartments, displayName, hasCourses, isAdminRole, isDeptHead, roleLabel } from "../lib/labels"; // [ROLLER]
+import { canSeeDepartments, displayName, isDeanRole, isDeptHead, roleLabel } from "../lib/labels"; // [ROLLER]
 import { Logo } from "./ui";
 
 export default function Layout() {
   const { user, logout } = useAuth();
 
-  // [ROLLER] Bölüm başkanı kendi dersi de veriyorsa menüde "Derslerim" görünür
+  // [ROLLER] Menü: dekan → Dekanlık Yönetimi; bölüm başkanı → Bölüm Yönetimi; herkes → Ders Panosu (+ Bölüm Raporları)
   const head = isDeptHead(user?.role);
-  const own = useQuery({ queryKey: ["courses", "all"], enabled: head, queryFn: () => api.get<Course[]>("/courses?year=all") });
-  const headHasCourses = head && (own.data?.length ?? 0) > 0;
 
   const navCls = ({ isActive }: { isActive: boolean }) =>
     `rounded-lg px-3 py-1.5 text-sm font-medium transition ${
@@ -40,12 +35,10 @@ export default function Layout() {
           </Link>
 
           <nav className="flex gap-1">
-            {head && <NavLink to="/bolum" className={navCls}>Bölüm Paneli</NavLink>}
-            {hasCourses(user?.role) && (!head || headHasCourses) && (
-              <NavLink to="/panel" className={navCls}>{head ? "Derslerim" : "Ders Panosu"}</NavLink>
-            )}
-            {isAdminRole(user?.role) && <NavLink to="/admin" className={navCls}>Yönetim Paneli</NavLink>}
-            {!head && canSeeDepartments(user?.role) && <NavLink to="/bolum" className={navCls}>Bölüm Raporları</NavLink>}
+            {isDeanRole(user?.role) && <NavLink to="/dekanlik" className={navCls}>Dekanlık Yönetimi</NavLink>}
+            {head && <NavLink to="/bolum-yonetimi" className={navCls}>Bölüm Yönetimi</NavLink>}
+            {canSeeDepartments(user?.role) && <NavLink to="/bolum-raporlari" className={navCls}>Bölüm Raporları</NavLink>}
+            <NavLink to="/panel" className={navCls}>Ders Panosu</NavLink>
           </nav>
 
           <div className="ml-auto flex items-center gap-3">

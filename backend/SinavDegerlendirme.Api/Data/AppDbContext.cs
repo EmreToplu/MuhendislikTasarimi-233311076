@@ -35,6 +35,7 @@ public class AppDbContext : DbContext
     public DbSet<TermResultSnapshot> TermResultSnapshots => Set<TermResultSnapshot>();
     // [YZ]
     public DbSet<AiRequestLog> AiRequestLogs => Set<AiRequestLog>();
+    public DbSet<AiApiKey> AiApiKeys => Set<AiApiKey>();
     public DbSet<ImprovementSuggestion> ImprovementSuggestions => Set<ImprovementSuggestion>();
     public DbSet<ExamQuestionFile> ExamQuestionFiles => Set<ExamQuestionFile>();
     // [RAPOR] soru bankası, sürekli iyileştirme, program çıktısı
@@ -102,7 +103,7 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.Faculty).WithMany(f => f.Departments).HasForeignKey(x => x.FacultyId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.FacultyId);
         });
-        b.Entity<AcademicTerm>(e => e.HasIndex(x => new { x.Year, x.Semester }).IsUnique());
+        b.Entity<AcademicTerm>(e => e.HasIndex(x => new { x.Year, x.Semester, x.DepartmentId }).IsUnique());
         b.Entity<AuditLog>(e =>
         {
             e.HasIndex(x => x.At);

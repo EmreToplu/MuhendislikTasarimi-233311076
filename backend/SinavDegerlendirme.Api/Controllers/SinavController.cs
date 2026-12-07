@@ -151,7 +151,7 @@ public class SinavController : ControllerBase
     public async Task<List<RuleVersionDto>> RuleVersions()
     {
         var role = User.Role();
-        if (role != UserRole.Admin && role != UserRole.AdminInstructor)
+        if (role != UserRole.Dean)
             throw ApiException.Forbidden("Yönetim paneline yalnızca yöneticiler erişebilir.");
         return (await _db.RuleVersions.AsNoTracking().ToListAsync())
             .OrderByDescending(v => RuleVersioning.PeriodOrder(v.EffectiveYear, v.EffectiveSemester)).ThenByDescending(v => v.Id)

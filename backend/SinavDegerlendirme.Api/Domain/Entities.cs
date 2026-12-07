@@ -6,10 +6,10 @@ namespace SinavDegerlendirme.Api.Domain;
 
 public enum UserRole
 {
-    Admin = 0,            // Sadece yönetim paneli, kendi dersi yok
-    AdminInstructor = 1,  // Yönetim paneli + kendi dersleri (başka derslere erişemez)
-    Instructor = 2,       // Sadece kendi dersleri
-    DepartmentHead = 3    // [ROLLER] Bölüm Başkanı: kendi bölümünün derslerini salt-okuma görür, öğretim elemanı atar
+    Dean = 0,             // Dekanlık Yönetimi: dönem, bölüm, optik/not/yapay zekâ ayarları, raporlar. Dersi varsa Ders Panosu da görünür.
+    Instructor = 2,       // Öğretim Elemanı: kendi dersleri (sorumlu)
+    DepartmentHead = 3,   // Bölüm Başkanlığı: Bölüm Yönetimi (dersler, atamalar, hesaplar, Bologna), Bölüm Raporları, varsa Ders Panosu
+    Assistant = 4         // Yardımcı Öğretim Elemanı: yalnızca kendisine atanmış dersler (sorumlu ile aynı işlemler)
 }
 
 public class User

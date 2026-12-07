@@ -3,7 +3,101 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { AiLogRow, YzSettings } from "../../api/yzTypes";
-import { Alert, ErrorText, Spinner } from "../../components/ui";
+import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
+import { errorText, useConfirm, useToast } from "../../components/feedback";
+
+interface AiKey { id: number; label: string; hint: string; createdAt: string; active: boolean }
+
+/**
+ * [YZ] Gemini API anahtarları. Anahtar eklenir ve gösterilmez (yalnızca son 4 karakter). En son eklenen anahtar kullanılır;
+ * bir anahtar silinip yenisi eklendiğinde sistem hemen yeni anahtar üzerinden çalışır.
+ */
+function AiKeysCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const keys = useQuery({ queryKey: ["ai-keys"], queryFn: () => api.get<AiKey[]>("/admin/ai-keys") });
+  const [adding, setAdding] = useState(false);
+  const [label, setLabel] = useState("");
+  const [key, setKey] = useState("");
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["ai-keys"] });
+    qc.invalidateQueries({ queryKey: ["yz-settings"] });
+    qc.invalidateQueries({ queryKey: ["ai-status"] });
+  };
+
+  const add = useMutation({
+    mutationFn: () => api.post<AiKey>("/admin/ai-keys", { label, key }),
+    onSuccess: () => { toast.success("API anahtarı eklendi. Sistem bundan sonra bu anahtarı kullanır."); setAdding(false); setLabel(""); setKey(""); refresh(); },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  const remove = async (k: AiKey) => {
+    const ok = await confirm({
+      title: "API anahtarı silinsin mi?",
+      message: `${k.label} (…${k.hint}) silinecek. ${k.active ? "Bu anahtar şu an kullanımda; silinince yalnızca yeni bir anahtar eklenene ya da .env anahtarı varsa yapay zekâ çalışır." : ""}`,
+      confirmText: "Sil", tone: "danger",
+    });
+    if (!ok) return;
+    try {
+      await api.del(`/admin/ai-keys/${k.id}`);
+      toast.success("Anahtar silindi.");
+      refresh();
+    } catch (e) { toast.error(errorText(e)); }
+  };
+
+  return (
+    <div className="card space-y-4 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Gemini API anahtarları</h2>
+          <p className="mt-1 text-sm text-stone-600">Yapay zekâ özellikleri bu anahtarlarla çalışır. Anahtarlar şifreli saklanır, ekranda yalnızca son 4 karakter görünür.</p>
+        </div>
+        <button className="btn-gold" onClick={() => setAdding(true)}>+ Anahtar ekle</button>
+      </div>
+
+      {keys.isLoading ? <Spinner /> : keys.error ? <ErrorText error={keys.error} /> : (
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Ad</th><th>Anahtar</th><th>Eklenme</th><th>Durum</th><th className="text-right">İşlem</th></tr></thead>
+            <tbody>
+              {(keys.data ?? []).map((k) => (
+                <tr key={k.id}>
+                  <td>{k.label}</td>
+                  <td className="font-mono text-xs">…{k.hint}</td>
+                  <td className="text-xs text-stone-600">{new Date(k.createdAt).toLocaleDateString("tr-TR")}</td>
+                  <td>{k.active ? <span className="badge bg-emerald-100 text-emerald-800">Kullanımda</span> : <span className="badge bg-stone-200 text-stone-700">Yedek</span>}</td>
+                  <td className="text-right"><button className="btn-outline btn-sm" onClick={() => remove(k)}>Sil</button></td>
+                </tr>
+              ))}
+              {(keys.data ?? []).length === 0 && <tr><td colSpan={5} className="py-6 text-center text-stone-500">Kayıtlı anahtar yok. Eklenmezse yalnızca proje klasöründeki .env anahtarı kullanılır.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal open={adding} title="Gemini API anahtarı ekle" onClose={() => setAdding(false)}
+        footer={<>
+          <button className="btn-outline" onClick={() => setAdding(false)}>Vazgeç</button>
+          <button className="btn-primary" disabled={key.trim().length < 20 || add.isPending} onClick={() => add.mutate()}>Ekle</button>
+        </>}>
+        <div className="space-y-3">
+          <div>
+            <label className="label">Ad (isteğe bağlı)</label>
+            <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Örn. Bölüm hesabı 2026" />
+          </div>
+          <div>
+            <label className="label">API anahtarı</label>
+            <input className="input font-mono" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+          </div>
+          <p className="text-xs text-stone-500">Anahtar eklendikten sonra tekrar görüntülenmez. Mevcut anahtarı silip yenisini eklediğinizde sistem yeni anahtarla çalışır.</p>
+          <ErrorText error={add.error} />
+        </div>
+      </Modal>
+    </div>
+  );
+}
 
 export default function YzSettingsTab() {
   const qc = useQueryClient();
@@ -31,6 +125,7 @@ export default function YzSettingsTab() {
 
   return (
     <div className="space-y-6">
+      <AiKeysCard />
       <div className="card space-y-4 p-5">
         <h2 className="text-lg font-semibold">Yapay Zekâ ve Çıktı Ayarları</h2>
         {!s.data!.geminiConfigured && <Alert kind="warning">Gemini anahtarı yapılandırılmamış.</Alert>}

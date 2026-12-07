@@ -26,12 +26,16 @@ public class Department
     public int? HeadUserId { get; set; }
 }
 
-/// <summary>Akademik dönem: yıl ("2026-2027") + yarıyıl. Kapalı/arşivli dönemde sınav yazma işlemleri engellenir.</summary>
+/// <summary>
+/// Akademik dönem: yıl ("2026-2027") + yarıyıl + bölüm. Her bölüm için ayrı kayıt; kaydı olmayan dönem varsayılan olarak AÇIKTIR.
+/// Kapalı/arşivli dönemde o bölümün sınav yazma işlemleri engellenir.
+/// </summary>
 public class AcademicTerm
 {
     public int Id { get; set; }
     public string Year { get; set; } = "";
     public Semester Semester { get; set; } = Semester.Guz;
+    public int? DepartmentId { get; set; }
     public TermStatus Status { get; set; } = TermStatus.Open;
     public DateTime OpenedAt { get; set; } = DateTime.UtcNow;
     public DateTime? ClosedAt { get; set; }

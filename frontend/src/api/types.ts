@@ -3,7 +3,7 @@ import type { CourseRole } from "./rolesTypes"; // [ROLLER]
 import type { OutcomeContribution, OutcomeLink, OutcomeStatus, QuestionFile, RetiredLink, Suggestion } from "./yzTypes"; // [YZ]
 import type { ClassAnalysis, Exemplars, ItemStat, OpenDist, OutcomeExtra, StudentOutcomeScore, UnmeasuredOutcome } from "./raporTypes"; // [RAPOR]
 
-export type UserRole = "Admin" | "AdminInstructor" | "Instructor" | "DepartmentHead"; // [ROLLER] DepartmentHead eklendi
+export type UserRole = "Dean" | "Instructor" | "DepartmentHead" | "Assistant"; // [ROLLER] Dekanlık Yönetimi · Öğretim Elemanı · Bölüm Başkanlığı · Yardımcı Öğretim Elemanı
 // [SINAV] Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir (bileşen)
 export type ExamType = "Vize" | "Final" | "Butunleme" | "Proje" | "Odev" | "Uygulama" | "KisaSinav";
 // [SINAV] Mixed = karma (ilk K soru çoktan seçmeli, kalanı açık uçlu)

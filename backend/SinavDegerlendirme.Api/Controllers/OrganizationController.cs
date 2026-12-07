@@ -180,44 +180,59 @@ public class OrganizationController : ControllerBase
         return users.Select(u => new HeadCandidateDto(u.Id, u.DisplayName, u.Email, u.Role, u.DepartmentId)).ToList();
     }
 
-    // ------------------------------------------------------------------ Akademik dönemler (dekanlık)
+    // ------------------------------------------------------------------ Akademik dönemler (dekanlık, bölüm bazlı)
 
+    /// <summary>Seçili yıl ve yarıyıl için her bölümün durumu (kaydı olmayan bölüm Açık sayılır).</summary>
     [HttpGet("admin/terms")]
-    public async Task<List<AcademicTermDto>> Terms()
+    public async Task<List<TermDepartmentDto>> Terms([FromQuery] string year, [FromQuery] Semester semester)
     {
-        await EnsureDeanAsync();
-        var terms = await _db.AcademicTerms.OrderByDescending(t => t.Year).ThenBy(t => t.Semester).ToListAsync();
-        var counts = await _db.Courses.GroupBy(c => new { c.AcademicYear, c.Semester })
-            .Select(g => new { g.Key.AcademicYear, g.Key.Semester, N = g.Count() }).ToListAsync();
-        return terms.Select(t => ToDto(t, counts.FirstOrDefault(c => c.AcademicYear == t.Year && c.Semester == t.Semester)?.N ?? 0)).ToList();
+        var s = await EnsureDeanAsync();
+        var y = CoursesController.NormalizeYear(year ?? "");
+        var depts = await _db.Departments.Where(d => d.FacultyId == s.FacultyId).OrderBy(d => d.Name).ToListAsync();
+        var terms = await _db.AcademicTerms.Where(t => t.Year == y && t.Semester == semester).ToListAsync();
+        var counts = await _db.Courses.Where(c => c.AcademicYear == y && c.Semester == semester)
+            .GroupBy(c => c.DepartmentId).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
+        return depts.Select(d =>
+        {
+            var t = terms.FirstOrDefault(x => x.DepartmentId == d.Id);
+            return new TermDepartmentDto(d.Id, d.Name, d.Code, t?.Id, t?.Status ?? TermStatus.Open, t?.ClosedAt, t?.ArchivedAt,
+                counts.FirstOrDefault(c => c.Key == d.Id)?.N ?? 0);
+        }).ToList();
     }
 
-    private static AcademicTermDto ToDto(AcademicTerm t, int courseCount)
-        => new(t.Id, t.Year, t.Semester, t.Status, t.OpenedAt, t.ClosedAt, t.ArchivedAt, courseCount);
-
-    private async Task<int> CourseCountAsync(AcademicTerm t) => await _db.Courses.CountAsync(c => c.AcademicYear == t.Year && c.Semester == t.Semester);
-
-    /// <summary>Yeni dönem açar; kapalı bir dönem varsa yeniden açar. Arşivli dönem yeniden açılamaz.</summary>
-    [HttpPost("admin/terms")]
-    public async Task<AcademicTermDto> OpenTerm(OpenTermRequest req)
+    /// <summary>Seçili bölümlerin dönemini toplu açar, kapatır ya da arşivler. Geçersiz geçişler atlanır ve listelenir.</summary>
+    [HttpPost("admin/terms/bulk")]
+    public async Task<BulkTermResult> BulkTerms(BulkTermRequest req)
     {
         await EnsureDeanAsync();
-        var year = CoursesController.NormalizeYear(req.Year ?? "");
-        var term = await _db.AcademicTerms.FirstOrDefaultAsync(t => t.Year == year && t.Semester == req.Semester);
-        if (term == null)
+        if (req.DepartmentIds == null || req.DepartmentIds.Count == 0) throw ApiException.BadRequest("En az bir bölüm seçin.");
+        var y = CoursesController.NormalizeYear(req.Year ?? "");
+        var depts = await _db.Departments.Where(d => req.DepartmentIds.Contains(d.Id)).ToListAsync();
+        var changed = 0;
+        var skipped = new List<string>();
+        foreach (var d in depts)
         {
-            term = new AcademicTerm { Year = year, Semester = req.Semester, Status = TermStatus.Open, OpenedAt = DateTime.UtcNow };
-            _db.AcademicTerms.Add(term);
-            await _db.SaveChangesAsync();
-            await _audit.LogAsync(AuditActions.TermOpened, "AcademicTerm", term.Id.ToString(), null, new { term.Year, term.Semester, term.Status }, null);
+            var term = await _db.AcademicTerms.FirstOrDefaultAsync(t => t.Year == y && t.Semester == req.Semester && t.DepartmentId == d.Id);
+            var from = term?.Status ?? TermStatus.Open;
+            if (from == req.Status) { skipped.Add($"{d.Name}: zaten {StatusLabel(from)}"); continue; }
+            if (!AccessRules.CanTransition(from, req.Status))
+            {
+                skipped.Add($"{d.Name}: {StatusLabel(from)} dönem {StatusLabel(req.Status)} yapılamaz");
+                continue;
+            }
+            if (term == null)
+            {
+                term = new AcademicTerm { Year = y, Semester = req.Semester, DepartmentId = d.Id, Status = TermStatus.Open, OpenedAt = DateTime.UtcNow };
+                _db.AcademicTerms.Add(term);
+                await _db.SaveChangesAsync();
+            }
+            await ChangeStatusAsync(term, req.Status, req.Reason);
+            changed++;
         }
-        else
-        {
-            if (term.Status == TermStatus.Open) throw new ApiException(409, "Bu dönem zaten açık.");
-            await ChangeStatusAsync(term, TermStatus.Open, null);
-        }
-        return ToDto(term, await CourseCountAsync(term));
+        return new BulkTermResult(changed, skipped);
     }
+
+    private static string StatusLabel(TermStatus s) => s switch { TermStatus.Open => "açık", TermStatus.Closed => "kapalı", _ => "arşivli" };
 
     [HttpPut("admin/terms/{id:int}/status")]
     public async Task<AcademicTermDto> SetStatus(int id, SetTermStatusRequest req)
@@ -227,6 +242,11 @@ public class OrganizationController : ControllerBase
         await ChangeStatusAsync(term, req.Status, req.Reason);
         return ToDto(term, await CourseCountAsync(term));
     }
+
+    private static AcademicTermDto ToDto(AcademicTerm t, int courseCount)
+        => new(t.Id, t.Year, t.Semester, t.DepartmentId, t.Status, t.OpenedAt, t.ClosedAt, t.ArchivedAt, courseCount);
+
+    private async Task<int> CourseCountAsync(AcademicTerm t) => await _db.Courses.CountAsync(c => c.AcademicYear == t.Year && c.Semester == t.Semester && c.DepartmentId == t.DepartmentId);
 
     private async Task ChangeStatusAsync(AcademicTerm term, TermStatus to, string? reason)
     {
@@ -245,7 +265,7 @@ public class OrganizationController : ControllerBase
         }
         await _db.SaveChangesAsync();
         var action = to switch { TermStatus.Open => AuditActions.TermReopened, TermStatus.Closed => AuditActions.TermClosed, _ => AuditActions.TermArchived };
-        await _audit.LogAsync(action, "AcademicTerm", term.Id.ToString(), new { term.Year, term.Semester, Status = from },
-            new { term.Year, term.Semester, Status = to }, reason);
+        await _audit.LogAsync(action, "AcademicTerm", term.Id.ToString(), new { term.Year, term.Semester, term.DepartmentId, Status = from },
+            new { term.Year, term.Semester, term.DepartmentId, Status = to }, reason, term.DepartmentId);
     }
 }

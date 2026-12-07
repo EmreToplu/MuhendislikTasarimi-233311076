@@ -27,11 +27,6 @@ public class CoursesController : ControllerBase
         _audit = audit;
     }
 
-    private void EnsureNotPureAdmin()
-    {
-        if (User.Role() == UserRole.Admin)
-            throw ApiException.Forbidden("Yönetici hesabının dersi bulunmaz; yalnızca yönetim panelini kullanabilir.");
-    }
 
     /// <summary>Şu anki akademik yıl: Eylül ve sonrası yeni yıl başlar (örn. Ekim 2026 → 2026-2027).</summary>
     public static string CurrentAcademicYear()
@@ -44,7 +39,6 @@ public class CoursesController : ControllerBase
     [HttpGet("years")]
     public async Task<List<string>> Years()
     {
-        EnsureNotPureAdmin();
         var me = User.UserId();
         var years = await _db.Courses.Where(c => c.Instructors.Any(i => i.UserId == me))
             .Select(c => c.AcademicYear).Distinct().ToListAsync();
@@ -56,7 +50,6 @@ public class CoursesController : ControllerBase
     [HttpGet]
     public async Task<List<CourseDto>> List([FromQuery] string? year)
     {
-        EnsureNotPureAdmin();
         var userId = User.UserId();
         year ??= CurrentAcademicYear();
         var allYears = year.Equals("all", StringComparison.OrdinalIgnoreCase);
@@ -88,7 +81,6 @@ public class CoursesController : ControllerBase
     [HttpPost]
     public async Task<CourseDto> Create(CreateCourseRequest req)
     {
-        EnsureNotPureAdmin();
         var code = (req.Code ?? "").Trim().ToUpperInvariant();
         var name = (req.Name ?? "").Trim();
         var year = string.IsNullOrWhiteSpace(req.AcademicYear) ? CurrentAcademicYear() : NormalizeYear(req.AcademicYear);
@@ -98,11 +90,10 @@ public class CoursesController : ControllerBase
         if (await _db.Courses.AnyAsync(c => c.Code == code && c.AcademicYear == year && c.Semester == req.Semester
                                              && c.Instructors.Any(i => i.UserId == userId)))
             throw ApiException.BadRequest("Bu ders bu dönem için zaten panonuzda var.");
-        await _terms.EnsureOpenForNewCourseAsync(year, req.Semester);   // [ROLLER] yeni ders yalnızca açık döneme
-
         var course = new Course { Code = code, Name = name, AcademicYear = year, Semester = req.Semester };
         ApplyInfo(course, req);
         await ApplyDepartmentAsync(course, req, isNew: true);
+        await _terms.EnsureOpenForNewCourseAsync(year, req.Semester, course.DepartmentId);   // [ROLLER] yeni ders yalnızca bölümünde açık döneme
         course.Instructors.Add(new CourseInstructor { UserId = userId, Role = CourseRole.Responsible, AssignedByUserId = userId });
         _db.Courses.Add(course);
         await SaveTitleAsync(req.Title);
@@ -114,14 +105,13 @@ public class CoursesController : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<CourseDto> Update(int id, CreateCourseRequest req)
     {
-        EnsureNotPureAdmin();
         var course = await _access.EnsureResponsibleAsync(User, id);   // [ROLLER] yardımcı ders bilgilerini değiştiremez
         var name = (req.Name ?? "").Trim();
         if (name.Length == 0) throw ApiException.BadRequest("Ders adı zorunludur.");
         var before = new { course.Code, course.Name, course.AcademicYear, course.Semester, course.Department, course.DepartmentId, course.EducationType, course.ClassLevel };
         var newYear = !string.IsNullOrWhiteSpace(req.AcademicYear) ? NormalizeYear(req.AcademicYear) : course.AcademicYear;
         if (newYear != course.AcademicYear || req.Semester != course.Semester)
-            await _terms.EnsureOpenForNewCourseAsync(newYear, req.Semester);   // dönem değişiyorsa yeni dönem açık olmalı
+            await _terms.EnsureOpenForNewCourseAsync(newYear, req.Semester, req.DepartmentId ?? course.DepartmentId);   // dönem değişiyorsa yeni dönem açık olmalı
         course.Name = name;
         if (!string.IsNullOrWhiteSpace(req.Code)) course.Code = req.Code.Trim().ToUpperInvariant();
         course.Semester = req.Semester;
@@ -140,7 +130,6 @@ public class CoursesController : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
-        EnsureNotPureAdmin();
         var course = await _access.EnsureResponsibleAsync(User, id);
         if (await _db.Exams.AnyAsync(e => e.CourseId == id))
             throw new ApiException(409, "Sınav girişi yapılmış ders silinemez; geçmiş kayıtlar korunur.");
@@ -209,7 +198,6 @@ public class CoursesController : ControllerBase
     [HttpPost("{id:int}/exams")]
     public async Task<ExamDto> CreateExam(int id, CreateExamRequest req)
     {
-        EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
         await _terms.EnsureWritableAsync(id);   // [ROLLER] kapalı/arşivli dönemde sınav oluşturulamaz
         // [SINAV] "Aynı türde sınav varsa 409" kuralı yalnızca Vize/Final/Bütünleme için; Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir.
@@ -259,7 +247,6 @@ public class CoursesController : ControllerBase
     [HttpPut("{id:int}/outcomes/{outcomeId:int}")]
     public async Task<OutcomeDto> UpdateOutcome(int id, int outcomeId, CreateOutcomeRequest req)
     {
-        EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
         var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code && x.IsActive)
                 ?? throw ApiException.NotFound("Öğrenme çıktısı bulunamadı.");
@@ -288,7 +275,6 @@ public class CoursesController : ControllerBase
     [HttpPost("{id:int}/outcomes")]
     public async Task<OutcomeDto> AddOutcome(int id, CreateOutcomeRequest req)
     {
-        EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
         var code = (req.Code ?? "").Trim();
         var desc = (req.Description ?? "").Trim();
@@ -307,7 +293,6 @@ public class CoursesController : ControllerBase
     [HttpDelete("{id:int}/outcomes/{outcomeId:int}")]
     public async Task<IActionResult> DeleteOutcome(int id, int outcomeId)
     {
-        EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
         var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code && x.IsActive)
                 ?? throw ApiException.NotFound("Öğrenme çıktısı bulunamadı.");
@@ -321,7 +306,6 @@ public class CoursesController : ControllerBase
     [HttpPut("{id:int}/outcome-threshold")]
     public async Task<IActionResult> SetThreshold(int id, CourseThresholdRequest req)
     {
-        EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
         if (req.Threshold is { } t && (double.IsNaN(t) || t < 0 || t > 100)) throw ApiException.BadRequest("Eşik 0 ile 100 arasında olmalıdır.");
         course.OutcomeThreshold = req.Threshold;
@@ -333,7 +317,6 @@ public class CoursesController : ControllerBase
     [HttpPost("{id:int}/outcomes/bologna")]
     public async Task<List<OutcomeDto>> ImportBologna(int id)
     {
-        EnsureNotPureAdmin();
         var course = await _access.GetCourseAsync(User, id);
         var bologna = await _db.BolognaOutcomes.Where(b => b.CourseCode == course.Code).ToListAsync();
         if (bologna.Count == 0) throw ApiException.NotFound($"{course.Code} dersi için Bologna listesinde öğrenme çıktısı bulunamadı.");

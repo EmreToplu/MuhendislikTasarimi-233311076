@@ -60,3 +60,16 @@ public class ExamQuestionFile
     public byte[] Data { get; set; } = Array.Empty<byte>();
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>
+/// Gemini API anahtarı (dekanlık, Yapay Zekâ sekmesinden eklenir). Anahtar veritabanında şifreli (DataProtection) tutulur;
+/// ekranda yalnızca son 4 karakteri görünür. En son eklenen anahtar kullanılır; silinince sıradaki ya da .env anahtarı devreye girer.
+/// </summary>
+public class AiApiKey
+{
+    public int Id { get; set; }
+    public string Label { get; set; } = "";
+    public string ProtectedKey { get; set; } = "";
+    public string Hint { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

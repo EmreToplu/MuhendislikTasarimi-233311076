@@ -32,11 +32,11 @@ export default function CoursePage() {
   // [ROLLER] yazma: sorumlu/yardımcı; sorumlu: ders bilgisi ve yardımcı yönetimi; diğerleri (bölüm başkanı, dekanlık) salt-okuma
   const canWrite = c.canWrite ?? true;
   const isResponsible = c.isResponsible ?? true;
-  const backTo = canWrite ? "/panel" : "/bolum";
+  const backTo = canWrite ? "/panel" : "/bolum-raporlari";
 
   return (
     <div>
-      <Link to={backTo} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900"><span aria-hidden>←</span> {backTo === "/bolum" ? "Bölüm Paneli" : "Ders Panosu"}</Link>
+      <Link to={backTo} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900"><span aria-hidden>←</span> {backTo === "/bolum-raporlari" ? "Bölüm Raporları" : "Ders Panosu"}</Link>
       <PageHeader
         title={<>{c.code} · {c.name}</>}
         subtitle={[`${c.academicYear} ${semesterLabel[c.semester]} dönemi`, c.department, c.educationType, c.classLevel && (/^\d$/.test(c.classLevel) ? `${c.classLevel}. sınıf` : c.classLevel), `Öğretim elemanı: ${c.instructors.join(", ")}`].filter(Boolean).join(" · ")}

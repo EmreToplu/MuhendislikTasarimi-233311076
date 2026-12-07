@@ -38,10 +38,10 @@ export const displayName = (u?: { title?: string | null; fullName: string } | nu
 
 // [ROLLER] Arayüzde gösterilen rol adları
 export const roleLabel: Record<UserRole, string> = {
-  Admin: "Dekanlık Yönetimi",
-  AdminInstructor: "Dekanlık Yönetimi + Öğretim Elemanı",
+  Dean: "Dekanlık Yönetimi",
   Instructor: "Öğretim Elemanı",
-  DepartmentHead: "Bölüm Başkanı",
+  DepartmentHead: "Bölüm Başkanlığı",
+  Assistant: "Yardımcı Öğretim Elemanı",
 };
 
 export const semesterLabel: Record<Semester, string> = { Guz: "Güz", Bahar: "Bahar", Yaz: "Yaz" };
@@ -59,18 +59,18 @@ export const projectModeLabel: Record<ProjectMode, string> = {
   Include: "Sınav puanına dahil et",
 };
 
-/** Dekanlık: yönetim paneli. */
-export const isAdminRole = (r?: UserRole) => r === "Admin" || r === "AdminInstructor";
-/** Ders panosu (kendi dersleri): Admin hariç herkes; bölüm başkanı kendi dersi varsa kullanır. */
-export const hasCourses = (r?: UserRole) => r === "Instructor" || r === "AdminInstructor" || r === "DepartmentHead";
-// [ROLLER]
+/** Dekanlık Yönetimi sayfası. */
+export const isDeanRole = (r?: UserRole) => r === "Dean";
+/** Ders panosu: her hesapta görünür (dekan ya da bölüm başkanının dersi olmasa da). */
+export const hasCourses = (_r?: UserRole) => true;
+/** Bölüm Başkanlığı: Bölüm Yönetimi sayfası. */
 export const isDeptHead = (r?: UserRole) => r === "DepartmentHead";
-/** Bölüm paneli (/bolum): bölüm başkanı; dekanlık raporlama amacıyla. */
-export const canSeeDepartments = (r?: UserRole) => r === "DepartmentHead" || r === "Admin" || r === "AdminInstructor";
+/** Bölüm Raporları: dekanlık ve bölüm başkanı. */
+export const canSeeDepartments = (r?: UserRole) => r === "DepartmentHead" || r === "Dean";
 /** Ders/rapor/dönem sayfalarını (en az okuma) görebilen roller: hepsi. */
 export const canViewCourses = (r?: UserRole) => r !== undefined;
 /** Rolün karşılık geldiği başlangıç sayfası. */
-export const homePath = (r?: UserRole) => (r === "Admin" ? "/admin" : r === "DepartmentHead" ? "/bolum" : "/panel");
+export const homePath = (r?: UserRole) => (r === "Dean" ? "/dekanlik" : r === "DepartmentHead" ? "/bolum-yonetimi" : "/panel");
 
 export const courseRoleLabel: Record<CourseRole, string> = { Responsible: "Sorumlu", Assistant: "Yardımcı" };
 

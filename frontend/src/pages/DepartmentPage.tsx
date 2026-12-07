@@ -7,32 +7,17 @@ import { useAuth } from "../auth/AuthContext";
 import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
 import { useToast } from "../components/feedback";
 import { courseRoleLabel, examTypeLabel, fmt, roleLabel, semesterLabel } from "../lib/labels";
-import PasswordRequestsTab from "./admin/PasswordRequestsTab";
-import UsersTab from "./admin/UsersTab";
-import AuditTab from "./admin/AuditTab";
-import BolognaTab from "./admin/BolognaTab";
 import DepartmentReportSection from "../components/DepartmentReportSection"; // [RAPOR2]
 
 const EXAMS = ["Vize", "Final", "Butunleme"] as const;
 
-type Tab = "dersler" | "rapor" | "kullanici" | "sifre" | "islem" | "bologna";
-const HEAD_TABS: { id: Tab; title: string }[] = [
-  { id: "dersler", title: "Dersler" },
-  { id: "rapor", title: "Bölüm Raporu" }, // [RAPOR2]
-  { id: "kullanici", title: "Öğretim Elemanları" },
-  { id: "sifre", title: "Şifre Talepleri" },
-  { id: "bologna", title: "Bologna'dan Dersleri Getir" },
-  { id: "islem", title: "İşlem Kayıtları" },
-];
-
 /**
- * [ROLLER] Bölüm paneli (/bolum). Bölüm başkanı: bölümün dersleri, sınav tamamlanma durumu, öğretim elemanı atama,
- * hesap ve şifre sıfırlama yönetimi (kurumsal kimlik servisi yokken). Dekanlık: raporlama amacıyla salt-okuma.
+ * [ROLLER] Bölüm Raporları (/bolum-raporlari). Dekanlık fakültedeki bölümlerden birini seçer; bölüm başkanı kendi bölümünü görür.
+ * Öğretim elemanı atama ekranı Bölüm Yönetimi sayfasındadır.
  */
 export default function DepartmentPage() {
   const { user } = useAuth();
   const isHead = user?.role === "DepartmentHead";
-  const [tab, setTab] = useState<Tab>("dersler");
   const [deptId, setDeptId] = useState<number | null>(null);
   const [year, setYear] = useState<string>("");
 
@@ -51,14 +36,14 @@ export default function DepartmentPage() {
   if (depts.isLoading) return <Spinner />;
   if (depts.error) return <ErrorText error={depts.error} />;
   if (!isHead && (depts.data?.length ?? 0) === 0) {
-    return <Alert kind="info">Fakültede tanımlı bölüm yok. Yönetim panelindeki “Fakülte / Bölümler” sekmesinden bölüm ekleyin.</Alert>;
+    return <Alert kind="info">Fakültede tanımlı bölüm yok. Dekanlık Yönetimi sayfasındaki “Fakülte / Bölümler” sekmesinden bölüm ekleyin.</Alert>;
   }
 
   const o = overview.data;
   return (
     <div>
       <PageHeader
-        title={o ? `Bölüm Paneli · ${o.department.name}` : "Bölüm Paneli"}
+        title={o ? `Bölüm Raporları · ${o.department.name}` : "Bölüm Raporları"}
         subtitle={o ? `${o.facultyName}${o.department.headName ? ` · Bölüm başkanı: ${o.department.headName}` : ""}` : undefined}
         actions={
           <>
@@ -77,34 +62,14 @@ export default function DepartmentPage() {
         }
       />
 
-      {isHead && (
-        <div className="mb-6 flex flex-wrap gap-1 rounded-xl bg-stone-200/60 p-1">
-          {HEAD_TABS.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              className={`flex-1 rounded-lg px-4 py-2 text-sm font-medium transition ${tab === t.id ? "bg-white text-brand-dark shadow-sm" : "text-stone-600 hover:text-brand-dark"}`}>
-              {t.title}
-            </button>
-          ))}
-        </div>
-      )}
-      {!isHead && (
-        <div className="mb-6"><Alert kind="info">Dekanlık görünümü: yalnızca raporlama amaçlı, salt-okuma.</Alert></div>
-      )}
-
-      {(!isHead || tab === "dersler") && (
-        overview.isLoading ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} />
-      )}
-      {/* [RAPOR2] Bölüm raporu: başkanda ayrı sekme, dekanlıkta dersler listesinin altında */}
-      {o && ((isHead && tab === "rapor") || !isHead) && <DepartmentReportSection deptId={isHead ? null : deptId} year={o.year} />}
-      {isHead && tab === "kullanici" && <UsersTab />}
-      {isHead && tab === "sifre" && <PasswordRequestsTab />}
-      {isHead && tab === "bologna" && <BolognaTab />}
-      {isHead && tab === "islem" && <AuditTab />}
+      {overview.isLoading ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} allowAssign={false} />}
+      {o && <DepartmentReportSection deptId={isHead ? null : deptId} year={o.year} />}
     </div>
   );
 }
 
-function CoursesView({ overview }: { overview: DeptOverview }) {
+/** Bölümün dersleri ve sınav durumu. allowAssign: öğretim elemanı atama düğmesi (yalnızca Bölüm Yönetimi). */
+export function CoursesView({ overview, allowAssign = false }: { overview: DeptOverview; allowAssign?: boolean }) {
   const [assign, setAssign] = useState<DeptCourse | null>(null);
   const courses = overview.courses;
   const totalExams = courses.reduce((n, c) => n + c.exams.length, 0);
@@ -156,7 +121,7 @@ function CoursesView({ overview }: { overview: DeptOverview }) {
                 <td className="text-right">
                   <div className="flex justify-end gap-2">
                     <Link to={`/ders/${c.id}`} className="btn-outline btn-sm">Aç</Link>
-                    {overview.canAssign && <button className="btn-gold btn-sm" onClick={() => setAssign(c)}>Öğretim elemanı ata</button>}
+                    {allowAssign && overview.canAssign && <button className="btn-gold btn-sm" onClick={() => setAssign(c)}>Öğretim elemanı ata</button>}
                   </div>
                 </td>
               </tr>
@@ -189,50 +154,74 @@ function ExamBadge({ type, exam }: { type: (typeof EXAMS)[number]; exam?: DeptCo
   return <span className="badge bg-amber-100 text-amber-800" title="Sınav girişi devam ediyor">{name} · {Math.min(exam.completedStep, 5)}/5 adım</span>;
 }
 
-function AssignModal({ course, overview, onClose }: { course: DeptCourse; overview: DeptOverview; onClose: () => void }) {
+/** Bölüm başkanı: dersin sorumlu öğretim elemanlarını ve yardımcılarını (Yardımcı Öğretim Elemanı hesapları) birlikte seçer. */
+export function AssignModal({ course, overview, onClose }: { course: DeptCourse; overview: DeptOverview; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [sel, setSel] = useState<Set<number>>(new Set(course.instructors.filter((i) => i.role === "Responsible").map((i) => i.userId)));
+  const [selA, setSelA] = useState<Set<number>>(new Set(course.instructors.filter((i) => i.role === "Assistant").map((i) => i.userId)));
   const [q, setQ] = useState("");
 
   // Bölüm kullanıcıları + derste zaten görevli olup bölüm dışında kalanlar (korunabilir)
   const known = new Set(overview.people.map((p) => p.userId));
-  const outside = course.instructors.filter((i) => i.role === "Responsible" && !known.has(i.userId));
-  const people = [
-    ...overview.people.map((p) => ({ id: p.userId, name: p.displayName, email: p.email, tag: p.role === "DepartmentHead" ? roleLabel.DepartmentHead : "" })),
-    ...outside.map((i) => ({ id: i.userId, name: i.displayName, email: i.email, tag: "Bölüm dışı" })),
-  ].filter((p) => !q || `${p.name} ${p.email}`.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr")));
+  const outside = course.instructors.filter((i) => !known.has(i.userId));
+  const matches = (name: string, email: string) => !q || `${name} ${email}`.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr"));
+  const instructors = [
+    ...overview.people.filter((p) => p.role !== "Assistant").map((p) => ({ id: p.userId, name: p.displayName, email: p.email, tag: p.role === "DepartmentHead" ? roleLabel.DepartmentHead : "" })),
+    ...outside.filter((i) => i.role === "Responsible").map((i) => ({ id: i.userId, name: i.displayName, email: i.email, tag: "Bölüm dışı" })),
+  ].filter((p) => matches(p.name, p.email));
+  const assistants = [
+    ...overview.people.filter((p) => p.role === "Assistant").map((p) => ({ id: p.userId, name: p.displayName, email: p.email, tag: "" })),
+    ...outside.filter((i) => i.role === "Assistant").map((i) => ({ id: i.userId, name: i.displayName, email: i.email, tag: "Bölüm dışı" })),
+  ].filter((p) => matches(p.name, p.email));
 
   const save = useMutation({
-    mutationFn: () => api.put(`/department/courses/${course.id}/instructors`, { userIds: [...sel] }),
+    mutationFn: () => api.put(`/department/courses/${course.id}/instructors`, { userIds: [...sel], assistantUserIds: [...selA] }),
     onSuccess: () => {
-      toast.success(`${course.code} için öğretim elemanları güncellendi.`);
+      toast.success(`${course.code} için öğretim elemanları ve yardımcılar güncellendi.`);
       qc.invalidateQueries({ queryKey: ["dept-overview"] });
       onClose();
     },
   });
 
+  const toggle = (set: Set<number>, put: (s: Set<number>) => void, id: number, on: boolean) => {
+    const n = new Set(set);
+    if (on) n.add(id); else n.delete(id);
+    put(n);
+  };
+
+  const List = ({ items, selected, onToggle, empty }: { items: { id: number; name: string; email: string; tag: string }[]; selected: Set<number>; onToggle: (id: number, on: boolean) => void; empty: string }) => (
+    <div className="max-h-48 overflow-y-auto rounded-lg border border-stone-200">
+      {items.map((p) => (
+        <label key={p.id} className="flex cursor-pointer items-center gap-3 border-b border-stone-100 px-3 py-2 text-sm last:border-0 hover:bg-stone-50">
+          <input type="checkbox" checked={selected.has(p.id)} onChange={(e) => onToggle(p.id, e.target.checked)} />
+          <span className="flex-1">{p.name}<span className="ml-2 text-xs text-stone-500">{p.email}</span></span>
+          {p.tag && <span className="badge bg-orange-100 text-orange-800">{p.tag}</span>}
+        </label>
+      ))}
+      {items.length === 0 && <p className="p-3 text-sm text-stone-500">{empty}</p>}
+    </div>
+  );
+
   return (
-    <Modal open title={`${course.code} · Öğretim elemanı ata`} onClose={onClose}
+    <Modal open title={`${course.code} · Öğretim elemanı ve yardımcı ata`} onClose={onClose}
       footer={<>
         <button className="btn-outline" onClick={onClose}>Vazgeç</button>
         <button className="btn-primary" disabled={sel.size === 0 || save.isPending} onClick={() => save.mutate()}>Kaydet</button>
       </>}>
-      <div className="space-y-3">
+      <div className="space-y-4">
         <p className="text-sm text-stone-600">
-          Dersin sorumlu öğretim elemanlarını seçin (bir veya birden fazla). Sorumlu, dersine yardımcı atayabilir; mevcut yardımcılar bu işlemden etkilenmez.
+          Dersin sorumlu öğretim elemanlarını (bir veya birden fazla) ve yardımcılarını seçin. Yardımcılar yalnızca Yardımcı Öğretim Elemanı hesaplarından seçilir;
+          yardımcı hesabını bu bölümde Öğretim elemanları ve yardımcılar sekmesinden açabilirsiniz.
         </p>
         <input className="input" placeholder="Ad ya da e-posta ara…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="max-h-64 overflow-y-auto rounded-lg border border-stone-200">
-          {people.map((p) => (
-            <label key={p.id} className="flex cursor-pointer items-center gap-3 border-b border-stone-100 px-3 py-2 text-sm last:border-0 hover:bg-stone-50">
-              <input type="checkbox" checked={sel.has(p.id)}
-                onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} />
-              <span className="flex-1">{p.name}<span className="ml-2 text-xs text-stone-500">{p.email}</span></span>
-              {p.tag && <span className="badge bg-orange-100 text-orange-800">{p.tag}</span>}
-            </label>
-          ))}
-          {people.length === 0 && <p className="p-3 text-sm text-stone-500">Bölümde uygun kullanıcı yok. “Öğretim Elemanları” sekmesinden ekleyin.</p>}
+        <div>
+          <p className="mb-1.5 text-sm font-medium text-stone-700">Sorumlu öğretim elemanları</p>
+          <List items={instructors} selected={sel} onToggle={(id, on) => toggle(sel, setSel, id, on)} empty="Bölümde uygun öğretim elemanı yok." />
+        </div>
+        <div>
+          <p className="mb-1.5 text-sm font-medium text-stone-700">Yardımcılar</p>
+          <List items={assistants} selected={selA} onToggle={(id, on) => toggle(selA, setSelA, id, on)} empty="Bölümde Yardımcı Öğretim Elemanı hesabı yok." />
         </div>
         <ErrorText error={save.error} />
       </div>

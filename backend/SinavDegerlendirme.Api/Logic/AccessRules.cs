@@ -13,11 +13,14 @@ public readonly record struct CourseScope(int? DepartmentId, int? FacultyId, Cou
 
 public static class AccessRules
 {
-    /// <summary>Dekanlık: Admin ve Admin + Öğretim Elemanı.</summary>
-    public static bool IsDean(UserRole r) => r is UserRole.Admin or UserRole.AdminInstructor;
+    /// <summary>Dekanlık Yönetimi.</summary>
+    public static bool IsDean(UserRole r) => r is UserRole.Dean;
 
-    /// <summary>Ders verebilen roller (Admin ders vermez; yalnızca yönetim paneli).</summary>
-    public static bool CanTeach(UserRole r) => r is UserRole.Instructor or UserRole.AdminInstructor or UserRole.DepartmentHead;
+    /// <summary>Derse atanabilen roller. Dekan ve bölüm başkanı da ders verebilir; yardımcı yalnızca yardımcı olarak atanır.</summary>
+    public static bool CanTeach(UserRole r) => r is UserRole.Instructor or UserRole.Dean or UserRole.DepartmentHead or UserRole.Assistant;
+
+    /// <summary>Sorumlu öğretim elemanı olarak atanabilen roller (yardımcı hesabı sorumlu olamaz).</summary>
+    public static bool CanBeResponsible(UserRole r) => r is UserRole.Instructor or UserRole.Dean or UserRole.DepartmentHead;
 
     // ------------------------------------------------------------------ Ders erişimi
 
@@ -57,7 +60,7 @@ public static class AccessRules
             return "Yardımcıyı yalnızca dersin sorumlu öğretim elemanı atayabilir.";
         if (target.UserId == actor.UserId) return "Kendinizi yardımcı olarak atayamazsınız.";
         if (!targetActive) return "Pasif bir kullanıcı yardımcı olarak atanamaz.";
-        if (!CanTeach(target.Role)) return "Yönetici hesabı derse yardımcı olarak atanamaz.";
+        if (target.Role != UserRole.Assistant) return "Derse yardımcı olarak yalnızca Yardımcı Öğretim Elemanı hesabı atanabilir.";
         if (targetCurrentRole == CourseRole.Responsible) return "Bu kullanıcı zaten dersin sorumlu öğretim elemanı.";
         if (targetCurrentRole == CourseRole.Assistant) return "Bu kullanıcı zaten dersin yardımcısı.";
         return null;
@@ -68,18 +71,16 @@ public static class AccessRules
     private static bool SameFacultyOrUnknown(Subject a, Subject b) => a.FacultyId == null || b.FacultyId == null || a.FacultyId == b.FacultyId;
 
     /// <summary>
-    /// Admin: kendi fakültesindeki herkes. Admin + Öğretim Elemanı: yalnızca öğretim elemanı rolündekiler.
-    /// Bölüm Başkanı: yalnızca kendi bölümündeki öğretim elemanları (kurumsal kimlik servisi yokken hesap yönetimi).
-    /// allowSelf: kullanıcı kendi bilgilerini düzenleyebilir.
+    /// Kullanıcı yönetimi: Dekanlık hesap yönetmez (bölüm başkanına bırakıldı). Bölüm Başkanı yalnızca kendi bölümündeki
+    /// öğretim elemanı ve yardımcı hesaplarını yönetir. allowSelf: kullanıcı kendi bilgilerini düzenleyebilir.
     /// </summary>
     public static bool CanManageUser(Subject actor, Subject target, bool allowSelf = false)
     {
-        if (allowSelf && actor.UserId == target.UserId && (IsDean(actor.Role) || actor.Role == UserRole.DepartmentHead)) return true;
+        if (allowSelf && actor.UserId == target.UserId && actor.Role is UserRole.DepartmentHead or UserRole.Dean) return true;
         return actor.Role switch
         {
-            UserRole.Admin => SameFacultyOrUnknown(actor, target),
-            UserRole.AdminInstructor => target.Role == UserRole.Instructor && SameFacultyOrUnknown(actor, target),
-            UserRole.DepartmentHead => target.Role == UserRole.Instructor && actor.DepartmentId != null && target.DepartmentId == actor.DepartmentId,
+            UserRole.DepartmentHead => target.Role is UserRole.Instructor or UserRole.Assistant
+                                       && actor.DepartmentId != null && target.DepartmentId == actor.DepartmentId,
             _ => false
         };
     }
@@ -97,12 +98,8 @@ public static class AccessRules
         return false;
     }
 
-    /// <summary>İşlem kayıtları: dekanlık hepsini, bölüm başkanı yalnızca kendi bölümüyle ilgili kayıtları görür.</summary>
-    public static bool CanViewAuditEntry(Subject s, int? entryDepartmentId)
-    {
-        if (IsDean(s.Role)) return true;
-        return s.Role == UserRole.DepartmentHead && s.DepartmentId != null && entryDepartmentId == s.DepartmentId;
-    }
+    /// <summary>İşlem kayıtları yalnızca dekanlık tarafından izlenir.</summary>
+    public static bool CanViewAuditEntry(Subject s, int? entryDepartmentId) => IsDean(s.Role);
 
     // ------------------------------------------------------------------ Akademik dönem
 

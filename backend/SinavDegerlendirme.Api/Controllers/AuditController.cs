@@ -30,8 +30,8 @@ public class AuditController : ControllerBase
         [FromQuery] string? action, [FromQuery] string? entity, [FromQuery] int page = 1, [FromQuery] int pageSize = 25)
     {
         var s = await _access.GetSubjectAsync(User);
-        if (s == null || !(AccessRules.IsDean(s.Value.Role) || s.Value.Role == UserRole.DepartmentHead))
-            throw ApiException.Forbidden("İşlem kayıtlarını yalnızca dekanlık yönetimi ve bölüm başkanları görebilir.");
+        if (s == null || !AccessRules.IsDean(s.Value.Role))
+            throw ApiException.Forbidden("İşlem kayıtlarını yalnızca dekanlık yönetimi görebilir.");
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 5, 100);
 
