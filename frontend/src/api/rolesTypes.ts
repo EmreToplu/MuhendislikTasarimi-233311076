@@ -34,6 +34,11 @@ export interface Department {
   bolognaUrl?: string | null;
   /** Pasif bölümde yeni ders açılamaz; mevcut veriler korunur. */
   isActive: boolean;
+  /** Arka plandaki Bologna aktarımı: "Running" sürüyor, "Failed" son aktarım başarısız, null yok. */
+  syncState?: "Running" | "Failed" | null;
+  syncError?: string | null;
+  syncDone?: number;
+  syncTotal?: number;
 }
 /** [ROLLER] Bologna'dan çekilen bölüm ders kataloğu satırı. */
 export interface CatalogOutcome { code: string; description: string; contribution: string }

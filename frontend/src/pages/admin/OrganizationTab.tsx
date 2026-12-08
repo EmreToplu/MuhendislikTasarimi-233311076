@@ -1,16 +1,21 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Department, DepartmentCatalog, HeadCandidate, Organization } from "../../api/rolesTypes";
 import { CatalogInfo, CatalogTables } from "../../components/CatalogTables";
-import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
+import { ErrorText, Modal, Spinner } from "../../components/ui";
 import { errorText, useConfirm, useToast } from "../../components/feedback";
 
 /** [ROLLER] Dekanlık: fakülte bilgisi, bölüm tanımı/düzenleme ve bölüm başkanı atama. */
 export default function OrganizationTab() {
   const qc = useQueryClient();
   const toast = useToast();
-  const org = useQuery({ queryKey: ["admin-org"], queryFn: () => api.get<Organization>("/admin/organization") });
+  // Bologna aktarımı süren bölüm varsa liste 2 sn'de bir tazelenir; aktarım sunucuda sürdüğü için pencere ya da site kapansa da biter.
+  const org = useQuery({
+    queryKey: ["admin-org"],
+    queryFn: () => api.get<Organization>("/admin/organization"),
+    refetchInterval: (q) => (q.state.data?.departments.some((d) => d.syncState === "Running") ? 2000 : false),
+  });
   const [editing, setEditing] = useState<Department | "new" | null>(null);
   const [headFor, setHeadFor] = useState<Department | null>(null);
   const [facultyEdit, setFacultyEdit] = useState(false);
@@ -22,6 +27,21 @@ export default function OrganizationTab() {
   };
 
   const [catalogFor, setCatalogFor] = useState<Department | null>(null);
+
+  // Bu sayfada sürerken görülen aktarım bitince bir kez bildirilir.
+  const running = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    const list = org.data?.departments;
+    if (!list) return;
+    for (const d of list) {
+      if (d.syncState === "Running") { running.current.add(d.id); continue; }
+      if (!running.current.has(d.id)) continue;
+      running.current.delete(d.id);
+      if (d.syncState === "Failed") toast.error(`${d.name}: dersler Bologna'dan çekilemedi. ${d.syncError ?? ""}`);
+      else toast.success(`${d.name} bölümünün dersleri ve öğrenim çıktıları çekildi.`);
+      qc.invalidateQueries({ queryKey: ["dept-catalog"] });
+    }
+  }, [org.data, qc, toast]);
 
   const clearHead = useMutation({
     mutationFn: (d: Department) => api.put(`/admin/departments/${d.id}/head`, { userId: null }),
@@ -73,6 +93,15 @@ export default function OrganizationTab() {
                 <td className="font-medium">
                   {d.name}
                   {d.isActive === false && <span className="badge ml-2 bg-stone-200 text-stone-600">Pasif</span>}
+                  {d.syncState === "Running" && (
+                    <div className="mt-1 flex items-center gap-2 text-xs font-normal text-orange-700" role="status">
+                      <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-orange-200 border-t-orange-500" />
+                      {d.syncTotal ? `Bilgiler çekiliyor… ${d.syncDone} / ${d.syncTotal} ders` : "Bilgiler çekiliyor…"}
+                    </div>
+                  )}
+                  {d.syncState === "Failed" && (
+                    <div className="mt-1 max-w-md text-xs font-normal text-red-700">Dersler çekilemedi: {d.syncError} Adresi düzenleyip yeniden deneyebilirsiniz.</div>
+                  )}
                 </td>
                 <td className="font-mono text-xs">{d.code}</td>
                 <td>{d.headName ?? <span className="text-stone-400">Atanmadı</span>}</td>
@@ -114,13 +143,14 @@ function DepartmentModal({ dept, onClose, onSaved }: { dept?: Department; onClos
     mutationFn: () => (dept
       ? api.put(`/admin/departments/${dept.id}`, { name, code, bolognaUrl: url.trim() || null, isActive: active })
       : api.post("/admin/departments", { name, code: code || null, bolognaUrl: url.trim() })),
-    onSuccess: () => { toast.success(dept ? "Bölüm güncellendi." : "Bölüm eklendi; ders kataloğu Bologna'dan çekildi."); onSaved(); },
+    onSuccess: () => { toast.success(dept ? "Bölüm güncellendi." : "Bölüm eklendi."); onSaved(); },
   });
   const remove = useMutation({
     mutationFn: () => api.del(`/admin/departments/${dept!.id}`),
     onSuccess: () => { toast.success(`${dept!.name} bölümü silindi.`); onSaved(); },
     onError: (e) => toast.error(errorText(e)),
   });
+  const syncing = dept?.syncState === "Running";
   const linked = dept ? [dept.courseCount > 0 && `${dept.courseCount} ders`, dept.userCount > 0 && `${dept.userCount} kullanıcı`].filter(Boolean).join(", ") : "";
   const askDelete = async () => {
     const ok = await confirm({
@@ -132,21 +162,19 @@ function DepartmentModal({ dept, onClose, onSaved }: { dept?: Department; onClos
     if (ok) remove.mutate();
   };
   const urlOk = url.trim().length > 0 || (dept !== undefined && !!dept.bolognaUrl);
-  // Yeni bölümde ve adres girilen güncellemede Bologna'dan ders çekilir; kayıt bu sürede bitmez.
-  const fetching = !dept || url.trim().length > 0;
   return (
     <Modal open title={dept ? "Bölümü düzenle" : "Yeni bölüm"} onClose={onClose}
       footer={<>
         <button className="btn-outline" onClick={onClose}>Vazgeç</button>
-        <button className="btn-primary" disabled={!name.trim() || !urlOk || save.isPending} onClick={() => save.mutate()}>{save.isPending && fetching ? "Dersler yükleniyor…" : save.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
+        <button className="btn-primary" disabled={!name.trim() || !urlOk || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
       </>}>
       <div className="space-y-3">
         <div>
           <label className="label">Bologna ders sayfası adresi{dept ? "" : " *"}</label>
-          <input className="input" value={url} onChange={(e) => setUrl(e.target.value)}
+          <input className="input" value={url} disabled={syncing} onChange={(e) => setUrl(e.target.value)}
             placeholder={dept?.bolognaUrl ?? "https://bologna.selcuk.edu.tr/tr/Dersler/..."} />
           <p className="mt-1 text-xs text-stone-500">
-            {dept ? (dept.bolognaUrl ? "Boş bırakırsanız mevcut adres ve katalog korunur; yeni adres girerseniz katalog yeniden çekilir." : "Bu bölüm için henüz adres yok; adres girerseniz katalog çekilir.")
+            {syncing ? "Dersler şu anda çekiliyor; adresi aktarım bitince değiştirebilirsiniz." : dept ? (dept.bolognaUrl ? "Boş bırakırsanız mevcut adres ve katalog korunur; yeni adres girerseniz katalog yeniden çekilir." : "Bu bölüm için henüz adres yok; adres girerseniz katalog çekilir.")
               : "Bölümün Bologna \"Dersler\" sayfasının adresi. Dersin kodu, adı, AKTS ve dönemi bu sayfadan otomatik alınır."}
           </p>
         </div>
@@ -182,19 +210,11 @@ function DepartmentModal({ dept, onClose, onSaved }: { dept?: Department; onClos
                   {linked ? `Bu bölüme bağlı ${linked} var; silinemez. Bölümü pasife alabilirsiniz.` : "Bölüme bağlı ders ya da kullanıcı yok; kalıcı olarak silinebilir."}
                 </p>
               </div>
-              <button type="button" className="btn-danger btn-sm shrink-0" disabled={!!linked || remove.isPending || save.isPending} onClick={askDelete}>
+              <button type="button" className="btn-danger btn-sm shrink-0" disabled={!!linked || syncing || remove.isPending || save.isPending} onClick={askDelete}>
                 {remove.isPending ? "Siliniyor…" : "Sil"}
               </button>
             </div>
           </div>
-        )}
-        {save.isPending && (
-          <Alert kind="info">
-            <div className="flex items-center gap-3" role="status">
-              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-orange-200 border-t-orange-500" />
-              {fetching ? "Bölüm kaydediliyor; dersler ve öğrenim çıktıları Bologna'dan çekiliyor. Tamamlanana kadar bu pencerede bekleyin." : "Bölüm kaydediliyor…"}
-            </div>
-          </Alert>
         )}
         <ErrorText error={save.error} />
       </div>

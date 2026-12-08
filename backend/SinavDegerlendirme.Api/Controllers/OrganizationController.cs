@@ -23,9 +23,12 @@ public class OrganizationController : ControllerBase
     private readonly AuditService _audit;
     private readonly OrganizationService _org;
     private readonly BolognaCatalogService _catalog;
+    private readonly BolognaSyncJobs _jobs;
 
-    public OrganizationController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org, BolognaCatalogService catalog)
+    public OrganizationController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org, BolognaCatalogService catalog,
+        BolognaSyncJobs jobs)
     {
+        _jobs = jobs;
         _db = db;
         _access = access;
         _audit = audit;
@@ -56,9 +59,41 @@ public class OrganizationController : ControllerBase
             .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N);
         var userCounts = await _db.Users.Where(u => u.DepartmentId != null).GroupBy(u => u.DepartmentId!.Value)
             .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N);
-        return depts.Select(d => new DepartmentDto(d.Id, d.FacultyId, d.Name, d.Code, d.HeadUserId,
-            d.HeadUserId != null && headUsers.TryGetValue(d.HeadUserId.Value, out var h) ? h.DisplayName : null,
-            courseCounts.GetValueOrDefault(d.Id), userCounts.GetValueOrDefault(d.Id), d.BolognaUrl, d.IsActive)).ToList();
+        return depts.Select(d =>
+        {
+            // Arka plandaki Bologna aktarımı: sürüyorsa ya da son aktarım başarısızsa satırda gösterilir.
+            var st = _jobs.Status(d.Id);
+            var shown = st.State is "Running" or "Failed";
+            return new DepartmentDto(d.Id, d.FacultyId, d.Name, d.Code, d.HeadUserId,
+                d.HeadUserId != null && headUsers.TryGetValue(d.HeadUserId.Value, out var h) ? h.DisplayName : null,
+                courseCounts.GetValueOrDefault(d.Id), userCounts.GetValueOrDefault(d.Id), d.BolognaUrl, d.IsActive,
+                shown ? st.State : null, st.State == "Failed" ? st.Error : null, st.Done, st.Total);
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Bölümün ders kataloğunu arka planda Bologna'dan çeker; istek beklemez, pencere ya da site kapansa da sürer.
+    /// Adres yalnızca aktarım başarılı olursa bölüme yazılır. Durum bölüm listesinde (SyncState) görünür.
+    /// </summary>
+    private async Task StartCatalogJobAsync(Subject s, int deptId, string url, string reason, string kind)
+    {
+        var userName = (await _db.Users.AsNoTracking().FirstAsync(u => u.Id == s.UserId)).DisplayName;
+        _jobs.Start(deptId, kind, async (sp, progress) =>
+        {
+            var db = sp.GetRequiredService<AppDbContext>();
+            var catalog = sp.GetRequiredService<BolognaCatalogService>();
+            var audit = sp.GetRequiredService<AuditService>();
+            var fetched = await catalog.FetchAsync(url, default, progress);
+            var d = await db.Departments.FirstOrDefaultAsync(x => x.Id == deptId)
+                    ?? throw ApiException.NotFound("Bölüm aktarım sürerken silinmiş.");
+            var before = d.BolognaUrl;
+            var (added, kept) = await catalog.ReplaceCatalogAsync(d, url, fetched);
+            await db.SaveChangesAsync();
+            await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), before == d.BolognaUrl ? null : new { BolognaUrl = before },
+                new { d.BolognaUrl, Courses = added, KeptEdited = kept, Outcomes = fetched.Outcomes.Values.Sum(o => o.Count), OutcomeFailures = fetched.OutcomeFailures.Count },
+                reason, deptId, userName, s.UserId);
+            return new CatalogSyncResultDto(await catalog.ReadAsync(d), added, kept, fetched.OutcomeFailures);
+        });
     }
 
     // ------------------------------------------------------------------ Herkese açık: ders formu bölüm listesi
@@ -108,14 +143,15 @@ public class OrganizationController : ControllerBase
         var code = string.IsNullOrWhiteSpace(req.Code) ? OrgRules.MakeCode(name, all.Select(d => d.Code)) : req.Code.Trim().ToUpperInvariant();
         if (all.Any(d => d.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
             throw ApiException.BadRequest("Bu bölüm kodu zaten kullanılıyor.");
-        // Bologna ders sayfası zorunlu: önce çekilir; sayfa okunamazsa bölüm hiç oluşturulmaz.
-        var rows = await _catalog.FetchAsync(req.BolognaUrl ?? "");
+        // Bologna ders sayfası zorunlu. Adres biçimi hemen denetlenir; dersler bölüm kaydedildikten sonra arka planda çekilir.
+        var urlErr = BolognaCatalogParser.ValidateUrl(req.BolognaUrl, out _);
+        if (urlErr != null) throw ApiException.BadRequest(urlErr);
+        var url = req.BolognaUrl!.Trim();
         var dept = new Department { FacultyId = f.Id, Name = name, Code = code };
         _db.Departments.Add(dept);
         await _db.SaveChangesAsync();
-        await _catalog.ReplaceCatalogAsync(dept, req.BolognaUrl!, rows);
-        await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentCreated, "Department", dept.Id.ToString(), null, new { dept.Name, dept.Code, Courses = rows.Courses.Count }, null, dept.Id);
+        await _audit.LogAsync(AuditActions.DepartmentCreated, "Department", dept.Id.ToString(), null, new { dept.Name, dept.Code, BolognaUrl = url }, null, dept.Id);
+        await StartCatalogJobAsync(s, dept.Id, url, "Bölüm oluşturuldu; ders kataloğu Bologna'dan çekildi", "create");
         return (await DepartmentDtosAsync(f.Id)).First(d => d.Id == dept.Id);
     }
 
@@ -133,14 +169,19 @@ public class OrganizationController : ControllerBase
         if (others.Any(d => d.Code.Equals(code, StringComparison.OrdinalIgnoreCase))) throw ApiException.BadRequest("Bu bölüm kodu zaten kullanılıyor.");
         var before = new { dept.Name, dept.Code, dept.BolognaUrl, dept.IsActive };
         var newUrl = string.IsNullOrWhiteSpace(req.BolognaUrl) ? null : req.BolognaUrl.Trim();
-        var rows = newUrl == null ? null : await _catalog.FetchAsync(newUrl);
+        if (newUrl != null)
+        {
+            var urlErr = BolognaCatalogParser.ValidateUrl(newUrl, out _);
+            if (urlErr != null) throw ApiException.BadRequest(urlErr);
+            if (_jobs.Status(id).State == "Running") throw new ApiException(409, "Bu bölümün dersleri şu anda çekiliyor; adresi aktarım bitince değiştirebilirsiniz.");
+        }
         dept.Name = name;
         dept.Code = code;
         if (req.IsActive != null) dept.IsActive = req.IsActive.Value;
         await _org.SyncCourseDepartmentNamesAsync(dept);
-        if (rows != null) await _catalog.ReplaceCatalogAsync(dept, newUrl!, rows);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), before, new { dept.Name, dept.Code, dept.BolognaUrl, dept.IsActive, Courses = rows?.Courses.Count }, null, id);
+        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), before, new { dept.Name, dept.Code, dept.BolognaUrl, dept.IsActive }, null, id);
+        if (newUrl != null) await StartCatalogJobAsync(s, id, newUrl, "Bölümün Bologna adresi değiştirildi; ders kataloğu yeniden çekildi", "url");
         return (await DepartmentDtosAsync(dept.FacultyId)).First(d => d.Id == id);
     }
 
@@ -154,6 +195,7 @@ public class OrganizationController : ControllerBase
         var s = await EnsureDeanAsync();
         var dept = await _db.Departments.FirstOrDefaultAsync(d => d.Id == id) ?? throw ApiException.NotFound("Bölüm bulunamadı.");
         if (s.FacultyId != null && dept.FacultyId != s.FacultyId) throw ApiException.Forbidden("Yalnızca kendi fakültenizdeki bölümleri silebilirsiniz.");
+        if (_jobs.Status(id).State == "Running") throw new ApiException(409, "Bu bölümün dersleri şu anda çekiliyor; aktarım bitince silebilirsiniz.");
         var courses = await _db.Courses.CountAsync(c => c.DepartmentId == id);
         var users = await _db.Users.CountAsync(u => u.DepartmentId == id);
         if (courses > 0 || users > 0)

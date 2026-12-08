@@ -12,7 +12,8 @@ public record AssistantCandidateDto(int UserId, string DisplayName, string Email
 
 // ---------------------------------------------------------------- Fakülte / bölüm
 public record FacultyDto(int Id, string Name, string Code);
-public record DepartmentDto(int Id, int FacultyId, string Name, string Code, int? HeadUserId, string? HeadName, int CourseCount, int UserCount, string? BolognaUrl = null, bool IsActive = true);
+public record DepartmentDto(int Id, int FacultyId, string Name, string Code, int? HeadUserId, string? HeadName, int CourseCount, int UserCount, string? BolognaUrl = null, bool IsActive = true,
+    string? SyncState = null, string? SyncError = null, int SyncDone = 0, int SyncTotal = 0);
 public record OrganizationDto(FacultyDto Faculty, List<DepartmentDto> Departments);
 public record SaveFacultyRequest(string Name, string? Code);
 public record SaveDepartmentRequest(string Name, string? Code, string? BolognaUrl = null, bool? IsActive = null);
