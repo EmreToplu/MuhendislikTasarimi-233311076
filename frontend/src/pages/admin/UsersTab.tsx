@@ -130,6 +130,16 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
   const [departmentId, setDepartmentId] = useState<string>(user?.departmentId ? String(user.departmentId) : "");
   const [courseIds, setCourseIds] = useState<Set<number>>(new Set(user?.courseIds ?? []));
   const [courseFilter, setCourseFilter] = useState("");
+  // Zorunlu alan eksikse Kaydet pasif kalmaz; basınca neyin eksik olduğu yazılır.
+  const [tried, setTried] = useState(false);
+  const missing = [
+    !fullName.trim() && "ad soyad",
+    !email.trim() && "e-posta",
+    !staffNo.trim() && "personel numarası",
+    !user && role === "DepartmentHead" && !departmentId && "bölüm",
+  ].filter(Boolean) as string[];
+  const badEmail = !!email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
+  const submit = () => { setTried(true); if (missing.length === 0 && !badEmail) save.mutate(); };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -148,7 +158,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
       if (typeof res === "string") onSaved(res);
       else onSaved(res.msg, res.temp);
       if (!user) {
-        setFullName(""); setEmail(""); setStaffNo(""); setTitle(""); setRole("Instructor"); setCourseIds(new Set()); setDepartmentId("");
+        setFullName(""); setEmail(""); setStaffNo(""); setTitle(""); setRole("Instructor"); setCourseIds(new Set()); setDepartmentId(""); setTried(false);
       }
       onClose();
     },
@@ -162,7 +172,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
       footer={
         <>
           <button className="btn-outline" onClick={onClose}>Vazgeç</button>
-          <button className="btn-primary" disabled={!fullName || !email || !staffNo || (!user && role === "DepartmentHead" && !departmentId) || save.isPending} onClick={() => save.mutate()}>Kaydet</button>
+          <button className="btn-primary" disabled={save.isPending} onClick={submit}>{save.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
         </>
       }>
       <div className="space-y-4">
@@ -175,15 +185,15 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
             </select>
           </div>
           <div>
-            <label className="label">Ad Soyad</label>
+            <label className="label">Ad Soyad *</label>
             <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </div>
           <div>
-            <label className="label">E-posta</label>
+            <label className="label">E-posta *</label>
             <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ad.soyad@selcuk.edu.tr" />
           </div>
           <div>
-            <label className="label">Personel numarası</label>
+            <label className="label">Personel numarası *</label>
             <input className="input" value={staffNo} onChange={(e) => setStaffNo(e.target.value)} />
           </div>
           {!user && (
@@ -216,6 +226,11 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
               ))}
             </div>
           </div>
+        )}
+        {tried && (missing.length > 0 || badEmail) && (
+          <p className="text-sm text-red-700" role="alert">
+            {missing.length > 0 ? `Doldurulması gereken alan: ${missing.join(", ")}.` : ""}{missing.length > 0 && badEmail ? " " : ""}{badEmail ? "E-posta adresi geçerli değil." : ""}
+          </p>
         )}
         <ErrorText error={save.error} />
       </div>

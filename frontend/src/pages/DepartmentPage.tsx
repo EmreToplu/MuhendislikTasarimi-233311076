@@ -166,8 +166,6 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
           <div className="flex-1 space-y-2">
             <p>
               Bölüm kataloğundaki {pending.length} ders {overview.year === "all" ? `${pending[0]?.year} yılı için` : "bu dönem için"} sistemde henüz açılmamış.
-              {unmatched > 0 && <> Bunların {unmatched} tanesinin Bologna'daki öğretim elemanı sisteme kayıtlı değil; adları gri yazıyla gösteriliyor. Hesaplarını "Öğretim Elemanları" bölümünden açabilirsiniz.</>}
-              {showClosed === false && <> Açılmamış dersleri görmek için "Kapalı dersler" düğmesine basın.</>}
             </p>
             {matched > 0 && (
               <button className="btn-gold btn-sm" disabled={openMatched.isPending} onClick={() => openMatched.mutate()}>
@@ -334,15 +332,10 @@ export function AssignModal({ course: existing, pending, overview, onClose }: { 
       </>}>
       <div className="space-y-4">
         {pending && (
-          <Alert kind="info">
-            {pending.name} dersi {pending.year || overview.year} {semesterLabel[pending.semester]} döneminde açılacak ({pending.curriculumSemester}. yarıyıl, {pending.ects} AKTS).
-            Bologna'daki koordinatör: {pending.coordinator || "yok"}{pending.matchedUserId !== null ? " (sistemdeki hesapla eşleşti, seçili)." : " (sistemde kayıtlı değil)."}
-          </Alert>
+          pending.matchedUserId === null && pending.coordinator ? (
+            <Alert kind="info">Bu dersin öğretim elemanı Bologna'da {pending.coordinator} olarak görünüyor, ancak sistemde kayıtlı değil.</Alert>
+          ) : null
         )}
-        <p className="text-sm text-stone-600">
-          Dersin sorumlu öğretim elemanlarını (bir veya birden fazla) ve yardımcılarını seçin. Yardımcılar yalnızca Yardımcı Öğretim Elemanı hesaplarından seçilir;
-          yardımcı hesabını bu bölümde Öğretim elemanları ve yardımcılar sekmesinden açabilirsiniz.
-        </p>
         <input className="input" placeholder="Ad ya da e-posta ara…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div>
           <p className="mb-1.5 text-sm font-medium text-stone-700">Sorumlu öğretim elemanları</p>

@@ -27,10 +27,10 @@ const badge: Record<TermStatus, string> = {
   Archived: "bg-stone-800 text-white",
 };
 
-/** Yıl seçenekleri: içinde bulunulan akademik yılın 3 yıl öncesinden 1 yıl sonrasına. */
+/** Yıl seçenekleri: içinde bulunulan akademik yılın 3 yıl öncesinden 5 yıl sonrasına (2026-2027'de 2023-2024 … 2031-2032). */
 function yearOptions(): string[] {
   const start = Number(currentAcademicYear().split("-")[0]);
-  return Array.from({ length: 5 }, (_, i) => `${start - 3 + i}-${start - 2 + i}`);
+  return Array.from({ length: 9 }, (_, i) => `${start - 3 + i}-${start - 2 + i}`);
 }
 
 /**

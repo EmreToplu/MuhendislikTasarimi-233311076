@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: bölüm kataloğu arka planda, 53. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: kısa uyarılar, ileri yıllar, kullanıcı formu, 54. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -248,6 +248,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Aktarım sürerken adres değiştirme ve silme 409. `DepartmentDto.SyncState` ("Running"/"Failed"/null), `SyncError`, `SyncDone`, `SyncTotal` (durum bellekte; API yeniden başlarsa sıfırlanır).
    - Arayüz (`OrganizationTab.tsx`): Kaydet'ten sonra pencere hemen kapanır ("Bölüm eklendi."). Bölüm satırında dönen simgeyle "Bilgiler çekiliyor… 12 / 118 ders"; liste 2 sn'de bir tazelenir. Bu sayfada sürerken görülen aktarım bitince tek bildirim ("… dersleri ve öğrenim çıktıları çekildi" ya da hata); başarısızsa satırda kırmızı "Dersler çekilemedi: …". Aktarım sürerken düzenle penceresinde adres alanı ve Sil kapalı.
    - Doğrulama: build 0 hata, 290 birim testi, `tsc` temiz, kabul 9/9 (yerel PostgreSQL 16 + yavaş sahte Bologna); API ile: oluşturma 0,01 sn'de döndü, durum Running → 3/3 → bitti, katalog 3 ders; sürerken silme/adres 409; 404 veren adreste Failed + eski adres korunur; geçersiz alan 400. Playwright ile pencerenin kapandığı, satırda "Bilgiler çekiliyor…" ve bitiş bildirimi görüldü.
+54. **Kısa uyarılar, ileri akademik yıllar, kullanıcı formu (09.12.2026):**
+   - Bölüm Yönetimi > Dersler: açılmamış katalog dersi uyarısı yalnızca "Bölüm kataloğundaki N ders bu dönem için sistemde henüz açılmamış." ("Hocası eşleşen … aç ve ata" düğmesi duruyor). "Dersi aç ve ata" / "Öğretim elemanı ve yardımcı ata" penceresindeki uzun açıklama kaldırıldı; ders bilgisi kutusu yalnızca koordinatör sistemde kayıtlı değilse: "Bu dersin öğretim elemanı Bologna'da X olarak görünüyor, ancak sistemde kayıtlı değil." (`DepartmentPage.tsx`).
+   - Dekanlık > Dönemler: akademik yıl listesi içinde bulunulan yılın 3 yıl öncesinden 5 yıl sonrasına (2023-2024 … 2031-2032). Sunucu ileri yılları zaten kabul ediyordu (2031-2032 Güz kapat/aç denendi).
+   - "Öğretmen ekleyemedim": API ve arayüzde ekleme çalışıyor; sebep Kaydet düğmesinin personel numarası boşken açıklamasız pasif kalmasıydı (alanın zorunlu olduğu yazmıyordu). `UsersTab.tsx`: zorunlu alanlar "*" ile işaretli, Kaydet hep basılabilir, eksikse altta kırmızı "Doldurulması gereken alan: personel numarası." / "E-posta adresi geçerli değil." yazar.
+   - Hesap betiği `baskan-hesaplari-ekle.sql` (depoya girmez): Bilgisayar/Elektrik/Makine Başkan hesapları; bölüm adıyla bulunursa başkan atanır (önceki başkan Öğretim Elemanı'na döner), yoksa Öğretim Elemanı olarak eklenir; e-posta kayıtlıysa hiçbir şey eklenmez.
+   - Doğrulama: build, 290 birim testi, `tsc` temiz; yerel PostgreSQL + API ile başkan girişi → kullanıcı ekleme (öğretim elemanı + yardımcı) ve ekranlar Playwright ile.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
