@@ -202,6 +202,7 @@ public static class SchemaUpgrade
         "CREATE INDEX IF NOT EXISTS \"IX_AuditLogs_DepartmentId\" ON \"AuditLogs\" (\"DepartmentId\")",
         "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"DepartmentId\" integer NULL",
         "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"FacultyId\" integer NULL",
+        "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"TempPasswordProtected\" text NULL",
         "ALTER TABLE \"Courses\" ADD COLUMN IF NOT EXISTS \"DepartmentId\" integer NULL",
         "ALTER TABLE \"CourseInstructors\" ADD COLUMN IF NOT EXISTS \"Role\" integer NOT NULL DEFAULT 0",
         "ALTER TABLE \"CourseInstructors\" ADD COLUMN IF NOT EXISTS \"AssignedByUserId\" integer NULL",

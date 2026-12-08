@@ -26,6 +26,8 @@ public record SaveCatalogCourseRequest(string? Code, string? Name, int Curriculu
     List<CatalogOutcomeInput>? Outcomes);
 public record CatalogOutcomeInput(string? Code, string? Description, string? Contribution);
 public record SaveBolognaUrlRequest(string? Url, bool OverwriteEdited = false);
+/// <summary>Öğrenim çıktıları okunamayan katalog derslerinin kodları (yalnızca bunların çıktıları yeniden getirilir).</summary>
+public record RetryOutcomesRequest(List<string>? Codes);
 /// <summary>Bologna aktarımı sonucu: eklenen ders, korunan (elle düzenlenmiş) ders, çıktısı okunamayan ders kodları.</summary>
 /// <summary>Arka plandaki Bologna aktarımı: State = Idle | Running | Succeeded | Failed; Done/Total ders ayrıntısı ilerlemesi.</summary>
 public record BolognaSyncStatusDto(string State, string? Kind, DateTime? StartedAt, DateTime? FinishedAt, string? Error, int Done, int Total, CatalogSyncResultDto? Result);

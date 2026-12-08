@@ -80,6 +80,7 @@ export const termStatusLabel: Record<TermStatus, string> = { Open: "Açık", Clo
 export const auditActionLabel: Record<string, string> = {
   GradesUndone: "Not değişikliği geri alındı", // [KABUL]
   UserCreated: "Kullanıcı eklendi",
+  TempPasswordViewed: "Geçici şifre görüntülendi",
   UserUpdated: "Kullanıcı düzenlendi",
   UserDeleted: "Kullanıcı silindi",
   UserDeactivated: "Kullanıcı pasifleştirildi",

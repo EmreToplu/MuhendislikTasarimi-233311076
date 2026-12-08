@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SinavDegerlendirme.Api.Data;
@@ -20,8 +22,11 @@ public class AdminController : ControllerBase
     private readonly AuditService _audit;           // [ROLLER]
     private readonly OrganizationService _org;      // [ROLLER]
 
-    public AdminController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org)
+    private readonly IDataProtector _tempPw;
+
+    public AdminController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org, IDataProtectionProvider dp)
     {
+        _tempPw = dp.CreateProtector("SinavDegerlendirme.TempPasswords.v1");
         _db = db;
         _access = access;
         _audit = audit;
@@ -95,6 +100,7 @@ public class AdminController : ControllerBase
         var password = PasswordRules.GenerateTemporaryPassword();
         req.User.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
         req.User.MustChangePassword = true;
+        req.User.TempPasswordProtected = _tempPw.Protect(password);
         req.Status = ResetStatus.Approved;
         req.ResolvedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
@@ -121,7 +127,27 @@ public class AdminController : ControllerBase
 
     // Sorumlu olunan dersler (yardımcı olunanlar kullanıcı formundaki ders listesine karışmaz)
     private static AdminUserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.IsActive,
-        u.MustChangePassword, u.Courses.Where(c => c.Role == CourseRole.Responsible).Select(c => c.CourseId).ToList(), u.DepartmentId);
+        u.MustChangePassword, u.Courses.Where(c => c.Role == CourseRole.Responsible).Select(c => c.CourseId).ToList(), u.DepartmentId,
+        u.MustChangePassword && u.TempPasswordProtected != null);
+
+    /// <summary>
+    /// Kullanıcı ilk girişte şifresini değiştirene kadar geçici şifresi yeniden gösterilir ("Şifre bekliyor" etiketi).
+    /// Her görüntüleme denetim kaydına yazılır.
+    /// </summary>
+    [HttpGet("users/{id:int}/temp-password")]
+    public async Task<TempPasswordDto> TempPassword(int id)
+    {
+        await EnsureUserManagerAsync();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        EnsureCanManage(user);
+        if (!user.MustChangePassword || user.TempPasswordProtected == null)
+            throw ApiException.NotFound("Bu kullanıcı için gösterilecek geçici şifre yok (şifre değiştirilmiş ya da hesap bu özellikten önce açılmış).");
+        string password;
+        try { password = _tempPw.Unprotect(user.TempPasswordProtected); }
+        catch (CryptographicException) { throw ApiException.NotFound("Geçici şifre çözülemedi. Kullanıcıya şifre sıfırlama talebi açtırın."); }
+        await _audit.LogAsync(AuditActions.TempPasswordViewed, "User", user.Id.ToString(), null, new { user.Email }, "Geçici şifre görüntülendi", user.DepartmentId);
+        return new TempPasswordDto(password);
+    }
 
     [HttpGet("users")]
     public async Task<List<AdminUserDto>> Users()
@@ -174,7 +200,8 @@ public class AdminController : ControllerBase
         {
             FullName = name, Email = email, StaffNo = staffNo, Role = role == UserRole.DepartmentHead ? UserRole.Instructor : role,
             Title = (req.Title ?? "").Trim(), DepartmentId = dept?.Id, FacultyId = dept?.FacultyId ?? _actor.FacultyId,
-            MustChangePassword = true, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password)
+            MustChangePassword = true, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            TempPasswordProtected = _tempPw.Protect(password),
         };
         _db.Users.Add(user);
         await _db.SaveChangesAsync();

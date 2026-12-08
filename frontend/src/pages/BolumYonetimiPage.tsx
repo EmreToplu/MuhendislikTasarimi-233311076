@@ -39,8 +39,16 @@ export default function BolumYonetimiPage() {
     queryKey: ["dept-overview", "head", term],
     queryFn: () => api.get<DeptOverview>(`/department/overview?${new URLSearchParams({ ...(year ? { year } : {}), ...(semester ? { semester } : {}) })}`),
     placeholderData: (prev) => prev,   // dönem değişirken liste (ve sıralama) yerinde kalır
+    // Dekanlık bir dönemi açıp kapatınca dönem seçici güncellensin: sayfaya/sekmeye dönüldüğünde yeniden okunur
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
   const o = overview.data;
+  // Seçili dönem dekanlıkça kapatıldıysa (artık seçeneklerde yoksa) içinde bulunulan döneme dön
+  useEffect(() => {
+    if (!o || term === "" || term === "all" || !o.terms) return;
+    if (!o.terms.some((t) => `${t.year}|${t.semester}` === term)) setTerm("");
+  }, [o, term]);
   // İlk açılışta içinde bulunulan dönemi seç (sunucunun verdiği seçeneklerden)
   useEffect(() => {
     if (!o || term !== "" || !o.terms?.length) return;

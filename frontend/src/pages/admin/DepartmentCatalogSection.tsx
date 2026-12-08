@@ -37,7 +37,11 @@ export default function DepartmentCatalogSection() {
     seen.current = id;
     qc.invalidateQueries({ queryKey: ["dept-catalog"] });
     qc.invalidateQueries({ queryKey: ["dept-overview"] });
-    if (st.state === "Succeeded" && st.result) {
+    if (st.state === "Succeeded" && st.result && st.kind === "retry") {
+      const left = st.result.outcomeFailures.length;
+      if (st.result.added > 0) toast.success(`${st.result.added} dersin öğrenim çıktıları getirildi.${left ? ` ${left} ders hâlâ okunamadı.` : ""}`);
+      else toast.error("Öğrenim çıktıları yine okunamadı. Bologna sitesi yanıt vermiyor olabilir; biraz sonra yeniden deneyin.");
+    } else if (st.state === "Succeeded" && st.result) {
       setEditingUrl(false);
       const outs = st.result.catalog.courses.reduce((n, x) => n + x.outcomes.length, 0);
       toast.success(`Bologna'dan ${st.result.added} ders ve ${outs} öğrenim çıktısı getirildi.`);
@@ -58,7 +62,12 @@ export default function DepartmentCatalogSection() {
     onSuccess: started,
     onError: (e) => toast.error(errorText(e)),
   });
-  const busy = running || sync.isPending || saveUrl.isPending;
+  const retry = useMutation({
+    mutationFn: (codes: string[]) => api.post<BolognaSyncStatus>("/department/bologna-sync/retry-outcomes", { codes }),
+    onSuccess: started,
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const busy = running || sync.isPending || saveUrl.isPending || retry.isPending;
 
   const overwrite = async () => {
     const ok = await confirm({
@@ -102,7 +111,7 @@ export default function DepartmentCatalogSection() {
         {running && (
           <div className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">
             <div className="flex justify-between gap-3">
-              <span>{st!.total > 0 ? `Dersler güncelleniyor: ${st!.done} / ${st!.total} dersin ayrıntısı okundu.` : "Bologna'daki ders listesi okunuyor…"}</span>
+              <span>{st!.kind === "retry" ? `Öğrenim çıktıları yeniden getiriliyor: ${st!.done} / ${st!.total} ders.` : st!.total > 0 ? `Dersler güncelleniyor: ${st!.done} / ${st!.total} dersin ayrıntısı okundu.` : "Bologna'daki ders listesi okunuyor…"}</span>
               {st!.total > 0 && <span className="font-medium">%{pct}</span>}
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-orange-100"><div className="h-full bg-orange-500 transition-all" style={{ width: `${pct}%` }} /></div>
@@ -123,8 +132,14 @@ export default function DepartmentCatalogSection() {
         )}
         {last && last.outcomeFailures.length > 0 && (
           <Alert kind="warning">
-            {last.outcomeFailures.length} dersin öğrenim çıktıları okunamadı: {last.outcomeFailures.slice(0, 12).join(", ")}{last.outcomeFailures.length > 12 ? " …" : ""}.
-            Daha sonra yeniden getirebilir ya da dersi düzenleyip çıktıları elle girebilirsiniz.
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>
+                {last.outcomeFailures.length} dersin öğrenim çıktıları okunamadı: {last.outcomeFailures.slice(0, 12).join(", ")}{last.outcomeFailures.length > 12 ? " …" : ""}.
+              </span>
+              <button className="btn-outline btn-sm shrink-0 bg-white" disabled={busy} onClick={() => retry.mutate(last.outcomeFailures)}>
+                {retry.isPending ? "Başlatılıyor…" : "Tekrar dene"}
+              </button>
+            </div>
           </Alert>
         )}
       </div>

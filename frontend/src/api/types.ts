@@ -384,6 +384,8 @@ export interface AdminUser {
   mustChangePassword: boolean;
   courseIds: number[];
   departmentId?: number | null; // [ROLLER]
+  /** Kullanıcı şifresini değiştirene kadar geçici şifre yeniden görüntülenebilir. */
+  hasTempPassword?: boolean;
 }
 export interface AdminCourse { id: number; code: string; name: string; academicYear: string; semester: Semester; departmentId?: number | null }
 export interface GradingScheme { id: number; name: string; isActive: boolean; ranges: GradeRange[] }

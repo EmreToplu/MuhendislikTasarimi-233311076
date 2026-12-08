@@ -32,6 +32,8 @@ export default function DepartmentPage({ embedded = false }: { embedded?: boolea
     queryKey: ["dept-overview", deptId, year],
     enabled: ready,
     queryFn: () => api.get<DeptOverview>(`/department/overview?${new URLSearchParams({ ...(deptId ? { departmentId: String(deptId) } : {}), ...(year ? { year } : {}) })}`),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 
   if (depts.isLoading) return <Spinner />;

@@ -299,6 +299,17 @@ public class OrganizationController : ControllerBase
         foreach (var d in depts)
         {
             var term = await _db.AcademicTerms.FirstOrDefaultAsync(t => t.Year == y && t.Semester == req.Semester && t.DepartmentId == d.Id);
+            if (term == null && req.Status == TermStatus.Open)
+            {
+                // Kaydı olmayan dönem zaten açık sayılır; yine de kayıt açılır ki bölüm yönetimindeki dönem ve yıl seçicilerinde görünsün.
+                term = new AcademicTerm { Year = y, Semester = req.Semester, DepartmentId = d.Id, Status = TermStatus.Open, OpenedAt = DateTime.UtcNow };
+                _db.AcademicTerms.Add(term);
+                await _db.SaveChangesAsync();
+                await _audit.LogAsync(AuditActions.TermOpened, "AcademicTerm", term.Id.ToString(), null,
+                    new { term.Year, term.Semester, term.DepartmentId, Status = TermStatus.Open }, req.Reason, d.Id);
+                changed++;
+                continue;
+            }
             var from = term?.Status ?? TermStatus.Open;
             if (from == req.Status) { skipped.Add($"{d.Name}: zaten {StatusLabel(from)}"); continue; }
             if (!AccessRules.CanTransition(from, req.Status))

@@ -77,6 +77,7 @@ public class AuthController : ControllerBase
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword);
         user.MustChangePassword = false;
+        user.TempPasswordProtected = null;   // geçici şifre artık geçersiz; yöneticiye gösterilmez
         await _db.SaveChangesAsync();
         await _audit.LogAsync(AuditActions.PasswordChanged, "User", user.Id.ToString(), null, null, null, user.DepartmentId);
         return new LoginResponse(_tokens.Create(user), await InfoAsync(user));

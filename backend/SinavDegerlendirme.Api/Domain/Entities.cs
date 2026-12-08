@@ -25,6 +25,11 @@ public class User
     public string PasswordHash { get; set; } = "";
     public UserRole Role { get; set; } = UserRole.Instructor;
     public bool MustChangePassword { get; set; } = true;
+    /// <summary>
+    /// Yöneticinin ürettiği geçici şifre (DataProtection ile şifreli). Kullanıcı şifresini değiştirene kadar bölüm başkanı
+    /// "Şifre bekliyor" etiketinden yeniden görebilir; şifre değişince silinir.
+    /// </summary>
+    public string? TempPasswordProtected { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     /// <summary>[ROLLER] Kullanıcının bölümü / fakültesi (Bölüm Başkanı ve fakülte kapsamı için).</summary>

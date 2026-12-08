@@ -27,7 +27,13 @@ export default function UsersTab() {
   const courses = useQuery({ queryKey: ["admin-courses"], queryFn: () => api.get<AdminCourse[]>("/admin/courses") });
   const departments = useQuery({ queryKey: ["org-departments"], queryFn: () => api.get<Department[]>("/organization/departments") });
   const deptName = (id?: number | null) => departments.data?.find((d) => d.id === id)?.name ?? "—";
-  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null); // [ROLLER] yalnızca bir kez gösterilir
+  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null); // [ROLLER] şifre değiştirilene kadar yeniden açılabilir
+  const [tempError, setTempError] = useState<string | null>(null);
+  const showTemp = useMutation({
+    mutationFn: (u: AdminUser) => api.get<{ password: string }>(`/admin/users/${u.id}/temp-password`).then((r) => ({ name: displayName(u), password: r.password })),
+    onSuccess: (r) => { setTempError(null); setTemp(r); },
+    onError: (e) => setTempError(e instanceof Error ? e.message : "Geçici şifre alınamadı."),
+  });
 
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<AdminUser | null>(null);
@@ -48,7 +54,7 @@ export default function UsersTab() {
         <div>
           <h2>Kullanıcı işlemleri</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Kurumsal kimlik servisi yokken bölümünüzdeki öğretim elemanı ve yardımcı hesaplarını ekleyin, düzenleyin ve derslerini atayın. Yeni hesabın geçici şifresi yalnızca bir kez gösterilir.
+            Kurumsal kimlik servisi yokken bölümünüzdeki öğretim elemanı ve yardımcı hesaplarını ekleyin, düzenleyin ve derslerini atayın. Kullanıcı ilk girişte şifresini değiştirene kadar geçici şifresini "Şifre bekliyor" etiketine tıklayarak görebilirsiniz.
           </p>
         </div>
         <div className="flex gap-2">
@@ -59,6 +65,7 @@ export default function UsersTab() {
 
       <div className="mt-4 space-y-2">
         {info && <Alert kind="success">{info}</Alert>}
+        {tempError && <Alert kind="warning">{tempError}</Alert>}
         <ErrorText error={users.error || activate.error} />
       </div>
 
@@ -81,7 +88,12 @@ export default function UsersTab() {
                 <td className="font-medium">
                   {u.title && <span className="mr-1 text-stone-500">{u.title}</span>}{u.fullName}
                   {!u.isActive && <span className="badge ml-2 bg-stone-200 text-stone-600">Pasif</span>}
-                  {u.mustChangePassword && u.isActive && <span className="badge ml-2 bg-amber-100 text-amber-800" title="İlk girişte şifre değiştirecek">Şifre bekliyor</span>}
+                  {u.mustChangePassword && u.isActive && (u.hasTempPassword ? (
+                    <button type="button" className="badge ml-2 bg-amber-100 text-amber-800 hover:bg-amber-200" disabled={showTemp.isPending}
+                      title="Geçici şifreyi göster" onClick={() => showTemp.mutate(u)}>Şifre bekliyor</button>
+                  ) : (
+                    <span className="badge ml-2 bg-amber-100 text-amber-800" title="İlk girişte şifre değiştirecek">Şifre bekliyor</span>
+                  ))}
                 </td>
                 <td>{u.email}</td>
                 <td className="font-mono">{u.staffNo}</td>

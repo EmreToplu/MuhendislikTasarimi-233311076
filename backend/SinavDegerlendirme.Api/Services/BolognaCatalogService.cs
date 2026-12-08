@@ -93,6 +93,54 @@ public class BolognaCatalogService
         return new CatalogFetchResult(rows, outcomes, failures.OrderBy(c => c).ToList());
     }
 
+    /// <summary>
+    /// Yalnızca verilen katalog derslerinin ayrıntı sayfasını yeniden okur ve öğrenim çıktılarını yeniler (ders listesi ve diğer
+    /// dersler değişmez; elle düzenlenmiş dersler atlanır). Dönüş: (çıktısı getirilen ders, toplam çıktı, hâlâ okunamayan kodlar).
+    /// </summary>
+    public async Task<(int Fixed, int Outcomes, List<string> Failures)> RetryOutcomesAsync(Department dept, IReadOnlyCollection<string> codes,
+        Action<int, int>? progress = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(dept.BolognaUrl)) throw ApiException.BadRequest("Bu bölüm için kayıtlı bir Bologna adresi yok.");
+        var err = BolognaCatalogParser.ValidateUrl(dept.BolognaUrl, out var uri);
+        if (err != null || uri == null) throw ApiException.BadRequest(err ?? "Adres geçersiz.");
+        var set = codes.Select(c => c.Trim()).Where(c => c.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var courses = (await _db.DepartmentCatalogCourses.Include(c => c.Outcomes).Where(c => c.DepartmentId == dept.Id).ToListAsync(ct))
+            .Where(c => set.Contains(c.Code) && !c.IsEdited).ToList();
+        var failures = courses.Where(c => c.BolognaId == null).Select(c => c.Code).ToList();
+        var targets = courses.Where(c => c.BolognaId != null).ToList();
+        using var gate = new SemaphoreSlim(DetailConcurrency);
+        var done = 0;
+        progress?.Invoke(0, targets.Count);
+        var results = await Task.WhenAll(targets.Select(async c =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                using var resp = await _http.GetAsync(BolognaCatalogParser.DetailUri(uri, c.BolognaId!), ct);
+                if (!resp.IsSuccessStatusCode) return (c, (List<CatalogOutcomeRow>?)null);
+                return (c, BolognaCatalogParser.ParseOutcomes(await resp.Content.ReadAsStringAsync(ct)));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (c, null); }
+            finally
+            {
+                gate.Release();
+                progress?.Invoke(Interlocked.Increment(ref done), targets.Count);
+            }
+        }));
+        int fixedCount = 0, outcomeCount = 0;
+        var now = DateTime.UtcNow;
+        foreach (var (c, list) in results)
+        {
+            if (list == null) { failures.Add(c.Code); continue; }
+            _db.DepartmentCatalogOutcomes.RemoveRange(c.Outcomes);
+            c.Outcomes = list.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i }).ToList();
+            c.SyncedAt = now;
+            fixedCount++;
+            outcomeCount += list.Count;
+        }
+        return (fixedCount, outcomeCount, failures.OrderBy(x => x).ToList());
+    }
+
     /// <summary>HTTP durum koduna göre kullanıcıya gösterilecek açıklama.</summary>
     public static string HttpMessage(int status) => status switch
     {

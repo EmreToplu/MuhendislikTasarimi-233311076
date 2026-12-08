@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: kısa uyarılar, ileri yıllar, kullanıcı formu, 54. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: geçici şifre, çıktı tekrar deneme, kapalı dönemler, 55. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -254,6 +254,13 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - "Öğretmen ekleyemedim": API ve arayüzde ekleme çalışıyor; sebep Kaydet düğmesinin personel numarası boşken açıklamasız pasif kalmasıydı (alanın zorunlu olduğu yazmıyordu). `UsersTab.tsx`: zorunlu alanlar "*" ile işaretli, Kaydet hep basılabilir, eksikse altta kırmızı "Doldurulması gereken alan: personel numarası." / "E-posta adresi geçerli değil." yazar.
    - Hesap betiği `baskan-hesaplari-ekle.sql` (depoya girmez): Bilgisayar/Elektrik/Makine Başkan hesapları; bölüm adıyla bulunursa başkan atanır (önceki başkan Öğretim Elemanı'na döner), yoksa Öğretim Elemanı olarak eklenir; e-posta kayıtlıysa hiçbir şey eklenmez.
    - Doğrulama: build, 290 birim testi, `tsc` temiz; yerel PostgreSQL + API ile başkan girişi → kullanıcı ekleme (öğretim elemanı + yardımcı) ve ekranlar Playwright ile.
+55. **Geçici şifre yeniden görüntüleme, çıktıları tekrar dene, dönem satır seçimi, kapalı dönemler (09.12.2026):**
+   - Geçici şifre: `User.TempPasswordProtected` (SchemaUpgrade; DataProtection, amaç "SinavDegerlendirme.TempPasswords.v1") yeni kullanıcıda ve onaylanan şifre sıfırlamada yazılır, kullanıcı şifresini değiştirince silinir. `GET api/admin/users/{id}/temp-password` (yalnızca yönetebildiği hesaplar; her görüntüleme denetime `TempPasswordViewed`). `AdminUserDto.HasTempPassword`; Öğretim Elemanları listesinde "Şifre bekliyor" etiketi tıklanınca `TempPasswordModal` açılır. SQL betikleriyle açılan hesaplarda saklı şifre yok (etiket tıklanmaz).
+   - Dersleri Güncelle: "N dersin öğrenim çıktıları okunamadı" uyarısında **Tekrar dene**. `POST api/department/bologna-sync/retry-outcomes` (`RetryOutcomesRequest.Codes`) arka plan işi (kind `retry`): yalnızca bu derslerin ayrıntı sayfası okunur, çıktıları yenilenir (`BolognaCatalogService.RetryOutcomesAsync`; ders listesi ve diğer dersler değişmez, elle düzenlenenler atlanır). Sonuçta `Added` = çıktısı getirilen ders, `OutcomeFailures` = hâlâ okunamayanlar; bildirim "3 dersin öğrenim çıktıları getirildi".
+   - Dekanlık > Dönemler: onay kutuları kaldırıldı; satıra tıklayınca seçilir (turuncu zemin + sol çizgi), üstte "Tümünü seç / Seçimi kaldır".
+   - Bölüm yönetimi (bölüm başkanı): dekanlığın kapattığı/arşivlediği dönemler dönem seçicide, yıl listesinde ve ders listesinde görünmez (`TermOptionsAsync(hideClosed)`); dekanlığın bölüm raporları görünümü hepsini gösterir. Yıl listesi artık dönem kayıtlarından da gelir. **Hata:** "Seçilenleri aç" kaydı olmayan (varsayılan açık) dönemde "zaten açık" deyip kayıt oluşturmuyordu, bu yüzden yeni açılan dönem (ör. 2028-2029 Güz) bölüm yönetiminde hiç çıkmıyordu; artık kayıt açılır (`TermOpened`). Bölüm sayfaları sekmeye dönüldüğünde ve dekanlık dönem değiştirince tazelenir; seçili dönem kapatılırsa içinde bulunulan döneme dönülür.
+   - Doğrulama: build, 290 birim testi, `tsc`, kabul 9/9 (yerel PostgreSQL + sahte Bologna, ayrıntı sayfası isteğe göre 503 döndüren); API ile: şifreyi yeniden görme, başka bölüm başkanına 403, şifre değişince 404; çıktı tekrar deneme (site hatalıyken 0 getirilir, düzelince 3/3); dönem kapatınca başkanın seçicisinden düşmesi, 2028-2029 Güz açılınca hem dönemde hem yılda görünmesi. Ekranlar Playwright ile.
+   - Bilinen: bölüm raporu "Tüm yıllar" seçiliyken sunucu kapalı dönem derslerini rapora katmaya devam eder (yalnızca seçiciler süzülüyor).
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

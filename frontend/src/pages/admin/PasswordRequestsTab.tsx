@@ -17,7 +17,7 @@ export default function PasswordRequestsTab() {
   const qc = useQueryClient();
   const [status, setStatus] = useState<ResetStatus>("Pending");
   const [info, setInfo] = useState<string | null>(null);
-  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null); // [ROLLER] yalnızca bir kez gösterilir
+  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null); // [ROLLER] kullanıcı şifresini değiştirene kadar Öğretim Elemanları listesinden de görülebilir
 
   const list = useQuery({
     queryKey: ["pw-requests", status],
@@ -43,7 +43,7 @@ export default function PasswordRequestsTab() {
     <div className="card p-6">
       <h2>Şifre sıfırlama talepleri</h2>
       <p className="mt-1 text-sm text-stone-600">
-        Onaylanan talepte <b>12 karakterlik rastgele bir geçici şifre</b> oluşturulur ve yalnızca bir kez gösterilir; kullanıcıya siz iletirsiniz.
+        Onaylanan talepte <b>12 karakterlik rastgele bir geçici şifre</b> oluşturulur; kullanıcıya siz iletirsiniz. Kullanıcı şifresini değiştirene kadar Öğretim Elemanları listesindeki "Şifre bekliyor" etiketinden yeniden görebilirsiniz.
         Kullanıcı ilk girişte kendi şifresini belirler.
       </p>
 

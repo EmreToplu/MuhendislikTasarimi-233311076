@@ -118,6 +118,33 @@ public class DepartmentController : ControllerBase
         return await StartSyncAsync(dept, dept.BolognaUrl, overwriteEdited, "Bologna'dan dersler getirildi", "sync");
     }
 
+    /// <summary>
+    /// Bölüm başkanı: öğrenim çıktıları okunamayan derslerin yalnızca çıktılarını yeniden getirir (arka planda; diğer dersler değişmez).
+    /// Sonuçta OutcomeFailures hâlâ okunamayanlar, Added çıktısı getirilen ders sayısıdır.
+    /// </summary>
+    [HttpPost("bologna-sync/retry-outcomes")]
+    public async Task<BolognaSyncStatusDto> RetryOutcomes(RetryOutcomesRequest req)
+    {
+        var dept = await EnsureHeadDepartmentAsync("Öğrenim çıktılarını yeniden getirme işlemini");
+        var codes = req.Codes ?? new();
+        if (codes.Count == 0) throw ApiException.BadRequest("Yeniden denenecek ders seçilmedi.");
+        var s = (await EnsureViewerAsync());
+        var userName = (await _db.Users.AsNoTracking().FirstAsync(u => u.Id == s.UserId)).DisplayName;
+        var deptId = dept.Id;
+        return _jobs.Start(deptId, "retry", async (sp, progress) =>
+        {
+            var db = sp.GetRequiredService<AppDbContext>();
+            var catalog = sp.GetRequiredService<BolognaCatalogService>();
+            var audit = sp.GetRequiredService<AuditService>();
+            var d = await db.Departments.FirstAsync(x => x.Id == deptId);
+            var (fixedCount, outcomes, failures) = await catalog.RetryOutcomesAsync(d, codes, progress);
+            await db.SaveChangesAsync();
+            await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), new { Codes = codes },
+                new { Courses = fixedCount, Outcomes = outcomes, OutcomeFailures = failures.Count }, "Okunamayan öğrenim çıktıları yeniden getirildi", deptId, userName, s.UserId);
+            return new CatalogSyncResultDto(await catalog.ReadAsync(d), fixedCount, 0, failures);
+        });
+    }
+
     /// <summary>Arka plandaki Bologna aktarımının durumu (başkan: kendi bölümü; dekanlık: departmentId).</summary>
     [HttpGet("bologna-sync/status")]
     public async Task<BolognaSyncStatusDto> SyncStatus([FromQuery] int? departmentId)
@@ -156,10 +183,13 @@ public class DepartmentController : ControllerBase
         var s = await EnsureViewerAsync();
         var dept = await ResolveAsync(s, departmentId);
 
-        var years = await _db.Courses.Where(c => c.DepartmentId == dept.Id).Select(c => c.AcademicYear).Distinct().ToListAsync();
+        // Bölüm başkanına kapatılmış/arşivlenmiş dönemler gösterilmez (dönem seçici, yıl listesi ve ders listesi).
+        var isHead = s.Role == UserRole.DepartmentHead;
+        var closed = await ClosedTermsAsync(dept.Id);
+        var termOptions = await TermOptionsAsync(dept.Id, hideClosed: isHead);
+        // Yıl listesi: dersi ya da dekanlığın açtığı dönem kaydı olan yıllar + içinde bulunulan yıl (dönem açılınca hemen görünür)
         var current = CoursesController.CurrentAcademicYear();
-        if (!years.Contains(current)) years.Add(current);
-        years = years.OrderByDescending(y => y).ToList();
+        var years = termOptions.Select(t => t.Year).Concat(isHead ? Array.Empty<string>() : new[] { current }).Distinct().OrderByDescending(y => y).ToList();
         year = string.IsNullOrWhiteSpace(year) ? current : year;
         var all = year.Equals("all", StringComparison.OrdinalIgnoreCase);
 
@@ -170,8 +200,7 @@ public class DepartmentController : ControllerBase
             .OrderBy(c => c.Code).ToListAsync();
         Semester? sem = Enum.TryParse<Semester>(semester, true, out var sv) ? sv : null;
         if (sem != null) courses = courses.Where(c => c.Semester == sem).ToList();
-
-        var closed = await ClosedTermsAsync(dept.Id);
+        if (isHead) courses = courses.Where(c => !closed.Contains((c.AcademicYear, c.Semester))).ToList();
         var courseDtos = courses.OrderByDescending(c => c.AcademicYear).ThenBy(c => c.Semester).ThenBy(c => c.Code).Select(c => new DeptCourseDto(
             c.Id, c.Code, c.Name, c.AcademicYear, c.Semester, c.ClassLevel,
             c.Instructors.OrderBy(i => i.Role).ThenBy(i => i.User.FullName).Select(i => new DeptInstructorDto(i.UserId, i.User.DisplayName, i.User.Email, i.Role)).ToList(),
@@ -193,7 +222,7 @@ public class DepartmentController : ControllerBase
             ? await PendingAsync(dept.Id, all ? CoursesController.CurrentAcademicYear() : year, all ? null : sem)
             : new List<DeptCatalogPendingDto>();
         return new DeptOverviewDto(deptDto, dept.Faculty.Name, all ? "all" : year, years, courseDtos, people, s.Role == UserRole.DepartmentHead,
-            sem?.ToString() ?? "all", pending, await TermOptionsAsync(dept.Id));
+            sem?.ToString() ?? "all", pending, termOptions);
     }
 
     /// <summary>İçinde bulunulan dönem: Eylül–Ocak Güz, Şubat–Haziran Bahar, Temmuz–Ağustos Yaz.</summary>
@@ -203,8 +232,11 @@ public class DepartmentController : ControllerBase
         return m >= 9 || m == 1 ? Semester.Guz : m <= 6 ? Semester.Bahar : Semester.Yaz;
     }
 
-    /// <summary>Süzgeç seçenekleri: bölümde dersi ya da dönem kaydı olan yıl/dönemler, ayrıca içinde bulunulan yılın Güz ve Bahar'ı (yeniden eskiye).</summary>
-    private async Task<List<DeptTermOptionDto>> TermOptionsAsync(int deptId)
+    /// <summary>
+    /// Süzgeç seçenekleri: bölümde dersi ya da dönem kaydı olan yıl/dönemler, ayrıca içinde bulunulan yılın Güz ve Bahar'ı (yeniden eskiye).
+    /// <paramref name="hideClosed"/>: dekanlığın kapattığı ya da arşivlediği dönemler çıkarılır.
+    /// </summary>
+    private async Task<List<DeptTermOptionDto>> TermOptionsAsync(int deptId, bool hideClosed = false)
     {
         var counts = (await _db.Courses.Where(c => c.DepartmentId == deptId).GroupBy(c => new { c.AcademicYear, c.Semester })
             .Select(g => new { g.Key.AcademicYear, g.Key.Semester, N = g.Count() }).ToListAsync())
@@ -217,6 +249,7 @@ public class DepartmentController : ControllerBase
         keys.Add((cur, Semester.Bahar));
         var curSem = CurrentSemester();
         keys.Add((cur, curSem));
+        if (hideClosed) keys.ExceptWith(await ClosedTermsAsync(deptId));
         return keys.OrderByDescending(k => k.Item1).ThenByDescending(k => (int)k.Item2)
             .Select(k => new DeptTermOptionDto(k.Item1, k.Item2, counts.GetValueOrDefault(k), k.Item1 == cur && k.Item2 == curSem)).ToList();
     }

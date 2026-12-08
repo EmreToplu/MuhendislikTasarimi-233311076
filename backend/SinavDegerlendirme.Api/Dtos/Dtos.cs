@@ -172,7 +172,8 @@ public record PasswordRequestDto(int Id, int UserId, string FullName, string Ema
 public record ApproveResultDto(string NewPassword);
 
 public record AdminUserDto(int Id, string FullName, string Email, string StaffNo, string Title, UserRole Role, bool IsActive,
-    bool MustChangePassword, List<int> CourseIds, int? DepartmentId = null /* [ROLLER] */);
+    bool MustChangePassword, List<int> CourseIds, int? DepartmentId = null /* [ROLLER] */, bool HasTempPassword = false);
+public record TempPasswordDto(string Password);
 
 public record SaveUserRequest(string FullName, string Email, string StaffNo, UserRole Role, string? Title, int? DepartmentId = null /* [ROLLER] */);
 public record CreateUserResultDto(AdminUserDto User, string InitialPassword);

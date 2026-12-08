@@ -65,6 +65,8 @@ export default function TermsTab() {
       setResult(r);
       setSelected(new Set());
       qc.invalidateQueries({ queryKey: ["admin-terms"] });
+      qc.invalidateQueries({ queryKey: ["dept-overview"] });
+      qc.invalidateQueries({ queryKey: ["dept-report"] });
     },
     onError: (e) => toast.error(errorText(e)),
   });
@@ -120,7 +122,13 @@ export default function TermsTab() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 px-3 py-2">
-        <span className="text-sm text-stone-600">{selected.size} bölüm seçili</span>
+        <span className="text-sm text-stone-600">{selected.size > 0 ? `${selected.size} bölüm seçili` : "Seçmek için bölüm satırına tıklayın"}</span>
+        {rows.length > 0 && (
+          <button className="text-sm font-medium text-orange-700 hover:underline"
+            onClick={() => setSelected(allChecked ? new Set() : new Set(rows.map((r) => r.departmentId)))}>
+            {allChecked ? "Seçimi kaldır" : "Tümünü seç"}
+          </button>
+        )}
         <span className="flex-1" />
         <button className="btn-outline btn-sm" disabled={selected.size === 0 || bulk.isPending} onClick={() => act("Open")}>Seçilenleri aç</button>
         <button className="btn-outline btn-sm" disabled={selected.size === 0 || bulk.isPending} onClick={() => act("Closed")}>Seçilenleri kapat</button>
@@ -141,10 +149,6 @@ export default function TermsTab() {
           <table className="table">
             <thead>
               <tr>
-                <th className="w-10">
-                  <input type="checkbox" aria-label="Tümünü seç" checked={allChecked}
-                    onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.departmentId)) : new Set())} />
-                </th>
                 <th>Bölüm</th>
                 <th>Durum</th>
                 <th>Ders sayısı</th>
@@ -153,13 +157,11 @@ export default function TermsTab() {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.departmentId}>
+                <tr key={r.departmentId} aria-selected={selected.has(r.departmentId)}
+                  onClick={() => toggle(r.departmentId, !selected.has(r.departmentId))}
+                  className={`cursor-pointer select-none transition-colors ${selected.has(r.departmentId) ? "bg-orange-50 shadow-[inset_3px_0_0_#f97316] hover:bg-orange-100" : "hover:bg-stone-50"}`}>
                   <td>
-                    <input type="checkbox" checked={selected.has(r.departmentId)} onChange={(e) => toggle(r.departmentId, e.target.checked)}
-                      aria-label={`${r.departmentName} seç`} />
-                  </td>
-                  <td>
-                    <span className="font-medium text-stone-900">{r.departmentName}</span>
+                    <span className={`font-medium ${selected.has(r.departmentId) ? "text-orange-800" : "text-stone-900"}`}>{r.departmentName}</span>
                     <span className="ml-2 text-xs text-stone-500">{r.departmentCode}</span>
                   </td>
                   <td><span className={`badge ${badge[r.status]}`}>{termStatusLabel[r.status]}</span></td>
@@ -170,7 +172,7 @@ export default function TermsTab() {
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={5} className="py-10 text-center text-stone-500">Fakültede tanımlı bölüm yok. soldaki “Fakülte ve bölümler” bölümünden ekleyin.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={4} className="py-10 text-center text-stone-500">Fakültede tanımlı bölüm yok. soldaki “Fakülte ve bölümler” bölümünden ekleyin.</td></tr>}
             </tbody>
           </table>
         </div>

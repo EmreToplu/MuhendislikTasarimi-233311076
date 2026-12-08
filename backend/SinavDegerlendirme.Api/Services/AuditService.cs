@@ -10,6 +10,7 @@ namespace SinavDegerlendirme.Api.Services;
 public static class AuditActions
 {
     public const string UserCreated = "UserCreated";
+    public const string TempPasswordViewed = "TempPasswordViewed";
     public const string UserUpdated = "UserUpdated";
     public const string UserDeleted = "UserDeleted";
     public const string UserDeactivated = "UserDeactivated";
