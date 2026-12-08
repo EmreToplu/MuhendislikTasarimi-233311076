@@ -64,6 +64,8 @@ export function Alert({ kind = "info", children }: { kind?: AlertKind; children:
 
 export function ErrorText({ error }: { error: unknown }) {
   if (!error) return null;
+  // Sunucu hata kodu ya da teknik ayrıntı verdiyse: mesaj + "Teknik ayrıntı" açılır bölümü
+  if (error instanceof ApiError && (error.code || error.detail)) return <ErrorDetails error={error} />;
   const msg = error instanceof Error ? error.message : String(error);
   return <Alert kind="error">{msg}</Alert>;
 }

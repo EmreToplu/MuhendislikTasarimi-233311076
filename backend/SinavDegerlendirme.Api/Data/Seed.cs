@@ -8,6 +8,23 @@ namespace SinavDegerlendirme.Api.Data;
 /// <summary>İlk açılışta varsayılan verileri ekler (yalnızca tablolar boşsa).</summary>
 public static class Seed
 {
+    public static SystemSettings DefaultSettings() =>
+        new() { Id = 1, MidtermWeight = 40, FinalWeight = 60, MakeupRule = MakeupRule.MakeupReplacesFinal };
+
+    /// <summary>
+    /// Sistem ayarları satırını döner; yoksa (ör. veritabanı sıfırlanıp API yeniden başlatılmadıysa) varsayılanla oluşturur.
+    /// Dönen kayıt izlenir (değiştirilip kaydedilebilir).
+    /// </summary>
+    public static async Task<SystemSettings> SettingsAsync(AppDbContext db)
+    {
+        var s = await db.SystemSettings.OrderBy(x => x.Id).FirstOrDefaultAsync();
+        if (s != null) return s;
+        s = DefaultSettings();
+        db.SystemSettings.Add(s);
+        await db.SaveChangesAsync();
+        return s;
+    }
+
     public static async Task RunAsync(AppDbContext db, ILogger logger)
     {
         // [ROLLER] Fakülte (taşıma adımı yoksa burada da güvenceye alınır)
@@ -36,7 +53,7 @@ public static class Seed
         // [ROLLER] Dönem kaydı yoktur: kayıtsız dönem varsayılan olarak açıktır (bkz. TermGuard).
 
         if (!await db.SystemSettings.AnyAsync())
-            db.SystemSettings.Add(new SystemSettings { Id = 1, MidtermWeight = 40, FinalWeight = 60, MakeupRule = MakeupRule.MakeupReplacesFinal });
+            db.SystemSettings.Add(DefaultSettings());
 
         if (!await db.GradingSchemes.AnyAsync())
         {

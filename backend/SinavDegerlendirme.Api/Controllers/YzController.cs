@@ -58,7 +58,7 @@ public class YzController : ControllerBase
     public async Task<YzSettingsDto> GetSettings()
     {
         EnsureAdmin();
-        var s = await _db.SystemSettings.FirstAsync();
+        var s = await Seed.SettingsAsync(_db);
         return new YzSettingsDto(s.OutcomeThreshold, s.AiEnabled, await _gemini.IsConfiguredAsync(), _opt.Model, _opt.FallbackModels);
     }
 
@@ -99,7 +99,7 @@ public class YzController : ControllerBase
         EnsureAdmin();
         if (double.IsNaN(req.OutcomeThreshold) || req.OutcomeThreshold < 0 || req.OutcomeThreshold > 100)
             throw ApiException.BadRequest("Başarı eşiği 0 ile 100 arasında olmalıdır.");
-        var s = await _db.SystemSettings.FirstAsync();
+        var s = await Seed.SettingsAsync(_db);
         s.OutcomeThreshold = req.OutcomeThreshold;
         s.AiEnabled = req.AiEnabled;
         await _audit.LogAsync("AiSettingsChanged", "SystemSettings", "1", null, new { req.OutcomeThreshold, req.AiEnabled }, null);

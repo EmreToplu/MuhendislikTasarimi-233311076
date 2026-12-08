@@ -347,7 +347,7 @@ public class AdminController : ControllerBase
     public async Task<GradingDto> Grading()
     {
         EnsureAdmin();
-        var s = await _db.SystemSettings.FirstAsync();
+        var s = await Seed.SettingsAsync(_db);
         var schemes = await _db.GradingSchemes.Include(x => x.Ranges).OrderBy(x => x.Id).ToListAsync();
         return new GradingDto(s.MidtermWeight, s.FinalWeight, s.MakeupRule,
             schemes.Select(x => new GradingSchemeDto(x.Id, x.Name, x.IsActive,
@@ -362,7 +362,7 @@ public class AdminController : ControllerBase
         var err = GradeCalculator.ValidateWeights(req.MidtermWeight, req.FinalWeight);
         if (err != null) throw ApiException.BadRequest(err);
         if (!string.IsNullOrWhiteSpace(req.EffectiveYear)) CoursesController.NormalizeYear(req.EffectiveYear); // [SINAV] geçersiz yılı baştan reddet
-        var s = await _db.SystemSettings.FirstAsync();
+        var s = await Seed.SettingsAsync(_db);
         s.MidtermWeight = req.MidtermWeight;
         s.FinalWeight = req.FinalWeight;
         s.MakeupRule = req.MakeupRule;

@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: dersler sayfası, profil kartı, optikten seç, 3. adım hatası, 49. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 08.12.2026: anlaşılır hata mesajları, veritabanı sıfırlama, 50. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -231,6 +231,11 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - **Üst çubuk:** menü düğmesi olmayan sayfalarda aynı genişlikte boşluk (logo her sayfada aynı yerde). Sağ üstte profil kartı (`components/ProfileMenu.tsx`): ad, e-posta, rol · bölüm (`UserInfo.DepartmentName`); Hesap bilgilerim (ad/unvan/personel no/rol/bölüm salt okunur, yalnızca e-posta değişir: `PUT api/auth/email`, mevcut şifre şart, başka hesapta varsa 409, denetim kaydı), Şifre değiştir, Çıkış. Pencereler portal ile body'ye çizilir (üst çubuktaki backdrop-blur sabit konumu bozuyordu). Ayrı çıkış simgesi kaldırıldı.
    - **Optikten seç (2. adım):** `pages/exam/OpticalPickModal.tsx` + `GET api/exams/{id}/optical-lines`. Satırlar (no, öğrenci no, ad, tür, kitapçık, cevaplar; boş "·") 20'si görünür, arama; otomatik anahtar satırları seçili (açık turuncu, "A anahtarı"); tıklanan satır kendi kitapçığının anahtarı olur, tüm kitapçıklar tek pencerede; onayda forma yazılır (eski onay soruları korunur).
    - Doğrulama: 288 birim testi, kabul 9/9; test ortamında (sahte Bologna, gerçek ders listesi) başkanla ders açma/kapalı dersler/sıralama/yeni ders, profil kartı ve e-posta değişikliği (yanlış şifre, başka hesabın adresi, geçersiz adres), örnek optikle 1–5. adımlar ve rapor sayfası Playwright ile denendi.
+50. **Hata mesajları ve veritabanı sıfırlama (08.12.2026):**
+   - Kullanıcı veritabanını sıfırladı (`veritabani-sifirla.sql`: `__SchemaMarkers` dışındaki tüm tabloları TRUNCATE … RESTART IDENTITY; API yeniden başlayınca Seed varsayılan fakülte, ayarlar, not aralıkları, optik düzen ve kullanıcı yoksa admin@/ogretim@ hesaplarını kurar) ve `dekan-hesabi-ekle.sql` ile "Dekan" (dekan@ogr.selcuk.edu.tr) ekledi (depoya girmez; fakülte yoksa önce onu ekler).
+   - API yeniden başlatılmadığı için `SystemSettings` boştu; Yapay zekâ sekmesi 500 "Beklenmeyen bir hata" veriyordu. `Seed.SettingsAsync` satır yoksa varsayılanı oluşturur (Yz/Admin uçları).
+   - `ErrorHandlingMiddleware`: beklenmeyen hatada 8 haneli hata numarası (günlükte aynı numara) + anlaşılır mesaj + `code` + teknik ayrıntı (`detail`). Eşlemeler: bağlantı kopması/08xxx/57Pxx → 503 DB_UNAVAILABLE; 23505 → 409 DB_DUPLICATE; 23503 → 409 DB_IN_USE; 23502/23514 → 400; 42P01/42703 → şema uyumsuz (guncelle.bat); zaman aşımı → 504; "Sequence contains no elements" → eksik varsayılanlar `Seed.RunAsync` ile o anda kurulur (503 DEFAULTS_RESTORED, sayfayı yenile); CryptographicException → şifreli kayıt çözülemedi; IOException → dosya hatası. İstemci kapatınca yanıt yazılmaz. Arayüzde `ErrorText`, kod/ayrıntı varsa "Teknik ayrıntı" açılır bölümüyle gösterir.
+   - Doğrulama: sıfırlama + dekan betiği + API yeniden başlatılmadan Dekanlık'ın tüm bölümleri hatasız; veritabanı durdurulunca 503 mesajı, geri gelince 200; 288 birim, kabul 9/9.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
