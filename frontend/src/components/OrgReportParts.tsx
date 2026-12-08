@@ -8,7 +8,7 @@ export const pct = (n: number | null | undefined, d = 1) => (n === null || n ===
 
 export function OrgTotalsTiles({ t }: { t: OrgTotals }) {
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       <StatTile label="Ders" value={t.courseCount} hint={`${t.completedCourseCount} dersin tüm sınavları tamam`} />
       <StatTile label="Ortalama (dönem puanı)" value={fmt(t.average)} hint={`${t.students} öğrenci · öğrenci sayısıyla ağırlıklı`} />
       <StatTile label="Geçme oranı" value={pct(t.passRate)} />

@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: geçici şifre, çıktı tekrar deneme, kapalı dönemler, 55. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: dekanlık Raporlar sayfası, 56. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -261,6 +261,8 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Bölüm yönetimi (bölüm başkanı): dekanlığın kapattığı/arşivlediği dönemler dönem seçicide, yıl listesinde ve ders listesinde görünmez (`TermOptionsAsync(hideClosed)`); dekanlığın bölüm raporları görünümü hepsini gösterir. Yıl listesi artık dönem kayıtlarından da gelir. **Hata:** "Seçilenleri aç" kaydı olmayan (varsayılan açık) dönemde "zaten açık" deyip kayıt oluşturmuyordu, bu yüzden yeni açılan dönem (ör. 2028-2029 Güz) bölüm yönetiminde hiç çıkmıyordu; artık kayıt açılır (`TermOpened`). Bölüm sayfaları sekmeye dönüldüğünde ve dekanlık dönem değiştirince tazelenir; seçili dönem kapatılırsa içinde bulunulan döneme dönülür.
    - Doğrulama: build, 290 birim testi, `tsc`, kabul 9/9 (yerel PostgreSQL + sahte Bologna, ayrıntı sayfası isteğe göre 503 döndüren); API ile: şifreyi yeniden görme, başka bölüm başkanına 403, şifre değişince 404; çıktı tekrar deneme (site hatalıyken 0 getirilir, düzelince 3/3); dönem kapatınca başkanın seçicisinden düşmesi, 2028-2029 Güz açılınca hem dönemde hem yılda görünmesi. Ekranlar Playwright ile.
    - Bilinen: bölüm raporu "Tüm yıllar" seçiliyken sunucu kapalı dönem derslerini rapora katmaya devam eder (yalnızca seçiciler süzülüyor).
+56. **Dekanlık "Raporlar" sayfası (09.12.2026):** Kullanıcı 3 taslaktan A'yı (akordeon) seçti. Sol menüde "Bölüm raporları" ve "Fakülte raporu" yerine tek **Raporlar** (`?s=raporlar`, `pages/admin/FacultyReportTab.tsx`). Üstte yıl/dönem seçici ve "Fakülte raporunu indir", fakülte özet kutuları (beşi geniş ekranda tek satır, `OrgTotalsTiles`); altında her bölüm kapalı bir satır: ad, başkan, ders, öğrenci, ortalama, geçme, eşik altı çıktı, "Bölüm raporu" indirme menüsü (`department/report.{pdf|docx|xlsx}?departmentId=…`). Satıra (ya da Enter/boşluk) tıklayınca o bölümün ders tablosu (`OrgCoursesTable`) açılır; birden fazla açık kalabilir, "Hepsini aç / Hepsini kapat". Veri tek istekte (`GET faculty/report`); sunucu değişmedi. Dekanlıkta artık `DepartmentPage embedded` kullanılmıyor (bölüm başkanının Bölüm raporları aynen).
+   - Doğrulama: `tsc`, build, 290 birim testi; Playwright ile satır açma/kapama, indirme menüsünün satırı açmadığı ve bölüm raporu PDF indirmesi. Kabul testleri bu işte yeniden koşulmadı (sunucu kodu değişmedi; 55. maddede 9/9).
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

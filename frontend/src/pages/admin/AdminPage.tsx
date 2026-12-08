@@ -6,7 +6,6 @@ import OpticalTab from "./OpticalTab";
 import TermsTab from "./TermsTab";
 import OrganizationTab from "./OrganizationTab";
 import AuditTab from "./AuditTab";
-import DepartmentPage from "../DepartmentPage";
 import YzSettingsTab from "./YzSettingsTab"; // [YZ]
 import FacultyReportTab from "./FacultyReportTab"; // [RAPOR2]
 import BackupsTab from "./BackupsTab"; // [KABUL]
@@ -16,8 +15,7 @@ const GROUPS: { title: string; items: Section[] }[] = [
   { title: "Fakülte", items: [
     { id: "bolum", title: "Fakülte ve bölümler", icon: "building", Component: OrganizationTab },
     { id: "donem", title: "Dönemler", icon: "calendar", Component: TermsTab },
-    { id: "raporlar", title: "Bölüm raporları", icon: "chart", Component: () => <DepartmentPage embedded /> },
-    { id: "fakulterapor", title: "Fakülte raporu", icon: "report", Component: FacultyReportTab }, // [RAPOR2]
+    { id: "raporlar", title: "Raporlar", icon: "chart", Component: FacultyReportTab }, // [RAPOR2] fakülte + bölüm raporları tek sayfada
   ] },
   { title: "Değerlendirme", items: [
     { id: "not", title: "Notlandırma yönetmeliği", icon: "scale", Component: GradingTab },
