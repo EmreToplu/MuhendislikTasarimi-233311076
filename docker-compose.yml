@@ -39,11 +39,11 @@ services:
       # Yapay Zekâ sekmesinden eklenen API anahtarlarını şifreleyen anahtar halkası (kalıcı klasör)
       DataProtection__KeysDirectory: /app/dpkeys
     volumes:
-      - ./yedekler:/backups:ro
+      - ./yedekler:/backups
       - ./dpkeys:/app/dpkeys
 
-  # Her gün 02:30'da (Europe/Istanbul) pg_dump -Fc ile yedek alır, 14 günden eski yedekleri siler.
-  # Yedekler proje klasöründeki ./yedekler içinde sinav_YYYYMMDD_HHMM.dump adıyla saklanır.
+  # Otomatik yedekleri API alır (aralık ve saat Dekanlık Yönetimi > Yedekler'den değiştirilir).
+  # Bu hizmet yalnızca yedekle.bat için PostgreSQL araçlarını hazır tutar.
   backup:
     image: postgres:16
     restart: unless-stopped
@@ -59,25 +59,7 @@ services:
     volumes:
       - ./yedekler:/backups
     entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        mkdir -p /backups
-        while true; do
-          now=$$(date +%s)
-          next=$$(date -d "today 02:30" +%s)
-          if [ "$$next" -le "$$now" ]; then next=$$(date -d "tomorrow 02:30" +%s); fi
-          echo "Sonraki yedek: $$(date -d @$$next '+%Y-%m-%d %H:%M')"
-          sleep $$((next - now))
-          f=/backups/sinav_$$(date +%Y%m%d_%H%M).dump
-          if pg_dump -Fc -f "$$f.tmp" && mv "$$f.tmp" "$$f"; then
-            echo "Yedek alindi: $$f"
-          else
-            echo "YEDEK ALINAMADI" >&2
-            rm -f "$$f.tmp"
-          fi
-          find /backups -name 'sinav_*.dump' -mtime +14 -delete
-          sleep 60
-        done
+    command: ["mkdir -p /backups && exec sleep infinity"]
 
   web:
     build: ./frontend

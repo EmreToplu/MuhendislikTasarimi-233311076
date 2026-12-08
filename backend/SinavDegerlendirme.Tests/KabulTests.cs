@@ -93,6 +93,38 @@ public class KabulTests
         Assert.True(BackupLogic.Evaluate(null, now).Stale);
     }
 
+    [Fact]
+    public void Yedek_türleri_ve_yeni_adlar()
+    {
+        Assert.Equal("Otomatik", BackupLogic.KindOf("sinav_20261118_0230.dump"));
+        Assert.Equal("Elle", BackupLogic.KindOf("sinav_20261118_023012_elle.dump"));
+        Assert.Equal("GeriYuklemeOncesi", BackupLogic.KindOf("sinav_20261118_023012_oncesi.dump"));
+        Assert.Equal("Yuklenen", BackupLogic.KindOf("sinav_20261118_023012_yuklenen.dump"));
+        Assert.False(BackupLogic.IsBackupName("sinav_20261118_0230_x.dump"));
+        Assert.False(BackupLogic.IsBackupName("../sinav_20261118_0230.dump"));
+        // Ad Türkiye saatiyle (UTC+3)
+        Assert.Equal("sinav_20261118_053000_elle.dump", BackupLogic.NewName(new DateTime(2026, 11, 18, 2, 30, 0, DateTimeKind.Utc), "elle"));
+        Assert.True(BackupLogic.IsBackupName(BackupLogic.NewName(DateTime.UtcNow, "oto")));
+    }
+
+    [Fact]
+    public void Otomatik_yedek_zamanlaması()
+    {
+        Assert.Equal(150, BackupLogic.ParseTime("02:30"));
+        Assert.Null(BackupLogic.ParseTime("24:00"));
+        Assert.Null(BackupLogic.ParseTime("2.30"));
+        // Günlük 02:30 (TR) = 23:30 UTC
+        var now = new DateTime(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(new DateTime(2026, 11, 17, 23, 30, 0, DateTimeKind.Utc), BackupLogic.LastSlotUtc(now, 24, "02:30"));
+        Assert.Equal(new DateTime(2026, 11, 18, 23, 30, 0, DateTimeKind.Utc), BackupLogic.NextSlotUtc(now, 24, "02:30"));
+        // 6 saatte bir 02:30'dan başlayarak: 02:30, 08:30, 14:30, 20:30 (TR); 15:00 TR → son 14:30 TR = 11:30 UTC
+        Assert.Equal(new DateTime(2026, 11, 18, 11, 30, 0, DateTimeKind.Utc), BackupLogic.LastSlotUtc(now, 6, "02:30"));
+        // Son otomatik yedek son zamandan önceyse yedek alınır, sonraysa alınmaz
+        Assert.True(BackupLogic.IsDue(now, 24, "02:30", null));
+        Assert.True(BackupLogic.IsDue(now, 24, "02:30", new DateTime(2026, 11, 17, 23, 0, 0, DateTimeKind.Utc)));
+        Assert.False(BackupLogic.IsDue(now, 24, "02:30", new DateTime(2026, 11, 17, 23, 31, 0, DateTimeKind.Utc)));
+    }
+
     // ---- Kabul 8: YZ iyileştirme önerileri gerçek sayısal analizlerle tutarlıdır (sahte öneri listesi + gerçek oranlar)
 
     // Kabul betiğindeki sentetik sınavın (A kitapçığı) gerçek soru istatistiklerine benzer olgular.

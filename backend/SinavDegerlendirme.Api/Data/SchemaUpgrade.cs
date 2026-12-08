@@ -225,6 +225,9 @@ public static class SchemaUpgrade
         "ALTER TABLE \"Exams\" ADD COLUMN IF NOT EXISTS \"InstructorEvaluation\" text NULL",
         "ALTER TABLE \"SystemSettings\" ADD COLUMN IF NOT EXISTS \"OutcomeThreshold\" double precision NOT NULL DEFAULT 60",
         "ALTER TABLE \"SystemSettings\" ADD COLUMN IF NOT EXISTS \"AiEnabled\" boolean NOT NULL DEFAULT true",
+        "ALTER TABLE \"SystemSettings\" ADD COLUMN IF NOT EXISTS \"BackupIntervalHours\" integer NOT NULL DEFAULT 24",
+        "ALTER TABLE \"SystemSettings\" ADD COLUMN IF NOT EXISTS \"BackupTime\" text NOT NULL DEFAULT '02:30'",
+        "ALTER TABLE \"SystemSettings\" ADD COLUMN IF NOT EXISTS \"BackupRetentionDays\" integer NOT NULL DEFAULT 14",
         // [RAPOR2] Kesinleşmiş dönemde çıktı sonuçları
         "ALTER TABLE \"TermResultSnapshots\" ADD COLUMN IF NOT EXISTS \"OutcomesJson\" text NOT NULL DEFAULT ''",
         """

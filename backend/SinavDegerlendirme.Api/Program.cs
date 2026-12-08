@@ -40,6 +40,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromMinutes(1),
         };
+        // [KABUL] Yedekten geri yüklemeden önce verilmiş oturumlar geçersiz (kullanıcılar yeniden giriş yapar)
+        o.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = ctx =>
+            {
+                var backups = ctx.HttpContext.RequestServices.GetRequiredService<BackupService>();
+                if (!backups.IsTokenValid(ctx.Principal?.FindFirst("iat")?.Value))
+                    ctx.Fail("Oturum geri yüklemeden önce açılmış.");
+                return Task.CompletedTask;
+            },
+        };
     });
 builder.Services.AddAuthorization();
 
@@ -73,6 +84,8 @@ builder.Services.AddSingleton<SinavDegerlendirme.Api.Services.BolognaSyncJobs>()
 builder.Services.AddScoped<AnswerKeyAiService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AiSupport>();
+builder.Services.AddSingleton<BackupService>();
+builder.Services.AddHostedService<BackupScheduler>();
 // [RAPOR]
 builder.Services.AddScoped<SinavDegerlendirme.Api.Services.Reports.ReportExportService>();
 builder.Services.AddScoped<QuestionBankService>();

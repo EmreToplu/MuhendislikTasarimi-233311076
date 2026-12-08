@@ -348,6 +348,10 @@ public class SystemSettings
     public double OutcomeThreshold { get; set; } = 60;
     // [YZ] Yapay zekâ özellikleri açık mı (kapalıysa YZ uçları 409 AI_DISABLED döner)
     public bool AiEnabled { get; set; } = true;
+    // [KABUL] Otomatik yedek: kaç saatte bir (6, 12, 24, 48, 168) ve hangi saatte (Türkiye saati, "SS:dd"); kaç gün saklanır
+    public int BackupIntervalHours { get; set; } = 24;
+    public string BackupTime { get; set; } = "02:30";
+    public int BackupRetentionDays { get; set; } = 14;
 }
 
 /// <summary>Optik dosyasındaki alanların yerleri (1 tabanlı, başlangıç ve bitiş dahil).</summary>

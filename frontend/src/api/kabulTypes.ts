@@ -1,5 +1,7 @@
 // [KABUL] Yedek bilgisi tipleri.
-export interface BackupFile { name: string; sizeBytes: number; createdAt: string }
+export type BackupKind = "Otomatik" | "Elle" | "GeriYuklemeOncesi" | "Yuklenen";
+export interface BackupFile { name: string; sizeBytes: number; createdAt: string; kind: BackupKind }
+export interface BackupSchedule { intervalHours: number; time: string; retentionDays: number }
 export interface BackupStatus {
   available: boolean;
   files: BackupFile[];
@@ -8,4 +10,6 @@ export interface BackupStatus {
   stale: boolean;
   warning: string | null;
   restoreHelp: string;
+  schedule: BackupSchedule;
+  nextBackupAt: string | null;
 }

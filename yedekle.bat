@@ -19,8 +19,8 @@ rem --- Yedek hizmeti calismiyorsa baslat
 docker compose up -d backup
 if errorlevel 1 goto fail
 
-rem --- pg_dump -Fc: ./yedekler/sinav_YYYYMMDD_HHMM.dump
-docker compose exec -T backup sh -c "f=/backups/sinav_$(date +%%Y%%m%%d_%%H%%M).dump; pg_dump -Fc -f $f.tmp && mv $f.tmp $f && echo Yedek: $f"
+rem --- pg_dump -Fc: ./yedekler/sinav_YYYYMMDD_HHMMSS_elle.dump
+docker compose exec -T backup sh -c "f=/backups/sinav_$(date +%%Y%%m%%d_%%H%%M%%S)_elle.dump; pg_dump -Fc -f $f.tmp && mv $f.tmp $f && echo Yedek: $f"
 if errorlevel 1 goto fail
 
 echo.

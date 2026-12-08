@@ -33,6 +33,10 @@ public static class AuditActions
     public const string DepartmentUpdated = "DepartmentUpdated";
     public const string DepartmentHeadAssigned = "DepartmentHeadAssigned";
     public const string FacultyUpdated = "FacultyUpdated";
+    public const string BackupCreated = "BackupCreated";
+    public const string BackupUploaded = "BackupUploaded";
+    public const string BackupRestored = "BackupRestored";
+    public const string BackupScheduleChanged = "BackupScheduleChanged";
 }
 
 /// <summary>

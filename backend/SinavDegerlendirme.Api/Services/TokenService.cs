@@ -29,6 +29,8 @@ public class TokenService
             new(ClaimTypes.Email, user.Email),
             new(ClaimTypes.Role, user.Role.ToString()),
             new(MustChangeClaim, user.MustChangePassword ? "1" : "0"),
+            // [KABUL] Veritabanı geri yüklendiğinde eski oturumlar bu zamana göre geçersiz sayılır
+            new(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
         };
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.Key));

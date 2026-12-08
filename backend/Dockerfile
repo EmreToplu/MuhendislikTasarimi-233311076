@@ -10,7 +10,11 @@ RUN dotnet publish SinavDegerlendirme.Api/SinavDegerlendirme.Api.csproj -c Relea
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 # [RAPOR] QuestPDF (PDF rapor) Linux'ta fontconfig kitaplığı ister
-RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 && rm -rf /var/lib/apt/lists/*
+# [KABUL] Yedek alma/geri yükleme için PostgreSQL 16 istemci araçları (pg_dump, pg_restore; resmî PGDG deposundan)
+RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 postgresql-common ca-certificates \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app .
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
