@@ -62,7 +62,7 @@ public class DepartmentController : ControllerBase
         if (s.Role == UserRole.DepartmentHead) q = q.Where(d => d.Id == s.DepartmentId);
         else if (s.FacultyId != null) q = q.Where(d => d.FacultyId == s.FacultyId);
         var depts = await q.OrderBy(d => d.Name).ToListAsync();
-        return depts.Select(d => new DepartmentDto(d.Id, d.FacultyId, d.Name, d.Code, d.HeadUserId, null, 0, 0)).ToList();
+        return depts.Select(d => new DepartmentDto(d.Id, d.FacultyId, d.Name, d.Code, d.HeadUserId, null, 0, 0, d.BolognaUrl, d.IsActive)).ToList();
     }
 
     /// <summary>Bölümün veritabanındaki Bologna ders kataloğu (başkan: kendi bölümü; dekanlık: departmentId).</summary>
@@ -187,7 +187,7 @@ public class DepartmentController : ControllerBase
             .Select(u => new DeptPersonDto(u.Id, u.DisplayName, u.Email, u.Role)).ToList();
 
         var head = dept.HeadUserId != null ? await _db.Users.FirstOrDefaultAsync(u => u.Id == dept.HeadUserId) : null;
-        var deptDto = new DepartmentDto(dept.Id, dept.FacultyId, dept.Name, dept.Code, dept.HeadUserId, head?.DisplayName, courseDtos.Count, people.Count);
+        var deptDto = new DepartmentDto(dept.Id, dept.FacultyId, dept.Name, dept.Code, dept.HeadUserId, head?.DisplayName, courseDtos.Count, people.Count, dept.BolognaUrl, dept.IsActive);
         // "Tümü"de açılmamış katalog dersleri içinde bulunulan yıl için listelenir
         var pending = s.Role == UserRole.DepartmentHead
             ? await PendingAsync(dept.Id, all ? CoursesController.CurrentAcademicYear() : year, all ? null : sem)
@@ -255,6 +255,7 @@ public class DepartmentController : ControllerBase
     {
         if (await _db.Courses.AnyAsync(c => c.DepartmentId == dept.Id && c.AcademicYear == year && c.Semester == semester && c.Code == cc.Code))
             throw new ApiException(409, $"{cc.Code} dersi {year} {TermGuard.Label(semester)} döneminde zaten açılmış.");
+        if (!dept.IsActive) throw new ApiException(409, $"{dept.Name} bölümü pasif olduğu için yeni ders açılamaz.");
         await _terms.EnsureOpenForNewCourseAsync(year, semester, dept.Id);
         var course = new Course
         {

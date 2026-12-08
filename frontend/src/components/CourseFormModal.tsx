@@ -62,7 +62,8 @@ export function CourseFormModal({ open, onClose, year, course, onSaved }: {
 
   // [ROLLER] Bölüm listesi (fakülte tanımlı bölümler). Yeni derste kullanıcının bölümü / son kullanılan bölüm varsayılan seçilir.
   const depts = useQuery({ queryKey: ["org-departments"], queryFn: () => api.get<Department[]>("/organization/departments"), enabled: open });
-  const deptList = depts.data ?? [];
+  // Pasif bölümler yeni ders için listelenmez; düzenlenen dersin kendi bölümü pasif olsa da görünür.
+  const deptList = (depts.data ?? []).filter((d) => d.isActive !== false || String(d.id) === f.departmentId);
   useEffect(() => {
     if (!open || !depts.data || f.departmentId) return;
     const key = (x: string) => x.trim().toLocaleLowerCase("tr");

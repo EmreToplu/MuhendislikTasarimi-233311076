@@ -26,6 +26,8 @@ public class Department
     public int? HeadUserId { get; set; }
     /// <summary>Bologna "Dersler" sayfasının adresi; ders kataloğu buradan çekilir.</summary>
     public string? BolognaUrl { get; set; }
+    /// <summary>Pasif bölümde yeni ders açılamaz; mevcut dersler, raporlar ve kullanıcılar korunur.</summary>
+    public bool IsActive { get; set; } = true;
 }
 
 /// <summary>[ROLLER] Bologna sayfasından çekilen bölüm ders kataloğu (kod, ad, dönem, AKTS, tür, koordinatör).</summary>

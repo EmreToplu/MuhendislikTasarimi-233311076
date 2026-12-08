@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Department, DepartmentCatalog, HeadCandidate, Organization } from "../../api/rolesTypes";
 import { CatalogInfo, CatalogTables } from "../../components/CatalogTables";
-import { ErrorText, Modal, Spinner } from "../../components/ui";
-import { errorText, useToast } from "../../components/feedback";
+import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
+import { errorText, useConfirm, useToast } from "../../components/feedback";
 
 /** [ROLLER] Dekanlık: fakülte bilgisi, bölüm tanımı/düzenleme ve bölüm başkanı atama. */
 export default function OrganizationTab() {
@@ -69,8 +69,11 @@ export default function OrganizationTab() {
           </thead>
           <tbody>
             {departments.map((d) => (
-              <tr key={d.id}>
-                <td className="font-medium">{d.name}</td>
+              <tr key={d.id} className={d.isActive === false ? "bg-stone-50/70 text-stone-500" : undefined}>
+                <td className="font-medium">
+                  {d.name}
+                  {d.isActive === false && <span className="badge ml-2 bg-stone-200 text-stone-600">Pasif</span>}
+                </td>
                 <td className="font-mono text-xs">{d.code}</td>
                 <td>{d.headName ?? <span className="text-stone-400">Atanmadı</span>}</td>
                 <td>{d.courseCount}</td>
@@ -102,21 +105,40 @@ export default function OrganizationTab() {
 
 function DepartmentModal({ dept, onClose, onSaved }: { dept?: Department; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const confirm = useConfirm();
+  const [active, setActive] = useState(dept?.isActive ?? true);
   const [name, setName] = useState(dept?.name ?? "");
   const [code, setCode] = useState(dept?.code ?? "");
   const [url, setUrl] = useState("");
   const save = useMutation({
     mutationFn: () => (dept
-      ? api.put(`/admin/departments/${dept.id}`, { name, code, bolognaUrl: url.trim() || null })
+      ? api.put(`/admin/departments/${dept.id}`, { name, code, bolognaUrl: url.trim() || null, isActive: active })
       : api.post("/admin/departments", { name, code: code || null, bolognaUrl: url.trim() })),
     onSuccess: () => { toast.success(dept ? "Bölüm güncellendi." : "Bölüm eklendi; ders kataloğu Bologna'dan çekildi."); onSaved(); },
   });
+  const remove = useMutation({
+    mutationFn: () => api.del(`/admin/departments/${dept!.id}`),
+    onSuccess: () => { toast.success(`${dept!.name} bölümü silindi.`); onSaved(); },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const linked = dept ? [dept.courseCount > 0 && `${dept.courseCount} ders`, dept.userCount > 0 && `${dept.userCount} kullanıcı`].filter(Boolean).join(", ") : "";
+  const askDelete = async () => {
+    const ok = await confirm({
+      title: `${dept!.name} silinsin mi?`,
+      message: "Bölüm, ders kataloğu ve dönem kayıtlarıyla birlikte kalıcı olarak silinecek. Bu işlem geri alınamaz.",
+      confirmText: "Bölümü sil",
+      tone: "danger",
+    });
+    if (ok) remove.mutate();
+  };
   const urlOk = url.trim().length > 0 || (dept !== undefined && !!dept.bolognaUrl);
+  // Yeni bölümde ve adres girilen güncellemede Bologna'dan ders çekilir; kayıt bu sürede bitmez.
+  const fetching = !dept || url.trim().length > 0;
   return (
     <Modal open title={dept ? "Bölümü düzenle" : "Yeni bölüm"} onClose={onClose}
       footer={<>
         <button className="btn-outline" onClick={onClose}>Vazgeç</button>
-        <button className="btn-primary" disabled={!name.trim() || !urlOk || save.isPending} onClick={() => save.mutate()}>Kaydet</button>
+        <button className="btn-primary" disabled={!name.trim() || !urlOk || save.isPending} onClick={() => save.mutate()}>{save.isPending && fetching ? "Dersler yükleniyor…" : save.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
       </>}>
       <div className="space-y-3">
         <div>
@@ -137,6 +159,43 @@ function DepartmentModal({ dept, onClose, onSaved }: { dept?: Department; onClos
           <input className="input uppercase" value={code} onChange={(e) => setCode(e.target.value)} placeholder={dept ? "" : "Boş bırakılırsa addan üretilir"} />
         </div>
         {dept && <p className="text-xs text-stone-500">Adı değiştirirseniz bölümdeki derslerin bölüm adı da güncellenir.</p>}
+        {dept && (
+          <div className="space-y-3 border-t border-stone-200 pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-stone-800">Bölüm durumu</div>
+                <p className="text-xs text-stone-500">Pasif bölümde yeni ders açılamaz; mevcut dersler, raporlar ve kullanıcılar korunur.</p>
+              </div>
+              <div className="inline-flex shrink-0 rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+                {[true, false].map((v) => (
+                  <button key={String(v)} type="button" onClick={() => setActive(v)} disabled={save.isPending}
+                    className={`rounded-md px-3 py-1.5 text-sm font-medium ${active === v ? "bg-brand-gold text-white shadow-sm" : "text-stone-600"}`}>
+                    {v ? "Aktif" : "Pasif"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-red-200 px-3 py-2.5">
+              <div>
+                <div className="text-sm font-semibold text-red-700">Bölümü sil</div>
+                <p className="text-xs text-stone-500">
+                  {linked ? `Bu bölüme bağlı ${linked} var; silinemez. Bölümü pasife alabilirsiniz.` : "Bölüme bağlı ders ya da kullanıcı yok; kalıcı olarak silinebilir."}
+                </p>
+              </div>
+              <button type="button" className="btn-danger btn-sm shrink-0" disabled={!!linked || remove.isPending || save.isPending} onClick={askDelete}>
+                {remove.isPending ? "Siliniyor…" : "Sil"}
+              </button>
+            </div>
+          </div>
+        )}
+        {save.isPending && (
+          <Alert kind="info">
+            <div className="flex items-center gap-3" role="status">
+              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-orange-200 border-t-orange-500" />
+              {fetching ? "Bölüm kaydediliyor; dersler ve öğrenim çıktıları Bologna'dan çekiliyor. Tamamlanana kadar bu pencerede bekleyin." : "Bölüm kaydediliyor…"}
+            </div>
+          </Alert>
+        )}
         <ErrorText error={save.error} />
       </div>
     </Modal>

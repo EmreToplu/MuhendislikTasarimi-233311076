@@ -167,6 +167,8 @@ public class CoursesController : ControllerBase
         else if (isNew && me?.DepartmentId != null)
             dept = await depts.FirstOrDefaultAsync(d => d.Id == me.DepartmentId);
 
+        if (dept != null && !dept.IsActive && (isNew || c.DepartmentId != dept.Id))
+            throw ApiException.BadRequest($"{dept.Name} bölümü pasif; bu bölüme ders eklenemez.");
         if (dept != null) { c.DepartmentId = dept.Id; c.Department = dept.Name; }
         else if (!string.IsNullOrWhiteSpace(c.Department)) c.DepartmentId = null;   // listede olmayan serbest metin
     }

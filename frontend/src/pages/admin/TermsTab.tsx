@@ -110,7 +110,7 @@ export default function TermsTab() {
             <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5">
               {SEMESTERS.map((s) => (
                 <button key={s} onClick={() => setSemester(s)}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium ${semester === s ? "bg-white text-brand-dark shadow-sm" : "text-stone-600"}`}>
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium ${semester === s ? "bg-brand-gold text-white shadow-sm" : "text-stone-600"}`}>
                   {semesterLabel[s]}
                 </button>
               ))}

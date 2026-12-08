@@ -12,10 +12,10 @@ public record AssistantCandidateDto(int UserId, string DisplayName, string Email
 
 // ---------------------------------------------------------------- Fakülte / bölüm
 public record FacultyDto(int Id, string Name, string Code);
-public record DepartmentDto(int Id, int FacultyId, string Name, string Code, int? HeadUserId, string? HeadName, int CourseCount, int UserCount, string? BolognaUrl = null);
+public record DepartmentDto(int Id, int FacultyId, string Name, string Code, int? HeadUserId, string? HeadName, int CourseCount, int UserCount, string? BolognaUrl = null, bool IsActive = true);
 public record OrganizationDto(FacultyDto Faculty, List<DepartmentDto> Departments);
 public record SaveFacultyRequest(string Name, string? Code);
-public record SaveDepartmentRequest(string Name, string? Code, string? BolognaUrl = null);
+public record SaveDepartmentRequest(string Name, string? Code, string? BolognaUrl = null, bool? IsActive = null);
 /// <summary>[ROLLER] Bologna'dan çekilmiş bölüm ders kataloğu satırı.</summary>
 public record CatalogOutcomeDto(string Code, string Description, string Contribution);
 public record DepartmentCatalogDto(int Id, string Code, string Name, int CurriculumSemester, double Ects, string CourseType, string Coordinator,

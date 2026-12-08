@@ -58,7 +58,7 @@ public class OrganizationController : ControllerBase
             .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N);
         return depts.Select(d => new DepartmentDto(d.Id, d.FacultyId, d.Name, d.Code, d.HeadUserId,
             d.HeadUserId != null && headUsers.TryGetValue(d.HeadUserId.Value, out var h) ? h.DisplayName : null,
-            courseCounts.GetValueOrDefault(d.Id), userCounts.GetValueOrDefault(d.Id), d.BolognaUrl)).ToList();
+            courseCounts.GetValueOrDefault(d.Id), userCounts.GetValueOrDefault(d.Id), d.BolognaUrl, d.IsActive)).ToList();
     }
 
     // ------------------------------------------------------------------ Herkese açık: ders formu bölüm listesi
@@ -131,16 +131,43 @@ public class OrganizationController : ControllerBase
         if (others.Any(d => OrgRules.NameKey(d.Name) == OrgRules.NameKey(name))) throw ApiException.BadRequest("Bu adla bir bölüm zaten tanımlı.");
         var code = string.IsNullOrWhiteSpace(req.Code) ? dept.Code : req.Code.Trim().ToUpperInvariant();
         if (others.Any(d => d.Code.Equals(code, StringComparison.OrdinalIgnoreCase))) throw ApiException.BadRequest("Bu bölüm kodu zaten kullanılıyor.");
-        var before = new { dept.Name, dept.Code, dept.BolognaUrl };
+        var before = new { dept.Name, dept.Code, dept.BolognaUrl, dept.IsActive };
         var newUrl = string.IsNullOrWhiteSpace(req.BolognaUrl) ? null : req.BolognaUrl.Trim();
         var rows = newUrl == null ? null : await _catalog.FetchAsync(newUrl);
         dept.Name = name;
         dept.Code = code;
+        if (req.IsActive != null) dept.IsActive = req.IsActive.Value;
         await _org.SyncCourseDepartmentNamesAsync(dept);
         if (rows != null) await _catalog.ReplaceCatalogAsync(dept, newUrl!, rows);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), before, new { dept.Name, dept.Code, dept.BolognaUrl, Courses = rows?.Courses.Count }, null, id);
+        await _audit.LogAsync(AuditActions.DepartmentUpdated, "Department", id.ToString(), before, new { dept.Name, dept.Code, dept.BolognaUrl, dept.IsActive, Courses = rows?.Courses.Count }, null, id);
         return (await DepartmentDtosAsync(dept.FacultyId)).First(d => d.Id == id);
+    }
+
+    /// <summary>
+    /// Bölümü siler. Bölüme bağlı ders ya da kullanıcı varsa silinmez (409); bu durumda bölüm pasife alınabilir.
+    /// Ders kataloğu ve bölümün dönem kayıtları bölümle birlikte silinir.
+    /// </summary>
+    [HttpDelete("admin/departments/{id:int}")]
+    public async Task<IActionResult> DeleteDepartment(int id)
+    {
+        var s = await EnsureDeanAsync();
+        var dept = await _db.Departments.FirstOrDefaultAsync(d => d.Id == id) ?? throw ApiException.NotFound("Bölüm bulunamadı.");
+        if (s.FacultyId != null && dept.FacultyId != s.FacultyId) throw ApiException.Forbidden("Yalnızca kendi fakültenizdeki bölümleri silebilirsiniz.");
+        var courses = await _db.Courses.CountAsync(c => c.DepartmentId == id);
+        var users = await _db.Users.CountAsync(u => u.DepartmentId == id);
+        if (courses > 0 || users > 0)
+        {
+            var parts = new List<string>();
+            if (courses > 0) parts.Add($"{courses} ders");
+            if (users > 0) parts.Add($"{users} kullanıcı");
+            throw new ApiException(409, $"Bu bölüme bağlı {string.Join(" ve ", parts)} olduğu için bölüm silinemez. Bölümü pasife alabilirsiniz.");
+        }
+        _db.AcademicTerms.RemoveRange(_db.AcademicTerms.Where(t => t.DepartmentId == id));
+        _db.Departments.Remove(dept);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.DepartmentDeleted, "Department", id.ToString(), new { dept.Name, dept.Code, dept.BolognaUrl }, null, null);
+        return NoContent();
     }
 
     /// <summary>Bölümün Bologna ders kataloğu (ders formunda kod seçimi ve bölüm yönetimi için).</summary>

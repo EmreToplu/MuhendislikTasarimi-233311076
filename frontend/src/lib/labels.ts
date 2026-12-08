@@ -101,6 +101,7 @@ export const auditActionLabel: Record<string, string> = {
   TermArchived: "Dönem arşivlendi",
   DepartmentCreated: "Bölüm eklendi",
   DepartmentUpdated: "Bölüm düzenlendi",
+  DepartmentDeleted: "Bölüm silindi",
   DepartmentHeadAssigned: "Bölüm başkanı atandı",
   FacultyUpdated: "Fakülte düzenlendi",
   BackupCreated: "Yedek alındı",

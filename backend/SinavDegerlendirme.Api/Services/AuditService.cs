@@ -31,6 +31,7 @@ public static class AuditActions
     public const string TermArchived = "TermArchived";
     public const string DepartmentCreated = "DepartmentCreated";
     public const string DepartmentUpdated = "DepartmentUpdated";
+    public const string DepartmentDeleted = "DepartmentDeleted";
     public const string DepartmentHeadAssigned = "DepartmentHeadAssigned";
     public const string FacultyUpdated = "FacultyUpdated";
     public const string BackupCreated = "BackupCreated";

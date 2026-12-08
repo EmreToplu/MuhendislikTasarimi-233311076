@@ -32,6 +32,8 @@ export interface Department {
   courseCount: number;
   userCount: number;
   bolognaUrl?: string | null;
+  /** Pasif bölümde yeni ders açılamaz; mevcut veriler korunur. */
+  isActive: boolean;
 }
 /** [ROLLER] Bologna'dan çekilen bölüm ders kataloğu satırı. */
 export interface CatalogOutcome { code: string; description: string; contribution: string }
