@@ -103,6 +103,21 @@ export const auditActionLabel: Record<string, string> = {
   DepartmentUpdated: "Bölüm düzenlendi",
   DepartmentHeadAssigned: "Bölüm başkanı atandı",
   FacultyUpdated: "Fakülte düzenlendi",
+  AnswerKeySaved: "Cevap anahtarı kaydedildi",
+  GradesChanged: "Not değiştirildi",
+  ProjectScoresChanged: "Proje notları değiştirildi",
+  OutcomeMappingSaved: "Soru–çıktı eşleştirmesi kaydedildi",
+  OutcomeVersioned: "Öğrenme çıktısı güncellendi",
+  EvaluationPlanChanged: "Değerlendirme planı değiştirildi",
+  BolognaApplied: "Bologna değişiklikleri uygulandı",
+  ImprovementCreated: "İyileştirme kaydı eklendi",
+  ImprovementUpdated: "İyileştirme kaydı düzenlendi",
+  ImprovementDeleted: "İyileştirme kaydı silindi",
+  SuggestionDecided: "YZ önerisi karara bağlandı",
+  AiAnalysisGenerated: "YZ analizi oluşturuldu",
+  AiSettingsChanged: "YZ ayarları değiştirildi",
+  AiKeyAdded: "YZ API anahtarı eklendi",
+  AiKeyDeleted: "YZ API anahtarı silindi",
 };
 
 export const auditEntityLabel: Record<string, string> = {
@@ -113,6 +128,14 @@ export const auditEntityLabel: Record<string, string> = {
   Faculty: "Fakülte",
   AcademicTerm: "Akademik dönem",
   Auth: "Oturum",
+  Exam: "Sınav",
+  DepartmentCatalogCourse: "Katalog dersi",
+  LearningOutcome: "Öğrenme çıktısı",
+  ImprovementAction: "İyileştirme kaydı",
+  ImprovementSuggestion: "YZ önerisi",
+  AiApiKey: "YZ API anahtarı",
+  SystemSettings: "Sistem ayarları",
+  Bologna: "Bologna",
 };
 
 /** Harf notunun açıklaması: "BA = 80–87 Çok İyi" */

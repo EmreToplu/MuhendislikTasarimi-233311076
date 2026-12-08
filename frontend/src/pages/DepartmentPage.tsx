@@ -199,7 +199,8 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
                 </td>
                 <td className="whitespace-nowrap text-xs">{termText(r)}</td>
                 <td>
-                  <div className="flex flex-wrap gap-1">
+                  {/* Hocalar alt alta */}
+                  <div className="flex flex-col items-start gap-1">
                     {r.course.instructors.map((i) => (
                       <span key={i.userId} className={`badge ${i.role === "Responsible" ? "bg-stone-100 text-stone-700" : "bg-sky-50 text-sky-700"}`} title={`${courseRoleLabel[i.role]} · ${i.email}`}>
                         {i.displayName}{i.role === "Assistant" && " (Yardımcı)"}

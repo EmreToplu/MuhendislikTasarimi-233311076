@@ -90,7 +90,7 @@ export default function AuditTab() {
           <div className="mt-3 overflow-x-auto">
             <table className="table">
               <thead>
-                <tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Varlık</th><th>Gerekçe</th><th className="text-right">Ayrıntı</th></tr>
+                <tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Varlık</th><th>Açıklama</th><th className="text-right">Ayrıntı</th></tr>
               </thead>
               <tbody>
                 {logs.data!.items.map((l) => (
