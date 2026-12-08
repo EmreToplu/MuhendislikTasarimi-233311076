@@ -6,19 +6,20 @@ import { Spinner, ErrorText, PageHeader } from "../components/ui";
 import DepartmentPage, { CoursesView } from "./DepartmentPage";
 import UsersTab from "./admin/UsersTab";
 import PasswordRequestsTab from "./admin/PasswordRequestsTab";
-import BolognaTab from "./admin/BolognaTab";
 import DepartmentCatalogSection from "./admin/DepartmentCatalogSection";
 import { useBolognaSyncStatus } from "../lib/bolognaSync";
 import { semesterLabel } from "../lib/labels";
 import { SideNav, useSideNavSelection, type SideNavGroup } from "../components/SideNav";
+import NewDeptCourseModal from "./admin/NewDeptCourseModal";
+import type { Semester } from "../api/types";
 
 const IDS = ["dersler", "hesaplar", "raporlar", "sifre", "bologna"];
 const TITLES: Record<string, string> = {
-  dersler: "Dersler ve atamalar",
-  hesaplar: "Öğretim elemanları ve yardımcılar",
+  dersler: "Dersler",
+  hesaplar: "Öğretim Elemanları",
   raporlar: "Bölüm raporları",
   sifre: "Şifre talepleri",
-  bologna: "Bologna'dan dersleri getir",
+  bologna: "Dersleri Güncelle",
 };
 
 /**
@@ -30,10 +31,14 @@ export default function BolumYonetimiPage() {
   // Dönem süzgeci: "" = içinde bulunulan dönem (sunucu seçer), "all" = tümü, "2026-2027|Guz" = o dönem
   const [term, setTerm] = useState<string>("");
   const [year, semester] = term === "all" ? ["all", ""] : term ? term.split("|") : ["", ""];
+  // Kapalı dersler (açılmamış katalog dersleri, kapatılmış/arşivlenmiş dönem dersleri) başta gizli
+  const [showClosed, setShowClosed] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
 
   const overview = useQuery({
     queryKey: ["dept-overview", "head", term],
     queryFn: () => api.get<DeptOverview>(`/department/overview?${new URLSearchParams({ ...(year ? { year } : {}), ...(semester ? { semester } : {}) })}`),
+    placeholderData: (prev) => prev,   // dönem değişirken liste (ve sıralama) yerinde kalır
   });
   const o = overview.data;
   // İlk açılışta içinde bulunulan dönemi seç (sunucunun verdiği seçeneklerden)
@@ -54,7 +59,7 @@ export default function BolumYonetimiPage() {
     { title: "Diğer", items: [
       { id: "sifre", title: TITLES.sifre, icon: "key" },
       { id: "bologna", title: TITLES.bologna, icon: "download",
-        badge: syncing ? <span className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${sel === "bologna" ? "bg-white" : "bg-orange-500"}`} title="Dersler getiriliyor" /> : undefined },
+        badge: syncing ? <span className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${sel === "bologna" ? "bg-white" : "bg-orange-500"}`} title="Dersler güncelleniyor" /> : undefined },
     ] },
   ];
 
@@ -63,8 +68,9 @@ export default function BolumYonetimiPage() {
       <SideNav groups={groups} active={sel} onSelect={select} />
       <PageHeader
         title={o ? `${TITLES[sel]}` : TITLES[sel]}
-        subtitle={o ? `${o.department.name} · ${o.facultyName}${sel === "bologna" && syncing ? " · dersler getiriliyor…" : ""}` : undefined}
+        subtitle={o ? `${o.department.name} · ${o.facultyName}${sel === "bologna" && syncing ? " · dersler güncelleniyor…" : ""}` : undefined}
         actions={o && sel === "dersler" && (
+          <>
           <select className="input w-auto" value={term || "all"} onChange={(e) => setTerm(e.target.value)} aria-label="Dönem">
             <option value="all">Tümü</option>
             {(o.terms ?? []).map((t) => (
@@ -73,22 +79,24 @@ export default function BolumYonetimiPage() {
               </option>
             ))}
           </select>
+          <button aria-pressed={showClosed} onClick={() => setShowClosed((v) => !v)}
+            className={showClosed ? "btn-primary" : "btn bg-stone-200 text-stone-700 hover:bg-stone-300"}>
+            Kapalı dersler
+          </button>
+          <button className="btn-gold" onClick={() => setNewOpen(true)}>+ Yeni ders</button>
+          </>
         )}
       />
 
-      {sel === "dersler" && (overview.isLoading || term === "" ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} allowAssign />)}
+      {sel === "dersler" && (overview.isLoading || term === "" ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} allowAssign showClosed={showClosed} allTerms={term === "all"} />)}
+      {newOpen && o && (
+        <NewDeptCourseModal overview={o} year={year && year !== "all" ? year : null}
+          semester={semester ? (semester as Semester) : null} onClose={() => setNewOpen(false)} />
+      )}
       {sel === "hesaplar" && <UsersTab />}
       {sel === "raporlar" && <DepartmentPage embedded />}
       {sel === "sifre" && <PasswordRequestsTab />}
-      {sel === "bologna" && (
-        <div className="space-y-10">
-          <DepartmentCatalogSection />
-          <div>
-            <h2 className="mb-3">Ders öğrenme çıktıları (Bologna CSV karşılaştırması)</h2>
-            <BolognaTab />
-          </div>
-        </div>
-      )}
+      {sel === "bologna" && <DepartmentCatalogSection />}
     </div>
   );
 }

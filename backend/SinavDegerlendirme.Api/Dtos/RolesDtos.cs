@@ -54,8 +54,9 @@ public record PagedDto<T>(List<T> Items, int Total, int Page, int PageSize);
 // ---------------------------------------------------------------- Bölüm paneli (/bolum)
 public record DeptInstructorDto(int UserId, string DisplayName, string Email, CourseRole Role);
 public record DeptExamDto(int ExamId, ExamType Type, ExamMethod Method, int CompletedStep, bool IsCompleted, int StudentCount, double? Average);
+/// <summary>TermClosed: dersin dönemi dekanlıkça kapatılmış ya da arşivlenmiş ("kapalı ders"). CurriculumSemester: müfredat yarıyılı.</summary>
 public record DeptCourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester, string ClassLevel,
-    List<DeptInstructorDto> Instructors, List<DeptExamDto> Exams, bool CanEvaluateTerm);
+    List<DeptInstructorDto> Instructors, List<DeptExamDto> Exams, bool CanEvaluateTerm, int? CurriculumSemester = null, bool TermClosed = false);
 public record DeptPersonDto(int UserId, string DisplayName, string Email, UserRole Role);
 public record DeptOverviewDto(DepartmentDto Department, string FacultyName, string Year, List<string> Years,
     List<DeptCourseDto> Courses, List<DeptPersonDto> People, bool CanAssign, string Semester = "all",
@@ -67,7 +68,10 @@ public record DeptTermOptionDto(string Year, Semester Semester, int CourseCount,
 /// Coordinator: Bologna'daki koordinatör adı; MatchedUserId: adı eşleşen bölüm hesabı (yoksa null).
 /// </summary>
 public record DeptCatalogPendingDto(int CatalogCourseId, string Code, string Name, Semester Semester, int CurriculumSemester, double Ects,
-    string CourseType, string Coordinator, int? MatchedUserId, string? MatchedName);
+    string CourseType, string Coordinator, int? MatchedUserId, string? MatchedName, string Year = "", bool TermClosed = false);
+/// <summary>Bölüm başkanının elle yeni ders açması. Dönem yarıyıldan çıkar (tek: Güz, çift: Bahar). Öğretim elemanı seçimi isteğe bağlı.</summary>
+public record CreateDeptCourseRequest(string? Year, string? Code, string? Name, int CurriculumSemester, double? Ects,
+    List<int>? UserIds = null, List<int>? AssistantUserIds = null);
 /// <summary>Katalog dersini seçili yıl/dönemde açıp öğretim elemanı atama.</summary>
 public record OpenCatalogCourseRequest(string Year, Semester Semester, List<int> UserIds, List<int>? AssistantUserIds = null);
 public record OpenMatchedRequest(string Year, Semester? Semester);

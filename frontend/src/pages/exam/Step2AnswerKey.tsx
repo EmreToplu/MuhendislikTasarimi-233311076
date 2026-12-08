@@ -8,6 +8,7 @@ import { fmt, parseNum } from "../../lib/labels";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 import { useDraft } from "./draft";
 import AiKeyPanel, { type AiKeyApplied } from "./AiKeyPanel"; // [YZ]
+import OpticalPickModal from "./OpticalPickModal";
 
 /** Desteklenen şıklar: en fazla 8 (A–H) */
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -127,9 +128,11 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
     });
   }, [d.questionCount, d.openCount, isMixed, setD]);
 
-  /** "Optikten Seç": optikteki CEVAPANAHTARI satırlarını forma doldurur. */
-  const fillFromOptical = async () => {
-    const ok = data.opticalKeys;
+  /** "Optikten Seç": pencerede seçilen (ya da otomatik bulunan) anahtar satırlarını forma doldurur. */
+  const [pickOpen, setPickOpen] = useState(false);
+  const fillFromOptical = async (ok: BookletKey[]) => {
+    setPickOpen(false);
+    if (ok.length === 0) return;
     const optQ = Math.max(...ok.map((k) => k.answers.length));
     const bc = Math.min(4, Math.max(1, ok.length));
 
@@ -236,10 +239,11 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
 
   return (
     <div className="card p-6 sm:p-8">
+      {pickOpen && <OpticalPickModal examId={exam.id} onApply={fillFromOptical} onClose={() => setPickOpen(false)} />}
       <StepHeader no={2} title="Cevap Anahtarı"
         actions={
-          <button className="btn-gold" onClick={fillFromOptical} disabled={data.opticalKeys.length === 0}
-            title={data.opticalKeys.length === 0 ? "Optik dosyada cevap anahtarı satırı bulunamadı" : ""}>
+          <button className="btn-gold" onClick={() => setPickOpen(true)}
+            title={data.opticalKeys.length === 0 ? "Optik dosyada otomatik bulunan anahtar satırı yok; pencereden elle seçin" : "Optik satırlarından cevap anahtarını seçin"}>
             <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path d="M10.75 3a.75.75 0 0 0-1.5 0v8.19L6.53 8.47a.75.75 0 0 0-1.06 1.06l4 4a.75.75 0 0 0 1.06 0l4-4a.75.75 0 1 0-1.06-1.06l-2.72 2.72V3ZM3.5 14.75a.75.75 0 0 0-1.5 0v.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-.5a.75.75 0 0 0-1.5 0v.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-.5Z" /></svg>
             Optikten Seç
           </button>

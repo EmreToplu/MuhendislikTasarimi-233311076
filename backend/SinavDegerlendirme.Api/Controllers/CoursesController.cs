@@ -78,27 +78,15 @@ public class CoursesController : ControllerBase
         return ToDto(course, User.UserId(), plan == null ? null : EvaluationPlans.ParseWeights(plan.WeightsJson));
     }
 
+    /// <summary>
+    /// [ROLLER] Dersleri yalnızca bölüm başkanı açar (Bölüm Yönetimi > Dersler: <c>POST api/department/courses</c>, katalogdan
+    /// <c>POST api/department/catalog/courses/{id}/open</c>). Bu eski uç artık ders açmaz.
+    /// </summary>
     [HttpPost]
     public async Task<CourseDto> Create(CreateCourseRequest req)
     {
-        var code = (req.Code ?? "").Trim().ToUpperInvariant();
-        var name = (req.Name ?? "").Trim();
-        var year = string.IsNullOrWhiteSpace(req.AcademicYear) ? CurrentAcademicYear() : NormalizeYear(req.AcademicYear);
-        if (code.Length == 0 || name.Length == 0) throw ApiException.BadRequest("Ders kodu ve ders adı zorunludur.");
-
-        var userId = User.UserId();
-        if (await _db.Courses.AnyAsync(c => c.Code == code && c.AcademicYear == year && c.Semester == req.Semester
-                                             && c.Instructors.Any(i => i.UserId == userId)))
-            throw ApiException.BadRequest("Bu ders bu dönem için zaten panonuzda var.");
-        var course = new Course { Code = code, Name = name, AcademicYear = year, Semester = req.Semester };
-        ApplyInfo(course, req);
-        await ApplyDepartmentAsync(course, req, isNew: true);
-        await _terms.EnsureOpenForNewCourseAsync(year, req.Semester, course.DepartmentId);   // [ROLLER] yeni ders yalnızca bölümünde açık döneme
-        course.Instructors.Add(new CourseInstructor { UserId = userId, Role = CourseRole.Responsible, AssignedByUserId = userId });
-        _db.Courses.Add(course);
-        await SaveTitleAsync(req.Title);
-        await _db.SaveChangesAsync();
-        return await Get(course.Id);
+        await Task.CompletedTask;   // imza (async) API sözleşmesi için korunur
+        throw ApiException.Forbidden("Dersleri bölüm başkanı Bölüm Yönetimi > Dersler sayfasından açar. Dersinizin açılması için bölüm başkanınıza başvurun.");
     }
 
     /// <summary>Ders bilgilerini düzenler (raporlarda kullanılan bölüm, öğretim türü, sınıf ve unvan dahil).</summary>

@@ -81,7 +81,7 @@ export default function DepartmentCatalogSection() {
             {c ? <CatalogInfo catalog={c} /> : <p className="text-xs text-stone-500">Dersler ve öğrenim çıktıları bölümün Bologna "Dersler" sayfasından alınır.</p>}
           </div>
           <button className="btn-primary ml-auto shrink-0" disabled={busy || !c?.bolognaUrl} onClick={() => sync.mutate(false)}>
-            {running ? "Dersler getiriliyor…" : "Bologna'dan dersleri getir"}
+            {running ? "Dersler güncelleniyor…" : "Dersleri Güncelle"}
           </button>
         </div>
         <div>
@@ -102,7 +102,7 @@ export default function DepartmentCatalogSection() {
         {running && (
           <div className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">
             <div className="flex justify-between gap-3">
-              <span>{st!.total > 0 ? `Dersler getiriliyor: ${st!.done} / ${st!.total} dersin ayrıntısı okundu.` : "Bologna'daki ders listesi okunuyor…"}</span>
+              <span>{st!.total > 0 ? `Dersler güncelleniyor: ${st!.done} / ${st!.total} dersin ayrıntısı okundu.` : "Bologna'daki ders listesi okunuyor…"}</span>
               {st!.total > 0 && <span className="font-medium">%{pct}</span>}
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-orange-100"><div className="h-full bg-orange-500 transition-all" style={{ width: `${pct}%` }} /></div>
@@ -111,7 +111,7 @@ export default function DepartmentCatalogSection() {
         )}
         {st?.state === "Failed" && (
           <Alert kind="error">
-            <b>Dersler getirilemedi.</b> {st.error} Katalogdaki mevcut dersler değişmedi.
+            <b>Dersler güncellenemedi.</b> {st.error} Katalogdaki mevcut dersler değişmedi.
             {st.finishedAt && <span className="block text-xs opacity-80">{new Date(st.finishedAt).toLocaleString("tr-TR")}</span>}
           </Alert>
         )}
@@ -131,7 +131,7 @@ export default function DepartmentCatalogSection() {
       {q.isLoading ? <Spinner /> : q.error ? <ErrorText error={q.error} /> : c && (
         <>
           {!c.bolognaUrl && <Alert kind="info">Bu bölüm için Bologna adresi kayıtlı değil. Yukarıya bölümün Bologna "Dersler" sayfasının adresini girin.</Alert>}
-          <CatalogTables catalog={c} onEdit={setEditing} emptyText={'Katalog boş. "Bologna\'dan dersleri getir" düğmesine basın.'} />
+          <CatalogTables catalog={c} onEdit={setEditing} emptyText={'Katalog boş. "Dersleri Güncelle" düğmesine basın.'} />
         </>
       )}
       {editing && <CatalogCourseModal course={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); qc.invalidateQueries({ queryKey: ["dept-catalog"] }); }} />}

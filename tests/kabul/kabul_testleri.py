@@ -375,9 +375,11 @@ class Ctx:
         self.course_b = self.new_course("hocaB1", "ELK201", "Devre Analizi", "B")
 
     def new_course(self, who, code, name, dep, semester="Guz", year=None):
-        r = self.users[who]["api"].post("/api/courses", {"code": code, "name": name, "academicYear": year or self.year, "semester": semester,
-                                                          "department": self.dep[dep]["name"], "educationType": "Orgun", "classLevel": "1. Sinif",
-                                                          "title": "Dr.", "departmentId": self.dep[dep]["id"]})
+        # Dersleri bolum baskani acar ve ogretim elemanini atar (ogretim elemaninin kendi ders acmasi 403)
+        head = self.users["baskan" + dep]["api"]
+        r = head.post("/api/department/courses", {"code": code, "name": name, "year": year or self.year,
+                                                  "curriculumSemester": 1 if semester == "Guz" else 2, "ects": 5,
+                                                  "userIds": [self.users[who]["id"]]})
         return ok(r, "ders olusturma " + code)["id"]
 
     def instr(self, key="hocaA1"):

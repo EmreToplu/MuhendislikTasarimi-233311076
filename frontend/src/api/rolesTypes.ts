@@ -91,6 +91,10 @@ export interface DeptCourse {
   instructors: DeptInstructor[];
   exams: DeptExam[];
   canEvaluateTerm: boolean;
+  /** Müfredat yarıyılı (1–8); eski derslerde boş olabilir. */
+  curriculumSemester?: number | null;
+  /** Dersin dönemi dekanlıkça kapatılmış ya da arşivlenmiş. */
+  termClosed?: boolean;
 }
 export interface DeptPerson { userId: number; displayName: string; email: string; role: UserRole }
 export interface DeptOverview {
@@ -112,6 +116,7 @@ export interface DeptTermOption { year: string; semester: Semester; courseCount:
 export interface DeptCatalogPending {
   catalogCourseId: number; code: string; name: string; semester: Semester; curriculumSemester: number; ects: number;
   courseType: string; coordinator: string; matchedUserId: number | null; matchedName: string | null;
+  year: string; termClosed: boolean;
 }
 export interface BolognaSyncStatus {
   state: "Idle" | "Running" | "Succeeded" | "Failed"; kind: string | null; startedAt: string | null; finishedAt: string | null;

@@ -27,6 +27,13 @@ public class AuthController : ControllerBase
 
     public static UserInfo ToInfo(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.MustChangePassword, u.DepartmentId);
 
+    /// <summary>Bölüm adıyla birlikte kullanıcı bilgisi (profil kartında gösterilir).</summary>
+    private async Task<UserInfo> InfoAsync(User u)
+    {
+        var dept = u.DepartmentId == null ? null : await _db.Departments.AsNoTracking().Where(d => d.Id == u.DepartmentId).Select(d => d.Name).FirstOrDefaultAsync();
+        return ToInfo(u) with { DepartmentName = dept };
+    }
+
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
@@ -43,7 +50,7 @@ public class AuthController : ControllerBase
             throw new ApiException(401, "E-posta veya şifre hatalı.");
         }
 
-        return new LoginResponse(_tokens.Create(user), ToInfo(user));
+        return new LoginResponse(_tokens.Create(user), await InfoAsync(user));
     }
 
     [HttpGet("me")]
@@ -51,7 +58,7 @@ public class AuthController : ControllerBase
     public async Task<UserInfo> Me()
     {
         var user = await _db.Users.FindAsync(User.UserId()) ?? throw new ApiException(401, "Oturum bulunamadı.");
-        return ToInfo(user);
+        return await InfoAsync(user);
     }
 
     /// <summary>Şifre değiştirir ve güncel bilgilerle yeni bir oturum anahtarı döner.</summary>
@@ -72,10 +79,34 @@ public class AuthController : ControllerBase
         user.MustChangePassword = false;
         await _db.SaveChangesAsync();
         await _audit.LogAsync(AuditActions.PasswordChanged, "User", user.Id.ToString(), null, null, null, user.DepartmentId);
-        return new LoginResponse(_tokens.Create(user), ToInfo(user));
+        return new LoginResponse(_tokens.Create(user), await InfoAsync(user));
     }
 
     /// <summary>Şifremi unuttum: yönetici onayına düşen bir talep oluşturur.</summary>
+    /// <summary>
+    /// [ROLLER] Kullanıcı kendi e-posta adresini (giriş adı) değiştirir. Mevcut şifre doğrulanır, adres başka hesapta kullanılıyorsa
+    /// reddedilir; değişiklik denetim kaydına yazılır ve güncel bilgilerle yeni oturum anahtarı döner.
+    /// </summary>
+    [HttpPut("email")]
+    [Authorize]
+    public async Task<LoginResponse> ChangeEmail(ChangeEmailRequest req)
+    {
+        var user = await _db.Users.FindAsync(User.UserId()) ?? throw new ApiException(401, "Oturum bulunamadı.");
+        if (!BCrypt.Net.BCrypt.Verify(req.CurrentPassword ?? "", user.PasswordHash))
+            throw ApiException.BadRequest("Mevcut şifreniz hatalı.");
+        var email = (req.NewEmail ?? "").Trim().ToLowerInvariant();
+        if (email.Length > 200 || !System.Text.RegularExpressions.Regex.IsMatch(email, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+            throw ApiException.BadRequest("Geçerli bir e-posta adresi girin.");
+        if (email == user.Email) throw ApiException.BadRequest("Yeni adres mevcut adresinizle aynı.");
+        if (await _db.Users.AnyAsync(u => u.Email == email && u.Id != user.Id))
+            throw new ApiException(409, "Bu e-posta adresi başka bir hesapta kullanılıyor.");
+        var before = user.Email;
+        user.Email = email;
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.UserUpdated, "User", user.Id.ToString(), new { Email = before }, new { Email = email }, "Kullanıcı kendi e-posta adresini değiştirdi", user.DepartmentId);
+        return new LoginResponse(_tokens.Create(user), await InfoAsync(user));
+    }
+
     [HttpPost("forgot-password")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]

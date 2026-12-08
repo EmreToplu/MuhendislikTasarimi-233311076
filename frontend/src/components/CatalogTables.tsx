@@ -1,4 +1,4 @@
-// [ROLLER] Bölüm ders kataloğu tablosu (dekanlık "Ders kataloğu" penceresi ve Bölüm Yönetimi "Bologna'dan dersleri getir" sekmesi).
+// [ROLLER] Bölüm ders kataloğu tablosu (dekanlık "Ders kataloğu" penceresi ve Bölüm Yönetimi "Dersleri Güncelle" bölümü).
 // Ders adına tıklayınca dersin Bologna öğrenim çıktıları açılır; onEdit verilirse satırda "Düzenle" düğmesi çıkar.
 import { Fragment, useState } from "react";
 import type { CatalogCourse, DepartmentCatalog } from "../api/rolesTypes";
@@ -15,7 +15,10 @@ export function CatalogInfo({ catalog, showSource = false }: { catalog: Departme
   );
 }
 
-/** Dersleri müfredat dönemine göre gruplar. */
+/**
+ * Dersleri müfredat dönemine göre gruplar. Satıra tıklayınca dersin öğrenim çıktıları açılır (birden fazla ders açık kalabilir);
+ * açık dersin satırı turuncu olur, kapatınca eski haline döner.
+ */
 export function CatalogTables({ catalog, emptyText, onEdit }: { catalog: DepartmentCatalog; emptyText: string; onEdit?: (c: CatalogCourse) => void }) {
   const [open, setOpen] = useState<Set<number>>(new Set());
   const toggle = (id: number) => setOpen((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -23,72 +26,73 @@ export function CatalogTables({ catalog, emptyText, onEdit }: { catalog: Departm
   const semesters = Array.from(new Set(rows.map((r) => r.curriculumSemester))).sort((a, b) => a - b);
   if (rows.length === 0) return <p className="py-6 text-center text-stone-500">{emptyText}</p>;
   const cols = onEdit ? 7 : 6;
-  const allOpen = rows.length > 0 && rows.every((r) => open.has(r.id));
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <button className={allOpen ? "btn-primary btn-sm" : "btn btn-sm bg-stone-200 text-stone-700 hover:bg-stone-300"}
-          onClick={() => setOpen(allOpen ? new Set() : new Set(rows.map((r) => r.id)))}>
-          {allOpen ? "Tüm çıktıları kapat" : "Tüm çıktıları aç"}
-        </button>
-      </div>
-      {semesters.map((s) => (
-        <div key={s}>
-          <div className="mb-1 text-sm font-semibold text-stone-700">{s}. dönem</div>
-          <div className="card overflow-x-auto p-0">
-            {/* Tüm dönem tablolarında sütunlar aynı hizada: sabit düzen + aynı sütun genişlikleri */}
-            <table className="table table-fixed">
-              <colgroup>
-                <col className="w-[9%]" />
-                <col className={onEdit ? "w-[33%]" : "w-[43%]"} />
-                <col className="w-[6%]" />
-                <col className="w-[9%]" />
-                <col className="w-[27%]" />
-                <col className="w-[6%]" />
-                {onEdit && <col className="w-[10%]" />}
-              </colgroup>
-              <thead><tr><th>Kod</th><th>Ders adı</th><th>AKTS</th><th>Tür</th><th>Koordinatör</th><th>Çıktı</th>{onEdit && <th />}</tr></thead>
-              <tbody>
-                {rows.filter((r) => r.curriculumSemester === s).map((r) => (
-                  <Fragment key={r.id}>
-                    <tr>
-                      <td className="font-mono text-xs">{r.code}</td>
-                      <td>
-                        <button className="text-left hover:underline" onClick={() => toggle(r.id)} aria-expanded={open.has(r.id)}>
-                          <span className="mr-1 inline-block w-3 text-stone-400">{open.has(r.id) ? "▾" : "▸"}</span>{r.name}
-                        </button>
-                        {r.isEdited && <span className="badge ml-2 bg-amber-50 text-amber-700" title="Bölüm başkanı elle düzenledi; yeniden aktarımda korunur">Düzenlendi</span>}
-                      </td>
-                      <td>{r.ects}</td>
-                      <td>{r.courseType}</td>
-                      <td className="truncate text-xs" title={r.coordinator}>{r.coordinator}</td>
-                      <td>{r.outcomes.length > 0 ? r.outcomes.length : <span className="text-xs text-stone-400">yok</span>}</td>
-                      {onEdit && <td className="text-right"><button className="btn-outline btn-sm" onClick={() => onEdit(r)}>Düzenle</button></td>}
-                    </tr>
-                    {open.has(r.id) && (
-                      <tr>
-                        <td colSpan={cols} className="bg-stone-50">
-                          {r.outcomes.length === 0 ? <span className="text-xs text-stone-500">Bu ders için öğrenim çıktısı yok.</span> : (
-                            <ul className="space-y-1 py-1 text-sm">
-                              {r.outcomes.map((o) => (
-                                <li key={o.code} className="flex gap-3">
-                                  <span className="w-20 shrink-0 font-mono text-xs text-brand-dark">{o.code}</span>
-                                  <span className="flex-1">{o.description}</span>
-                                  {o.contribution && <span className="shrink-0 text-xs text-stone-500">{o.contribution}</span>}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ))}
+    <div className="space-y-8">
+      {semesters.map((s) => {
+        const list = rows.filter((r) => r.curriculumSemester === s);
+        return (
+          <section key={s}>
+            <div className="mb-2 flex items-baseline gap-3 border-l-4 border-orange-500 pl-3">
+              <h3 className="text-lg font-semibold text-stone-900">{s}. dönem</h3>
+              <span className="text-sm text-stone-500">{list.length} ders</span>
+            </div>
+            <div className="card overflow-x-auto p-0">
+              {/* Tüm dönem tablolarında sütunlar aynı hizada: sabit düzen + aynı sütun genişlikleri */}
+              <table className="table table-fixed">
+                <colgroup>
+                  <col className="w-[9%]" />
+                  <col className={onEdit ? "w-[33%]" : "w-[43%]"} />
+                  <col className="w-[6%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[27%]" />
+                  <col className="w-[6%]" />
+                  {onEdit && <col className="w-[10%]" />}
+                </colgroup>
+                <thead><tr><th>Kod</th><th>Ders adı</th><th>AKTS</th><th>Tür</th><th>Koordinatör</th><th>Çıktı</th>{onEdit && <th />}</tr></thead>
+                <tbody>
+                  {list.map((r) => {
+                    const on = open.has(r.id);
+                    return (
+                      <Fragment key={r.id}>
+                        <tr onClick={() => toggle(r.id)} aria-expanded={on} title={on ? "Çıktıları gizle" : "Öğrenim çıktılarını göster"}
+                          className={`cursor-pointer transition ${on ? "bg-orange-500 text-white hover:bg-orange-500 [&>td]:text-white" : "hover:bg-orange-50"}`}>
+                          <td className="font-mono text-xs">{r.code}</td>
+                          <td>
+                            {r.name}
+                            {r.isEdited && <span className={`badge ml-2 ${on ? "bg-white/20 text-white" : "bg-amber-50 text-amber-700"}`} title="Bölüm başkanı elle düzenledi; yeniden aktarımda korunur">Düzenlendi</span>}
+                          </td>
+                          <td>{r.ects}</td>
+                          <td>{r.courseType}</td>
+                          <td className="truncate text-xs" title={r.coordinator}>{r.coordinator}</td>
+                          <td>{r.outcomes.length > 0 ? r.outcomes.length : <span className={`text-xs ${on ? "text-white" : "text-stone-400"}`}>yok</span>}</td>
+                          {onEdit && <td className="text-right"><button className="btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); onEdit(r); }}>Düzenle</button></td>}
+                        </tr>
+                        {on && (
+                          <tr>
+                            <td colSpan={cols} className="bg-orange-50/60">
+                              {r.outcomes.length === 0 ? <span className="text-xs text-stone-500">Bu ders için öğrenim çıktısı yok.</span> : (
+                                <ul className="space-y-1 py-1 text-sm">
+                                  {r.outcomes.map((o) => (
+                                    <li key={o.code} className="flex gap-3">
+                                      <span className="w-20 shrink-0 font-mono text-xs text-orange-700">{o.code}</span>
+                                      <span className="flex-1">{o.description}</span>
+                                      {o.contribution && <span className="shrink-0 text-xs text-stone-500">{o.contribution}</span>}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Course } from "../api/types";
-import { CourseFormModal } from "../components/CourseFormModal";
 import { ErrorText, PageHeader, Spinner } from "../components/ui";
 import type { Semester } from "../api/types";
 import { currentAcademicYear, examTypeLabel, semesterLabel } from "../lib/labels";
@@ -25,7 +24,6 @@ const ALL = "all";
 export default function DashboardPage() {
   const [year, setYear] = useState(currentAcademicYear());
   const allYears = year === ALL;
-  const [newOpen, setNewOpen] = useState(false);
   // Dönem filtresi (Tümü / Güz / Bahar / Yaz); tarayıcıda hatırlanır
   const [sem, setSemState] = useState<Semester | "all">(readSem);
   const setSem = (v: Semester | "all") => {
@@ -62,7 +60,6 @@ export default function DashboardPage() {
                 <option key={y} value={y}>{y} Akademik Yılı</option>
               ))}
             </select>
-            <button className="btn-gold" onClick={() => setNewOpen(true)}>+ Yeni Ders Ekle</button>
           </>
         }
       />
@@ -94,7 +91,7 @@ export default function DashboardPage() {
       ) : courses.data!.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 px-6 py-16 text-center">
           <p className="text-stone-600">{yearText} henüz dersiniz yok.</p>
-          <button className="btn-gold" onClick={() => setNewOpen(true)}>+ Yeni Ders Ekle</button>
+          <p className="text-sm text-stone-500">Dersleri bölüm başkanı açar ve öğretim elemanlarını atar; atandığınız dersler burada görünür.</p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
@@ -109,12 +106,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <CourseFormModal open={newOpen} onClose={() => setNewOpen(false)} year={allYears ? currentAcademicYear() : year}
-        onSaved={(c) => {
-          // yeni ders başka yıl/dönemdeyse panoda onu göster
-          if (!allYears && c.academicYear !== year) setYear(c.academicYear);
-          if (sem !== "all" && c.semester !== sem) setSem(c.semester);
-        }} />
     </div>
   );
 }

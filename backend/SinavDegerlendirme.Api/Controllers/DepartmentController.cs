@@ -171,6 +171,7 @@ public class DepartmentController : ControllerBase
         Semester? sem = Enum.TryParse<Semester>(semester, true, out var sv) ? sv : null;
         if (sem != null) courses = courses.Where(c => c.Semester == sem).ToList();
 
+        var closed = await ClosedTermsAsync(dept.Id);
         var courseDtos = courses.OrderByDescending(c => c.AcademicYear).ThenBy(c => c.Semester).ThenBy(c => c.Code).Select(c => new DeptCourseDto(
             c.Id, c.Code, c.Name, c.AcademicYear, c.Semester, c.ClassLevel,
             c.Instructors.OrderBy(i => i.Role).ThenBy(i => i.User.FullName).Select(i => new DeptInstructorDto(i.UserId, i.User.DisplayName, i.User.Email, i.Role)).ToList(),
@@ -180,14 +181,17 @@ public class DepartmentController : ControllerBase
                 double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
                 return new DeptExamDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg);
             }).ToList(),
-            TermService.CanEvaluate(c.Exams))).ToList();
+            TermService.CanEvaluate(c.Exams), c.CurriculumSemester, closed.Contains((c.AcademicYear, c.Semester)))).ToList();
 
         var people = (await _db.Users.Where(u => u.IsActive && u.DepartmentId == dept.Id && u.Role != UserRole.Dean).OrderBy(u => u.FullName).ToListAsync())
             .Select(u => new DeptPersonDto(u.Id, u.DisplayName, u.Email, u.Role)).ToList();
 
         var head = dept.HeadUserId != null ? await _db.Users.FirstOrDefaultAsync(u => u.Id == dept.HeadUserId) : null;
         var deptDto = new DepartmentDto(dept.Id, dept.FacultyId, dept.Name, dept.Code, dept.HeadUserId, head?.DisplayName, courseDtos.Count, people.Count);
-        var pending = s.Role == UserRole.DepartmentHead && !all ? await PendingAsync(dept.Id, year, sem, courses) : new List<DeptCatalogPendingDto>();
+        // "Tümü"de açılmamış katalog dersleri içinde bulunulan yıl için listelenir
+        var pending = s.Role == UserRole.DepartmentHead
+            ? await PendingAsync(dept.Id, all ? CoursesController.CurrentAcademicYear() : year, all ? null : sem)
+            : new List<DeptCatalogPendingDto>();
         return new DeptOverviewDto(deptDto, dept.Faculty.Name, all ? "all" : year, years, courseDtos, people, s.Role == UserRole.DepartmentHead,
             sem?.ToString() ?? "all", pending, await TermOptionsAsync(dept.Id));
     }
@@ -220,10 +224,15 @@ public class DepartmentController : ControllerBase
     /// <summary>Güz döneminde tek, Bahar döneminde çift müfredat dönemindeki dersler okutulur; Yaz için katalogdan ders önerilmez.</summary>
     private static Semester? TermOf(int curriculumSemester) => curriculumSemester <= 0 ? null : curriculumSemester % 2 == 1 ? Semester.Guz : Semester.Bahar;
 
+    /// <summary>Bölümün dekanlıkça kapatılmış ya da arşivlenmiş dönemleri.</summary>
+    private async Task<HashSet<(string, Semester)>> ClosedTermsAsync(int deptId) =>
+        (await _db.AcademicTerms.AsNoTracking().Where(t => t.DepartmentId == deptId && t.Status != TermStatus.Open)
+            .Select(t => new { t.Year, t.Semester }).ToListAsync()).Select(t => (t.Year, t.Semester)).ToHashSet();
+
     /// <summary>Katalogda olup seçili yıl/dönemde açılmamış dersler; koordinatör adı bölüm hesaplarıyla eşleştirilir.</summary>
-    private async Task<List<DeptCatalogPendingDto>> PendingAsync(int deptId, string year, Semester? sem, List<Course>? yearCourses = null)
+    private async Task<List<DeptCatalogPendingDto>> PendingAsync(int deptId, string year, Semester? sem)
     {
-        yearCourses ??= await _db.Courses.Where(c => c.DepartmentId == deptId && c.AcademicYear == year).ToListAsync();
+        var closed = await ClosedTermsAsync(deptId);
         var opened = (await _db.Courses.Where(c => c.DepartmentId == deptId && c.AcademicYear == year).Select(c => new { c.Code, c.Semester }).ToListAsync())
             .Select(c => (c.Code.ToUpperInvariant(), c.Semester)).ToHashSet();
         var people = await _db.Users.AsNoTracking()
@@ -237,7 +246,7 @@ public class DepartmentController : ControllerBase
             {
                 var m = PersonNameMatcher.Match(x.c.Coordinator, people, u => u.FullName);
                 return new DeptCatalogPendingDto(x.c.Id, x.c.Code, x.c.Name, x.term!.Value, x.c.CurriculumSemester, x.c.Ects, x.c.CourseType,
-                    x.c.Coordinator, m?.Id, m?.DisplayName);
+                    x.c.Coordinator, m?.Id, m?.DisplayName, year, closed.Contains((year, x.term!.Value)));
             }).ToList();
     }
 
@@ -266,10 +275,36 @@ public class DepartmentController : ControllerBase
                  ?? throw ApiException.NotFound("Katalogda bu ders bulunamadı.");
         var year = CoursesController.NormalizeYear(req.Year ?? "");
         var course = await NewCourseFromCatalogAsync(dept, cc, year, req.Semester);
-        await ApplyInstructorsAsync(course, new SetCourseInstructorsRequest(req.UserIds, req.AssistantUserIds ?? new()), s);
+        await ApplyInstructorsAsync(course, new SetCourseInstructorsRequest(req.UserIds ?? new(), req.AssistantUserIds ?? new()), s, allowEmpty: true);
         await _db.SaveChangesAsync();
         await _audit.LogAsync(AuditActions.InstructorsAssigned, "Course", course.Id.ToString(), null,
             new { course.Code, course.AcademicYear, course.Semester, Responsible = req.UserIds, FromCatalog = true }, "Katalogdan ders açıldı", dept.Id);
+        return await CourseDtoAsync(course.Id);
+    }
+
+    /// <summary>
+    /// Bölüm başkanı: elle yeni ders açar (katalogda olmasa da). Dönem yarıyıldan çıkar: tek yarıyıl Güz, çift Bahar.
+    /// Öğretim elemanı ve yardımcı seçimi isteğe bağlıdır; seçilmezse ders "öğretim elemanı atanmamış" görünür.
+    /// </summary>
+    [HttpPost("courses")]
+    public async Task<DeptCourseDto> CreateCourse(CreateDeptCourseRequest req)
+    {
+        var dept = await EnsureHeadDepartmentAsync("Ders açmayı");
+        var s = (await _access.GetSubjectAsync(User))!.Value;
+        var year = CoursesController.NormalizeYear(string.IsNullOrWhiteSpace(req.Year) ? CoursesController.CurrentAcademicYear() : req.Year);
+        var code = (req.Code ?? "").Trim().ToUpperInvariant();
+        var name = (req.Name ?? "").Trim();
+        if (code.Length == 0 || code.Length > 20) throw ApiException.BadRequest("Ders kodu zorunludur (en fazla 20 karakter).");
+        if (name.Length == 0 || name.Length > 200) throw ApiException.BadRequest("Ders adı zorunludur (en fazla 200 karakter).");
+        if (req.CurriculumSemester is < 1 or > 12) throw ApiException.BadRequest("Yarıyıl 1 ile 12 arasında olmalıdır.");
+        if (req.Ects is { } e && (double.IsNaN(e) || e < 0 || e > 60)) throw ApiException.BadRequest("AKTS 0 ile 60 arasında olmalıdır.");
+        var cc = new DepartmentCatalogCourse { Code = code, Name = name, CurriculumSemester = req.CurriculumSemester, Ects = req.Ects ?? 0 };
+        var course = await NewCourseFromCatalogAsync(dept, cc, year, TermOf(req.CurriculumSemester)!.Value);
+        if (req.Ects == null) course.Ects = null;
+        await ApplyInstructorsAsync(course, new SetCourseInstructorsRequest(req.UserIds ?? new(), req.AssistantUserIds ?? new()), s, allowEmpty: true);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.InstructorsAssigned, "Course", course.Id.ToString(), null,
+            new { course.Code, course.Name, course.AcademicYear, course.Semester, course.CurriculumSemester, Responsible = req.UserIds }, "Bölüm başkanı ders açtı", dept.Id);
         return await CourseDtoAsync(course.Id);
     }
 
@@ -331,14 +366,14 @@ public class DepartmentController : ControllerBase
         return new DeptCourseDto(fresh.Id, fresh.Code, fresh.Name, fresh.AcademicYear, fresh.Semester, fresh.ClassLevel,
             fresh.Instructors.OrderBy(i => i.Role).ThenBy(i => i.User.FullName).Select(i => new DeptInstructorDto(i.UserId, i.User.DisplayName, i.User.Email, i.Role)).ToList(),
             fresh.Exams.OrderBy(e => e.Type).Select(e => new DeptExamDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, null)).ToList(),
-            TermService.CanEvaluate(fresh.Exams));
+            TermService.CanEvaluate(fresh.Exams), fresh.CurriculumSemester);
     }
 
     /// <summary>Sorumlu ve yardımcı atamasını doğrulayıp derse uygular (kaydetmez). Yeni (henüz kaydedilmemiş) derste de çalışır.</summary>
-    private async Task ApplyInstructorsAsync(Course course, SetCourseInstructorsRequest req, Subject s)
+    private async Task ApplyInstructorsAsync(Course course, SetCourseInstructorsRequest req, Subject s, bool allowEmpty = false)
     {
         var wanted = (req.UserIds ?? new()).Distinct().ToHashSet();
-        if (wanted.Count == 0) throw ApiException.BadRequest("Derse en az bir sorumlu öğretim elemanı atanmalıdır.");
+        if (wanted.Count == 0 && !allowEmpty) throw ApiException.BadRequest("Derse en az bir sorumlu öğretim elemanı atanmalıdır.");
         var users = await _db.Users.Where(u => wanted.Contains(u.Id)).ToListAsync();
         if (users.Count != wanted.Count) throw ApiException.BadRequest("Geçersiz kullanıcı seçimi.");
         // Derste zaten görevli olanlar korunabilir; yeni eklenenler kendi bölümünden, aktif ve ders verebilen kullanıcı olmalı

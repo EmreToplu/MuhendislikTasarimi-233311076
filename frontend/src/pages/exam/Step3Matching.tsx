@@ -70,6 +70,10 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
   const recordsById = useMemo(() => new Map(allRecords.map((r) => [r.id, r])), [allRecords]);
 
   const value = (row: MatchingRow) => (row.resultId in edits ? edits[row.resultId] : row.recordId);
+  // [SINAV] Hatalı (okunamayan/eksik/rakam dışı) numaralı optik kayıtları: elle bir öğrenciye atanır.
+  // orphanList bunları dışlar; bu yüzden ondan önce tanımlanmalı (önce kullanılınca 3. adım beyaz ekran veriyordu).
+  const invalidRecords = d.invalidRecords ?? [];
+  const invalidIds = new Set(invalidRecords.map((r) => r.id));
   const usedIds = new Set(d.students.map(value).filter((x): x is number => x != null));
   const originallyUnused = new Set(d.unusedRecords.map((r) => r.id));
   /** Seçim listelerinde sunulacak boştaki kayıtlar (şu anki seçimlere göre) */
@@ -94,9 +98,6 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
     setEdits((x) => Object.fromEntries(Object.entries(x).filter(([id]) => !suggestionIds.has(Number(id)))));
   const pendingSuggestions = suggestionRows.filter((r) => !approved(r)).length;
 
-  // [SINAV] Hatalı (okunamayan/eksik/rakam dışı) numaralı optik kayıtları: elle bir öğrenciye atanır
-  const invalidRecords = d.invalidRecords ?? [];
-  const invalidIds = new Set(invalidRecords.map((r) => r.id));
   const ownerOf = (recordId: number) => d.students.find((st) => value(st) === recordId);
   const assignable = d.students.filter((st) => value(st) == null);
   const assignInvalid = (recordId: number, resultId: number | null) =>

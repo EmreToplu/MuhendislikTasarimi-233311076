@@ -75,6 +75,15 @@ public class ExamsController : ControllerBase
     public async Task<AnswerKeyDto> GetAnswerKey(int id)
         => _exams.GetAnswerKey(await LoadAsync(id)) with { QuestionFiles = await _keyAi.ListFilesAsync(id) }; // [YZ]
 
+    /// <summary>Optik dosyanın satırları (satır sırasıyla); cevap anahtarı satırını elle seçmek için.</summary>
+    [HttpGet("optical-lines")]
+    public async Task<List<OpticalLineDto>> OpticalLines(int id)
+    {
+        var exam = await LoadAsync(id);
+        return exam.OpticalRecords.OrderBy(r => r.LineNo)
+            .Select(r => new OpticalLineDto(r.LineNo, r.StudentNoRaw, r.NameRaw, r.ExamTypeCode, r.Booklet, r.Answers, r.IsAnswerKey)).ToList();
+    }
+
     [HttpPut("answer-key")]
     public async Task<IActionResult> SaveAnswerKey(int id, SaveAnswerKeyRequest req)
     {

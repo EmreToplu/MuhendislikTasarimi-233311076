@@ -6,7 +6,11 @@ namespace SinavDegerlendirme.Api.Dtos;
 // ---------------------------------------------------------------- Kimlik
 public record LoginRequest(string Email, string Password);
 public record UserInfo(int Id, string FullName, string Email, string StaffNo, string Title, UserRole Role, bool MustChangePassword,
-    int? DepartmentId = null /* [ROLLER] */);
+    int? DepartmentId = null /* [ROLLER] */, string? DepartmentName = null);
+/// <summary>Kullanıcının kendi e-posta adresini değiştirmesi (mevcut şifreyle doğrulanır).</summary>
+public record ChangeEmailRequest(string? NewEmail, string? CurrentPassword);
+/// <summary>2. adım "Optikten seç" penceresi: optik dosyanın ayrıştırılmış satırları (IsAnswerKey: otomatik bulunan anahtar satırı).</summary>
+public record OpticalLineDto(int LineNo, string StudentNo, string Name, string ExamType, string Booklet, string Answers, bool IsAnswerKey);
 public record LoginResponse(string Token, UserInfo User);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public record ForgotPasswordRequest(string Email);

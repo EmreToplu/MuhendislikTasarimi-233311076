@@ -23,6 +23,7 @@ export interface UserInfo {
   role: UserRole;
   mustChangePassword: boolean;
   departmentId?: number | null; // [ROLLER]
+  departmentName?: string | null;
 }
 export interface LoginResponse { token: string; user: UserInfo }
 

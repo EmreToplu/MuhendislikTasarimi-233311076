@@ -159,7 +159,7 @@ function CatalogModal({ dept, onClose }: { dept: Department; onClose: () => void
         <div className="space-y-4">
           <CatalogInfo catalog={cat.data} showSource />
           <CatalogTables catalog={cat.data}
-            emptyText={cat.data.bolognaUrl ? "Katalog boş. Bölüm başkanı Bölüm Yönetimi'nden Bologna'dan dersleri getirdiğinde burada listelenir." : "Bu bölüm için Bologna adresi kayıtlı değil. Bölümü düzenleyip adresi girin."} />
+            emptyText={cat.data.bolognaUrl ? "Katalog boş. Bölüm başkanı Bölüm Yönetimi > Dersleri Güncelle'den dersleri getirdiğinde burada listelenir." : "Bu bölüm için Bologna adresi kayıtlı değil. Bölümü düzenleyip adresi girin."} />
         </div>
       )}
     </Modal>

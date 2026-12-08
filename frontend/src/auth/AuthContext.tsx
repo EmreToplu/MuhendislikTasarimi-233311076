@@ -8,6 +8,7 @@ interface AuthState {
   loading: boolean;
   login: (email: string, password: string) => Promise<UserInfo>;
   changePassword: (current: string, next: string) => Promise<UserInfo>;
+  changeEmail: (newEmail: string, currentPassword: string) => Promise<UserInfo>;
   refreshUser: () => Promise<void>;
   logout: () => void;
 }
@@ -52,6 +53,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   };
 
+  const changeEmail = async (newEmail: string, currentPassword: string) => {
+    const res = await api.put<LoginResponse>("/auth/email", { newEmail, currentPassword });
+    setToken(res.token);
+    setUser(res.user);
+    return res.user;
+  };
+
   const refreshUser = async () => {
     try {
       setUser(await api.get<UserInfo>("/auth/me"));
@@ -61,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, changePassword, refreshUser, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, loading, login, changePassword, changeEmail, refreshUser, logout }}>{children}</AuthContext.Provider>
   );
 }
 
