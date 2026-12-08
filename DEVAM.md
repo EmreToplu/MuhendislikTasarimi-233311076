@@ -333,4 +333,12 @@ proje/
 - **Doğrulama yöntemi (bu sohbette kullanılan):** bulutta `npm ci` + `npx tsc --noEmit`; `dotnet test`; arayüz ekranları sahte veriyle (api.get'i taklit eden küçük önizleme sayfası + Vite + Playwright/Chromium) ekran görüntüsü/PDF alınarak; Excel çıktısı yerel PostgreSQL'e örnek veri yükleyip `ExcelReportService` ile üretilip LibreOffice'le PDF'e çevrilerek. Kullanıcının bilgisayarında `npm install` çalıştırılmamalı (kullanıcı durdurdu).
 - **Dosya düzenleme:** kullanıcının klasöründeki dosyalar doğrudan (cihaz kabuğu) düzenlenir; Windows dosyaları LF satır sonlu.
 - **Kullanıcı beklentisi:** işleri kullanıcıyı uğraştırmadan yapmak; anlaşılmayan yer varsa önce sormak.
+- **Yeni sohbette çalışma ortamı (her sohbet kendi bulut ortamında başlar, araçlar kurulu gelmez):**
+  1. Depo: GitHub deposunu push izniyle ekle (`EmreToplu/MuhendislikTasarimi-233311076`, izin istenince kullanıcı onaylar) ve klonla. Klasördeki dosyalar git değil; değişiklik önce depoda yapılır, sonra klasöre kopyalanır.
+  2. .NET 8 SDK: `curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh && bash /tmp/di.sh --channel 8.0 --install-dir /home/claude/dotnet`, sonra `export DOTNET_ROOT=/home/claude/dotnet PATH=/home/claude/dotnet:$PATH`.
+  3. PostgreSQL 16 (kabul testi ve gerçek veritabanı denemeleri için): `sudo apt-get install -y postgresql` (yoksa), `sudo service postgresql start`, `postgres` kullanıcısının şifresi `postgres`.
+  4. Arayüz: `frontend` içinde `npm ci`; ekran denemesi için `npx playwright install chromium`.
+  5. Her işten önce/sonra: `dotnet build`, `dotnet test backend/SinavDegerlendirme.Tests`, `npx tsc --noEmit`, gerekirse `tests/kabul/kabul_testleri.py` (boş veritabanıyla, 9/9 beklenir). Hepsi geçmeden "bitti" denmez; çalıştırılamayan adım kullanıcıya açıkça söylenir.
+  6. Commit yalnızca Emre Toplu adına (`git -c user.name="Emre Toplu" -c user.email="topluemre@outlook.com" commit`), sonra `main`'e push, sonra değişen dosyalar klasöre kopyalanır ve bu dosya güncellenir.
+  7. Aynı anda iki sohbet aynı klasörde çalışıyorsa: işe başlamadan klasördeki dosyaları depodakiyle karşılaştır; diğer sohbetin değişikliklerini ezme.
 - **DEVAM.md:** her işten sonra gerekiyorsa güncellenecek (hem klasördeki dosya hem Claude projesindeki `claude/DEVAM.md`).
