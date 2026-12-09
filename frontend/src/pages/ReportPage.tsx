@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { usePageTour } from "../components/Tour";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
@@ -25,6 +26,7 @@ const isMultiKey = (q: QuestionStat) => q.correctAnswer.length > 1 && !isVoided(
 
 /** Sınav sonuç raporu */
 export default function ReportPage() {
+  usePageTour("rapor");
   const { examId } = useParams();
   const report = useQuery({ queryKey: ["report", examId], queryFn: () => api.get<Report>(`/exams/${examId}/report`), staleTime: 0 });
   const [booklet, setBooklet] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export default function ReportPage() {
           <h1>{examHeading(e)} Sonuç Raporu</h1>
           <p className="mt-1 text-sm text-stone-500">{e.courseCode} · {e.courseName} · {e.academicYear} · {methodLabel[e.method]} · {e.questionCount} soru</p>
         </div>
-        <div className="no-print flex gap-2">
+        <div data-tour="rapor-islemler" className="no-print flex gap-2">
           <button className="btn-outline" onClick={() => window.print()}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
               <path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" />
@@ -81,7 +83,7 @@ export default function ReportPage() {
       </div>
 
       {/* Özet */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 print:grid-cols-5 print:gap-2">
+      <div data-tour="rapor-kutular" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 print:grid-cols-5 print:gap-2">
         <StatTile label="Sınava katılan" value={s.count} sub={`/${total}`} />
         <StatTile label="Ortalama" value={fmt(s.mean)} />
         <StatTile label="Medyan" value={fmt(s.median)} />
@@ -94,13 +96,13 @@ export default function ReportPage() {
       {r!.class && <ClassSummaryTiles c={r!.class} />}
 
       {/* Yapay zekâ ile kısa sınav analizi */}
-      <AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} canWrite={r!.canWrite ?? true} />
+      <div data-tour="rapor-analiz"><AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} canWrite={r!.canWrite ?? true} /></div>
 
       {/* [RAPOR] harf notu ve başarı dağılımı */}
       {r!.class && <LetterDistribution c={r!.class} />}
 
       {/* Grafikler yan yana */}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
+      <div data-tour="rapor-grafik" className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
         <section className="card p-5">
           <h2>Puan dağılımı</h2>
           <p className="text-xs text-stone-500">Öğrencilerin hangi puan aralığında yığıldığı</p>
@@ -380,7 +382,7 @@ function StudentCompare({ students, selected, onChange, mc, onHistory }: {
   };
 
   return (
-    <section className="card p-5">
+    <section data-tour="rapor-ogrenci" className="card p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2>Öğrenci bazında inceleme</h2>

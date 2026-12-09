@@ -178,7 +178,7 @@ function Matching({ exam, d, onDone, onBack }: StepProps & { d: MatchingData }) 
         Sınıf listesindeki her öğrenci, optik kaydıyla öğrenci numarasından otomatik eşleştirildi. Numarası birebir tutmayan (şüpheli) eşleşmeler onayınız olmadan birleştirilmez.
       </StepHeader>
 
-      <div className="mt-6">
+      <div data-tour="eslesme" className="mt-6">
         {allGood ? (
           <Alert kind="success"><b>Tüm öğrenciler eşleşti ({matchedCount}/{d.totalStudents}).</b></Alert>
         ) : (

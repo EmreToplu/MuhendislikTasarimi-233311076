@@ -1,4 +1,5 @@
 // [RAPOR] Sürekli iyileştirme (MÜDEK): kararlaştırılan önlemler ve sonraki dönemdeki etkileri
+import { usePageTour } from "../components/Tour";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +22,7 @@ const toSave = (a: ImprovementAction, patch: Partial<SaveImprovement> = {}): Sav
 });
 
 export default function ImprovementPage() {
+  usePageTour("iyilestirme");
   const { courseId } = useParams();
   const qc = useQueryClient();
   const toast = useToast();
@@ -111,7 +113,7 @@ export default function ImprovementPage() {
         </section>
       )}
 
-      <section className="card p-5">
+      <section data-tour="iyilestirme-tablo" className="card p-5">
         <h2>Tüm kayıtlar</h2>
         {d.actions.length === 0 ? (
           <p className="mt-3 rounded-xl border border-dashed border-stone-200 py-8 text-center text-sm text-stone-400">

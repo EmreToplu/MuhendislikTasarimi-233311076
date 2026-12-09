@@ -148,7 +148,7 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
         <h1>{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-stone-500">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div data-tour="sayfa-islemler" className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }

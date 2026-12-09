@@ -1,4 +1,5 @@
 import { cloneElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { usePageTour } from "../components/Tour";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
@@ -25,6 +26,7 @@ type Filter = { kind: "all" } | { kind: "letter"; letter: string } | { kind: "pa
 
 /** Dönem Değerlendirme: vize + final/bütünleme → dönem puanı → harf notu. */
 export default function TermPage() {
+  usePageTour("donem");
   const { courseId } = useParams();
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => api.get<Course>(`/courses/${courseId}`) });
   const term = useQuery({ queryKey: ["term", courseId], queryFn: () => api.get<TermData>(`/courses/${courseId}/term`), staleTime: 0 });
@@ -225,7 +227,7 @@ export default function TermPage() {
       )}
 
       {/* Özet */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 print:grid-cols-4 print:gap-2">
+      <div data-tour="donem-kutular" className="grid grid-cols-2 gap-3 md:grid-cols-4 print:grid-cols-4 print:gap-2">
         <StatTile label="Toplam öğrenci" value={d.rows.length}
           hint={graded.length !== d.rows.length ? `${graded.length} öğrenciye harf notu verildi` : "Tümüne harf notu verildi"} />
         <StatTile label="Sınıf ortalaması (dönem puanı)" value={fmt(termScores.length ? termScores.reduce((a, b) => a + b, 0) / termScores.length : null)}
@@ -235,7 +237,7 @@ export default function TermPage() {
       </div>
 
       {/* Grafikler */}
-      <div className="grid gap-4 lg:grid-cols-3 print:grid-cols-3 print:gap-2">
+      <div data-tour="donem-grafik" className="grid gap-4 lg:grid-cols-3 print:grid-cols-3 print:gap-2">
         <ChartCard printing={printing} title="Sınav ortalamaları" hint="Sınava girenlerin ortalaması; dönem puanı karşılaştırma için">
           <BarChart data={examAverages} margin={{ top: 18, right: 4, left: -24, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke={GRID} />
@@ -284,7 +286,7 @@ export default function TermPage() {
       </div>
 
       {/* Tablo */}
-      <section className="card p-5 print:break-inside-auto print:border-0 print:p-0">
+      <section data-tour="donem-tablo" className="card p-5 print:break-inside-auto print:border-0 print:p-0">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="print:text-sm">Öğrenci notları</h2>

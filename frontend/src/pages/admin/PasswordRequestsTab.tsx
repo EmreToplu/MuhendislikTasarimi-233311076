@@ -40,7 +40,7 @@ export default function PasswordRequestsTab() {
   });
 
   return (
-    <div className="card p-6">
+    <div data-tour="sifre-talepler" className="card p-6">
       <h2>Şifre sıfırlama talepleri</h2>
       <p className="mt-1 text-sm text-stone-600">
         Onaylanan talepte <b>12 karakterlik rastgele bir geçici şifre</b> oluşturulur; kullanıcıya siz iletirsiniz. Kullanıcı şifresini değiştirene kadar Öğretim Elemanları listesindeki "Şifre bekliyor" etiketinden yeniden görebilirsiniz.

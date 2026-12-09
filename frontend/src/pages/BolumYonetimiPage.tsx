@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePageTour } from "../components/Tour";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { DeptOverview } from "../api/rolesTypes";
@@ -28,6 +29,7 @@ const TITLES: Record<string, string> = {
  */
 export default function BolumYonetimiPage() {
   const [sel, select] = useSideNavSelection("sd_bolum_section", IDS);
+  usePageTour(`bolum.${sel}`);
   // Dönem süzgeci: "" = içinde bulunulan dönem (sunucu seçer), "all" = tümü, "2026-2027|Guz" = o dönem
   const [term, setTerm] = useState<string>("");
   const [year, semester] = term === "all" ? ["all", ""] : term ? term.split("|") : ["", ""];

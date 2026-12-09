@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePageTour } from "../components/Tour";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -26,6 +27,7 @@ const usedWeight = (c: Course, parent: ExamType, exceptId?: number) =>
   componentsOf(c, parent).filter((e) => e.id !== exceptId).reduce((n, e) => n + (e.parentWeight ?? 0), 0);
 
 export default function CoursePage() {
+  usePageTour("ders");
   const { courseId } = useParams();
   const { user } = useAuth();
   const [startType, setStartType] = useState<ExamType | null>(null);   // ana sınav için yeni giriş (yöntem seçimi)
@@ -167,7 +169,7 @@ function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: 
       : { text: `Devam ediyor · Adım ${Math.min(exam.completedStep + 1, 5)}/5`, cls: "bg-amber-100 text-amber-800" };
 
   return (
-    <div className="card flex flex-col p-5">
+    <div data-tour="sinav-kart" className="card flex flex-col p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xl">{examTypeLabel[type]}</h2>
         <span className={`badge ${status.cls}`}>{status.text}</span>
@@ -205,12 +207,12 @@ function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: 
         {exam && !readOnly && (
           <button className="btn-outline" onClick={() => navigate(`/sinav/${exam.id}`)}>{exam.isCompleted ? "Sınavı düzenle" : "Girişe devam et"}</button>
         )}
-        {exam?.isCompleted && <button className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>}
+        {exam?.isCompleted && <button data-tour="sinav-analiz" className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>}
         {exam && !exam.isCompleted && !readOnly && (
           <button className="btn-danger" disabled={reset.pending} onClick={() => reset.ask(exam.id)}>{reset.pending ? "Sıfırlanıyor…" : "Girişi sıfırla"}</button>
         )}
         {!readOnly && (
-          <button className="rounded-lg py-1.5 text-sm font-medium text-orange-700 hover:bg-orange-50" onClick={onAddComponent}>+ Bileşen ekle</button>
+          <button data-tour="bilesen-ekle" className="rounded-lg py-1.5 text-sm font-medium text-orange-700 hover:bg-orange-50" onClick={onAddComponent}>+ Bileşen ekle</button>
         )}
       </div>
     </div>
@@ -320,7 +322,7 @@ function ComponentRow({ course, exam, readOnly }: { course: Course; exam: ExamSu
 function TermCard({ course }: { course: Course }) {
   const locked = !course.canEvaluateTerm;
   return (
-    <div className={`card flex flex-col p-5 ${locked ? "bg-stone-50" : "ring-2 ring-orange-300"}`}>
+    <div data-tour="donem-kart" className={`card flex flex-col p-5 ${locked ? "bg-stone-50" : "ring-2 ring-orange-300"}`}>
       <div className="flex items-center justify-between">
         <h2 className="text-xl">Dönem Değerlendirme</h2>
         <span className="text-xl" aria-hidden>{locked ? "🔒" : "📊"}</span>

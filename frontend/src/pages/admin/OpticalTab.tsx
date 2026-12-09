@@ -93,7 +93,7 @@ export default function OpticalTab() {
   return (
     <div className="space-y-5">
       {/* Kayıtlı formlar + form adı */}
-      <section className="card p-6">
+      <section data-tour="optik-formlar" className="card p-6">
         <div className="flex flex-wrap items-center gap-2">
           <span className="mr-1 text-xs font-medium text-stone-500">Kayıtlı formlar:</span>
           {layouts.data!.map((l) => (
@@ -121,7 +121,7 @@ export default function OpticalTab() {
                 <button className="btn-danger" disabled={remove.isPending} onClick={() => remove.mutate(form.id)}>Sil</button>
               </>
             )}
-            <button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
+            <button data-tour="optik-kaydet" className="btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
           </div>
         </div>
         {(saved || save.error || activate.error || remove.error) && (
@@ -133,7 +133,7 @@ export default function OpticalTab() {
       </section>
 
       {/* Canlı önizleme */}
-      <section className="card p-6">
+      <section data-tour="optik-onizleme" className="card p-6">
         <div className="text-center">
           <h3 className="text-lg font-semibold text-brand-dark">Canlı önizleme</h3>
           <p className="text-sm text-stone-500">
@@ -195,7 +195,7 @@ export default function OpticalTab() {
       </section>
 
       {/* Alanlar */}
-      <section>
+      <section data-tour="optik-alanlar">
         <div className="mb-3 px-1">
           <h3 className="font-semibold text-brand-dark">Alanlar</h3>
           <p className="text-xs text-stone-500">Sütun numaraları 1'den başlar; başlangıç ve bitiş dahildir. Kurum farklı bir optik form kullanmaya başlarsa yalnızca bu ayarlar güncellenir.</p>

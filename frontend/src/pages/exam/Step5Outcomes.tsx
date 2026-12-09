@@ -199,7 +199,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
               <b className="tabular-nums text-stone-800">{mappedCount}</b> / {questions.length} soru eşleşti
             </span>
           )}
-          <button className="btn-outline btn-sm gap-1.5" disabled={d.outcomes.length === 0 || !ai.enabled} onClick={() => setAutoOpen(true)}
+          <button data-tour="otomatik-eslestir" className="btn-outline btn-sm gap-1.5" disabled={d.outcomes.length === 0 || !ai.enabled} onClick={() => setAutoOpen(true)}
             title={!ai.enabled ? AI_DISABLED_TEXT : d.outcomes.length === 0 ? "Önce dersin öğrenme çıktılarını ekleyin" : "Sınav kitapçıklarını (Word) yükleyip soruları çıktılarla otomatik eşleştirin"}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-orange-500">
               <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
@@ -237,7 +237,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
         </div>
       )}
 
-      <div className="mt-4 space-y-3 select-none">
+      <div data-tour="cikti-kart" className="mt-4 space-y-3 select-none">
         {d.outcomes.map((o) => {
           const count = questions.filter((q) => map[q]?.[o.id]).length;
           return (
@@ -291,7 +291,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
         )}
 
         {/* Yeni çıktı */}
-        <form className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-stone-300 p-3"
+        <form data-tour="yeni-cikti" className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-stone-300 p-3"
           onSubmit={(e) => { e.preventDefault(); if (canAdd) add.mutate(); }}>
           <span className="px-1 text-sm font-medium text-stone-600">Yeni çıktı</span>
           <input className="input w-24" placeholder={`ÖÇ${d.outcomes.length + 1}`} value={code} onChange={(e) => setCode(e.target.value)} />

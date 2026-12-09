@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { usePageTour } from "../../components/Tour";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
@@ -48,6 +49,7 @@ export default function ExamWizardPage() {
   const qc = useQueryClient();
   const exam = useQuery({ queryKey: ["exam", examId], queryFn: () => api.get<Exam>(`/exams/${examId}`) });
   const [step, setStep] = useState<number | null>(null);
+  usePageTour(step ? `sinav.${step}` : null);
 
   // İlk açılışta kalınan adımdan devam et
   useEffect(() => {
@@ -87,7 +89,7 @@ export default function ExamWizardPage() {
           yeşil  = tamamlanmış adım (bakılıyorsa koyu yeşil)
           turuncu = açılmış en ileri adım
           gri    = henüz açılmamış */}
-      <ol className="mb-8 grid grid-cols-5 gap-2 rounded-2xl border border-stone-200/80 bg-white p-2">
+      <ol data-tour="sinav-adimlar" className="mb-8 grid grid-cols-5 gap-2 rounded-2xl border border-stone-200/80 bg-white p-2">
         {steps.map((s, i) => {
           const n = i + 1;
           const done = e.completedStep >= n;
@@ -143,7 +145,7 @@ export function StepFooter({ onBack, children, backDisabled }: { onBack?: () => 
       {onBack ? (
         <button className="btn-outline" onClick={onBack} disabled={backDisabled}>← Geri</button>
       ) : <span />}
-      <div className="flex gap-2">{children}</div>
+      <div data-tour="adim-ileri" className="flex gap-2">{children}</div>
     </div>
   );
 }

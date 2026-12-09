@@ -100,7 +100,7 @@ export default function TermsTab() {
             Her bölümün dönemi ayrı ayrı açılıp kapatılır. Kayıtsız dönemler varsayılan olarak açıktır. Birden fazla bölüm seçip toplu işlem yapabilirsiniz.
           </p>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
+        <div data-tour="donem-sec" className="flex flex-wrap items-end gap-3">
           <div>
             <label className="label">Akademik yıl</label>
             <select className="input w-auto" value={year} onChange={(e) => setYear(e.target.value)}>
@@ -121,7 +121,7 @@ export default function TermsTab() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 px-3 py-2">
+      <div data-tour="donem-toplu" className="flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 px-3 py-2">
         <span className="text-sm text-stone-600">{selected.size > 0 ? `${selected.size} bölüm seçili` : "Seçmek için bölüm satırına tıklayın"}</span>
         {rows.length > 0 && (
           <button className="text-sm font-medium text-orange-700 hover:underline"
@@ -145,7 +145,7 @@ export default function TermsTab() {
       )}
 
       {terms.isLoading ? <Spinner /> : terms.error ? <ErrorText error={terms.error} /> : (
-        <div className="overflow-x-auto">
+        <div data-tour="donem-tablo" className="overflow-x-auto">
           <table className="table">
             <thead>
               <tr>

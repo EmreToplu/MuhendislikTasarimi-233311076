@@ -70,7 +70,7 @@ export default function BackupsTab() {
 
       <div className="grid gap-4 lg:grid-cols-[20rem_1fr]">
         <div className="space-y-4">
-          <div className="card p-4">
+          <div data-tour="yedek-al" className="card p-4">
             <button className="btn-primary w-full" disabled={!d.available || create.isPending} onClick={() => create.mutate()}>
               {create.isPending ? "Yedek alınıyor…" : "Şimdi yedek al"}
             </button>
@@ -78,7 +78,7 @@ export default function BackupsTab() {
             <div className="mt-2"><ErrorText error={create.error} /></div>
           </div>
 
-          <div className="card space-y-3 p-4">
+          <div data-tour="yedek-yukle" className="card space-y-3 p-4">
             <h3>Dosyadan geri yükle</h3>
             <FileDrop label=".dump dosyası" accept=".dump" file={upload} onFile={setUpload} />
             <button
@@ -93,7 +93,7 @@ export default function BackupsTab() {
           <ScheduleCard schedule={d.schedule} next={d.nextBackupAt} onSaved={refresh} />
         </div>
 
-        <div className="card overflow-hidden">
+        <div data-tour="yedek-liste" className="card overflow-hidden">
           <div className="flex items-center justify-between border-b border-stone-200 px-5 py-3">
             <h3>Yedekler</h3>
             <span className="text-xs text-stone-500">{d.files.length} dosya</span>
@@ -161,7 +161,7 @@ function ScheduleCard({ schedule, next, onSaved }: { schedule: BackupSchedule; n
   const dirty = form.intervalHours !== schedule.intervalHours || form.time !== schedule.time || form.retentionDays !== schedule.retentionDays;
 
   return (
-    <div className="card space-y-3 p-4">
+    <div data-tour="yedek-oto" className="card space-y-3 p-4">
       <h3>Otomatik yedek</h3>
       <div className="grid grid-cols-2 gap-2">
         <label className="col-span-2 block text-sm">

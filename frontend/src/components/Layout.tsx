@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { isDeanRole, isDeptHead } from "../lib/labels"; // [ROLLER]
 import { Logo } from "./ui";
 import { Icon, useSideNavHost } from "./SideNav";
+import { TourButton, TourProvider } from "./Tour";
 
 export default function Layout() {
   const { user } = useAuth();
@@ -22,6 +23,7 @@ export default function Layout() {
 
   return (
     <nav.Provider value={nav.ctx}>
+    <TourProvider>
     <div className="flex min-h-screen flex-col">
       <header className="no-print sticky top-0 z-40 border-b border-stone-200/80 bg-white/90 backdrop-blur">
         <div className="flex h-16 items-center gap-6 px-4 lg:px-6">
@@ -48,14 +50,15 @@ export default function Layout() {
             <NavLink to="/panel" className={navCls}>Ders Panosu</NavLink>
           </nav>
 
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-3">
+            <TourButton />
             <ProfileMenu />
           </div>
         </div>
       </header>
 
       <div className="flex flex-1">
-        <aside ref={nav.setSlot} aria-hidden={!nav.active || !nav.open}
+        <aside data-tour="menu" ref={nav.setSlot} aria-hidden={!nav.active || !nav.open}
           className={`no-print sticky top-16 h-[calc(100vh-4rem)] shrink-0 overflow-y-auto overflow-x-hidden border-r border-stone-200/80 bg-white transition-[width] duration-200 ${
             nav.active && nav.open ? "w-64" : "w-0 border-r-0"
           }`} />
@@ -68,6 +71,7 @@ export default function Layout() {
         © {new Date().getFullYear()} Selçuk Üniversitesi · Sınav Değerlendirme Sistemi
       </footer>
     </div>
+    </TourProvider>
     </nav.Provider>
   );
 }

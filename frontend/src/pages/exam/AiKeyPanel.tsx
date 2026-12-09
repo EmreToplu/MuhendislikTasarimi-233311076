@@ -48,7 +48,7 @@ export default function AiKeyPanel({ examId, fileCount, multipleChoice, onApprov
   if (!ai.enabled) return <Alert kind="info">{AI_DISABLED_TEXT} Soru dosyasından anahtar çıkarma kullanılamaz; anahtarı elle girin.</Alert>;
 
   return (
-    <div className="rounded-2xl border border-orange-200 bg-orange-50/40 p-4">
+    <div data-tour="yz-anahtar-cikar" className="rounded-2xl border border-orange-200 bg-orange-50/40 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <button className="btn-gold" disabled={fileCount === 0 || parse.isPending} onClick={() => parse.mutate()}
           title={fileCount === 0 ? "1. adımda soru dosyası yüklenmemiş" : ""}>

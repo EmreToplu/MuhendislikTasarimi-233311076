@@ -38,7 +38,7 @@ export default function FacultyReportTab() {
         <p className="text-xs text-stone-500">
           {r ? <>{r.facultyName} · {r.year === "all" ? "Tüm yıllar" : r.year} · {r.semester ? semesterLabel[r.semester] : "Tüm dönemler"} · Rapor tarihi {new Date(r.reportDate).toLocaleDateString("tr-TR")}</> : "Fakültenin ve bölümlerin dönem bazında özeti."}
         </p>
-        <div className="flex flex-wrap gap-2">
+        <div data-tour="rapor-filtre" className="flex flex-wrap gap-2">
           <select className="input w-auto" value={year} onChange={(e) => setYear(e.target.value)} aria-label="Akademik yıl">
             <option value="all">Tüm yıllar</option>
             {yearOptions().map((y) => <option key={y} value={y}>{y} Akademik Yılı</option>)}
@@ -50,9 +50,9 @@ export default function FacultyReportTab() {
 
       {q.isLoading ? <Spinner /> : q.error ? <ErrorText error={q.error} /> : r && (
         <>
-          <OrgTotalsTiles t={r.totals} />
+          <div data-tour="rapor-ozet"><OrgTotalsTiles t={r.totals} /></div>
 
-          <div className="space-y-2">
+          <div data-tour="rapor-bolumler" className="space-y-2">
             <div className="flex items-center justify-between px-1">
               <h3 className="text-sm font-semibold text-stone-800">Bölümler <span className="font-normal text-stone-500">({r.departments.length})</span></h3>
               {r.departments.length > 0 && (

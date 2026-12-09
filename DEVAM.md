@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: optik satırı, YZ anahtar hatası, 5. adım dosyaları, 62. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: Nasıl kullanılır? turları, 63. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -306,6 +306,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - 4. adım: öğrenci adının yanındaki not değişikliği geçmişi düğmesi ve penceresi kaldırıldı (geçmiş sunucuda tutulmaya devam ediyor).
    - 5. adım "Sınav ile Otomatik Eşleştir": 1. adımda yüklenen soru dosyaları (bellekte, `QuestionFileStore`) varsa pencerenin 1. adımında listelenir, "Soruları Oku" dosya göndermeden çalışır. `POST auto-match/parse` dosya yoksa `AutoMatchService.ParseStoredAsync`: Word yerelde (`DocxQuestionParser`), PDF'teki sorular yapay zekâyla (`AnswerKeyAiService.ExtractQuestionsAsync`, özellik adı `soru_okuma`; uyarı "Sorular PDF'ten yapay zekâyla okundu"). Yeni uç `GET exams/{id}/question-files`. Dosyalar 12 saat sonra, sunucu yeniden başlayınca ya da sınav tamamlanınca düşer; o zaman eskisi gibi Word yüklenir.
    - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; sahte Gemini sunucusuyla cevapsız ve sorusuz yanıtlar, kayıtlı PDF ile 5. adım ayrıştırması API'den; optik satırın kaydedilip yeniden yüklemede aynı geldiği, satır seçme penceresi, 4. adım ve 5. adım penceresi Playwright ile.
+63. **"Nasıl kullanılır?" turları (09.12.2026):**
+   - Araştırmaya göre (Appcues, Userpilot, NN/g, WAI-ARIA dialog deseni): tur kullanıcı isteyince açılır, sayfa başına kısa (1–5 adım), vurgulanan öğenin çevresi karartılır, açıklama kutusu öğeyi kapatmaz, ilerleme noktaları ve "2/5", Geri/İleri/Bitir/Kapat, Esc kapatır, ← / → / Enter gezinir, kutu `role="dialog"` ve odak alır.
+   - `components/Tour.tsx`: `TourProvider` (Layout'ta), `usePageTour(id)` (sayfa turunu bildirir), `TourButton` (üst çubukta profilin solunda "Nasıl kullanılır?"; sayfanın turu yoksa görünmez; izlenmemiş sayfada turuncu nokta, `sd_tour_seen_<id>`). Vurgu: hedefin üstünde turuncu çerçeveli delik + `box-shadow 0 0 0 9999px` karartma; hedef ekran dışındaysa kaydırılır, konum her karede izlenir; kutu altta/üstte/yanda yer olan tarafa konur, ok hedefi gösterir. Hedefi sayfada olmayan adım atlanır (ör. tamamlanmamış sınavda "Analiz").
+   - İçerik `lib/tours.ts` (kısa cümleler, ayrıntı yok): Dekanlık 8 bölüm (`dekanlik.bolum|donem|raporlar|not|optik|yz|islem|yedek`), Bölüm Yönetimi 5 bölüm (`bolum.dersler|hesaplar|raporlar|sifre|bologna`), ders tarafı `panel`, `ders`, `sinav.1`–`sinav.5` (sihirbazın o anki adımı), `rapor`, `donem`, `iyilestirme`. Hedefler `data-tour="…"` işaretleri; ortak olanlar: `menu` (sol menü, Layout), `sayfa-islemler` (PageHeader düğmeleri), `adim-ileri` (StepFooter), `sinav-adimlar`.
+   - Yeni sayfa/öğe eklenince: `data-tour` işareti + `lib/tours.ts`'e adım. İşaret silinirse adım sessizce atlanır.
+   - Doğrulama: `tsc`, 295 birim testi (sunucu değişmedi, kabul testi yeniden çalıştırılmadı); Playwright ile 23 turun hepsi açıldı, her turun bütün hedefleri sayfada bulundu, Esc ile kapandı; ekran görüntüleriyle bakıldı.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

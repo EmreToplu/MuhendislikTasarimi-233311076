@@ -43,7 +43,7 @@ export default function AuditTab() {
         Kullanıcı, rol, şifre, yardımcı atama, dönem ve bölüm başkanı işlemleri ile başarısız giriş denemeleri burada saklanır.
       </p>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+      <div data-tour="islem-filtre" className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <div>
           <label className="label">Başlangıç tarihi</label>
           <input type="date" className="input" value={from} onChange={(e) => filter(() => setFrom(e.target.value))} />
@@ -78,7 +78,7 @@ export default function AuditTab() {
       <div className="mt-4"><ErrorText error={logs.error} /></div>
       {logs.isLoading ? <Spinner /> : (
         <>
-          <div className="mt-3 overflow-x-auto">
+          <div data-tour="islem-tablo" className="mt-3 overflow-x-auto">
             <table className="table">
               <thead>
                 <tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Varlık</th><th>Açıklama</th><th className="text-right">Ayrıntı</th></tr>

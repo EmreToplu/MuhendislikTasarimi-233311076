@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePageTour } from "../components/Tour";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -22,6 +23,7 @@ const ALL = "all";
 
 /** Ders Panosu: seçilen akademik yıla (ya da tüm yıllara) ait dersler kart hâlinde. */
 export default function DashboardPage() {
+  usePageTour("panel");
   const [year, setYear] = useState(currentAcademicYear());
   const allYears = year === ALL;
   // Dönem filtresi (Tümü / Güz / Bahar / Yaz); tarayıcıda hatırlanır
@@ -67,7 +69,7 @@ export default function DashboardPage() {
       {courses.data && courses.data.length > 0 && (
         <div className="mb-5 flex flex-wrap items-center gap-3">
           <span className="text-sm font-medium text-stone-600">Dönem</span>
-          <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5" role="tablist" aria-label="Dönem filtresi">
+          <div data-tour="panel-donem" className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5" role="tablist" aria-label="Dönem filtresi">
             {(["all", ...SEMESTERS] as const).map((s) => {
               const n = s === "all" ? courses.data!.length : courses.data!.filter((c) => c.semester === s).length;
               const active = sem === s;
@@ -99,7 +101,7 @@ export default function DashboardPage() {
           <button className="btn-outline btn-sm" onClick={() => setSem("all")}>Tüm dönemleri göster</button>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div data-tour="panel-dersler" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((c) => (
             <CourseCard key={c.id} course={c} />
           ))}

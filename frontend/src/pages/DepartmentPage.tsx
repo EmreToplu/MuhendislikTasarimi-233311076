@@ -60,14 +60,14 @@ export default function DepartmentPage({ embedded = false }: { embedded?: boolea
             )}
           </>);
         return embedded
-          ? <div className="mb-6 flex flex-wrap items-center justify-end gap-2">{actions}</div>
+          ? <div data-tour="bolum-rapor-yil" className="mb-6 flex flex-wrap items-center justify-end gap-2">{actions}</div>
           : <PageHeader title={o ? `Bölüm Raporları · ${o.department.name}` : "Bölüm Raporları"}
               subtitle={o ? `${o.facultyName}${o.department.headName ? ` · Bölüm başkanı: ${o.department.headName}` : ""}` : undefined}
               actions={actions} />;
       })()}
 
       {overview.isLoading ? <Spinner /> : overview.error ? <ErrorText error={overview.error} /> : o && <CoursesView overview={o} allowAssign={false} />}
-      {o && <DepartmentReportSection deptId={isHead ? null : deptId} year={o.year} />}
+      {o && <div data-tour="bolum-rapor"><DepartmentReportSection deptId={isHead ? null : deptId} year={o.year} /></div>}
     </div>
   );
 }
@@ -179,7 +179,7 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
         </div>
       )}
 
-      <div className="card overflow-x-auto p-0">
+      <div data-tour="ders-tablo" className="card overflow-x-auto p-0">
         <table className="table">
           <thead>
             <tr>

@@ -48,7 +48,7 @@ function AiKeysCard() {
   };
 
   return (
-    <div className="card space-y-4 p-5">
+    <div data-tour="yz-anahtar" className="card space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Gemini API anahtarları</h2>
@@ -126,7 +126,7 @@ export default function YzSettingsTab() {
   return (
     <div className="space-y-6">
       <AiKeysCard />
-      <div className="card space-y-4 p-5">
+      <div data-tour="yz-ayar" className="card space-y-4 p-5">
         <h2 className="text-lg font-semibold">Yapay Zekâ ve Çıktı Ayarları</h2>
         {!s.data!.geminiConfigured && <Alert kind="warning">Gemini anahtarı yapılandırılmamış.</Alert>}
         <label className="flex items-center gap-2 text-sm">
@@ -144,7 +144,7 @@ export default function YzSettingsTab() {
         <button className="btn-primary" disabled={!valid || save.isPending} onClick={() => save.mutate()}>Kaydet</button>
       </div>
 
-      <div className="card overflow-x-auto p-5">
+      <div data-tour="yz-gunluk" className="card overflow-x-auto p-5">
         <h3 className="mb-3 font-semibold">YZ istek günlüğü</h3>
         {log.isLoading ? <Spinner /> : (
           <table className="w-full text-sm">

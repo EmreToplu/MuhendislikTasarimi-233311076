@@ -247,7 +247,7 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
 
       {/* Araç çubuğu: solda bonus, sağda proje notu (aç-kapa) */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => setBonusOpen((o) => !o)}
+        <button data-tour="bonus" type="button" onClick={() => setBonusOpen((o) => !o)}
           className={bonusOpen ? "btn border border-orange-500 bg-orange-500 text-white hover:bg-orange-600" : "btn-outline"}>
           <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" /></svg>
           Bonus puan ekle
@@ -297,7 +297,7 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
         )}
       </div>
 
-      <div className="table-wrap mt-3 max-h-[62vh]">
+      <div data-tour="not-tablo" className="table-wrap mt-3 max-h-[62vh]">
         <table className="table">
           <thead>
             <tr>
@@ -490,7 +490,7 @@ function ProjectToggle({ examId, projects, open, setOpen, getReason }: {
   };
 
   return (
-    <button type="button" onClick={click} disabled={busy}
+    <button data-tour="proje-notu" type="button" onClick={click} disabled={busy}
       className={open ? "btn border border-orange-500 bg-orange-500 text-white hover:bg-orange-600" : "btn-outline"}>
       <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path fillRule="evenodd" clipRule="evenodd" d="M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.62a1.5 1.5 0 0 0-.44-1.06l-4.12-4.12A1.5 1.5 0 0 0 11.38 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Z" /></svg>
       {active.length > 0 ? `Proje notu · ${active.length}` : "Proje notu ekle"}

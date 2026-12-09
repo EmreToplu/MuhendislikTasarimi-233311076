@@ -63,10 +63,10 @@ export default function OrganizationTab() {
             kendi bölümünün derslerini salt-okuma görür ve bölümündeki derslere öğretim elemanı atar.
           </p>
         </div>
-        <button className="btn-gold" onClick={() => setEditing("new")}>+ Bölüm ekle</button>
+        <button data-tour="bolum-ekle" className="btn-gold" onClick={() => setEditing("new")}>+ Bölüm ekle</button>
       </div>
 
-      <div className="mt-4 flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50/60 px-4 py-3">
+      <div data-tour="fakulte" className="mt-4 flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50/60 px-4 py-3">
         <div>
           <div className="text-xs text-stone-500">Fakülte</div>
           <div className="font-semibold text-stone-900">{faculty.name} <span className="ml-1 font-mono text-xs text-stone-500">{faculty.code}</span></div>
@@ -74,7 +74,7 @@ export default function OrganizationTab() {
         <button className="btn-outline btn-sm" onClick={() => setFacultyEdit(true)}>Düzenle</button>
       </div>
 
-      <div className="mt-4 overflow-x-auto">
+      <div data-tour="bolum-tablo" className="mt-4 overflow-x-auto">
         <table className="table">
           <thead>
             <tr>
@@ -107,7 +107,7 @@ export default function OrganizationTab() {
                 <td>{d.headName ?? <span className="text-stone-400">Atanmadı</span>}</td>
                 <td>{d.courseCount}</td>
                 <td>{d.userCount}</td>
-                <td>
+                <td data-tour="bolum-islem">
                   <button className="btn-outline btn-sm" onClick={() => setCatalogFor(d)}>Ders kataloğu</button>
                 </td>
                 <td className="text-right">

@@ -72,7 +72,7 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
           : "Sınıf listesini (.xlsx) seçin ya da kutuya sürükleyip bırakın. Puanları 4. adımda soru soru gireceksiniz."}
       </StepHeader>
 
-      <div className={`mt-6 grid gap-4 ${isMc ? "md:grid-cols-2" : "max-w-xl"}`}>
+      <div data-tour="sinav-dosyalar" className={`mt-6 grid gap-4 ${isMc ? "md:grid-cols-2" : "max-w-xl"}`}>
         {isMc && (
           <FileDrop label="Optik dosyası" accept=".txt,.dat" file={optical} onFile={setOptical}
             hint="Optik okuyucu çıktısı (.txt)" existing={exam.opticalFileName} />
@@ -82,7 +82,7 @@ export default function Step1Upload({ exam, onDone }: StepProps) {
       </div>
 
       {/* [YZ] İsteğe bağlı soru dosyaları: 2. adımda YZ ile cevap anahtarı çıkarmak için (veritabanına kaydedilmez) */}
-      <div className={`mt-4 ${isMc ? "" : "max-w-xl"}`}>
+      <div data-tour="sinav-soru-dosya" className={`mt-4 ${isMc ? "" : "max-w-xl"}`}>
         <QuestionFilesDrop files={qFiles} onChange={setQFiles} />
       </div>
 

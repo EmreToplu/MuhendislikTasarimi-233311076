@@ -83,7 +83,7 @@ export default function DepartmentCatalogSection() {
   const pct = st && st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
   return (
     <section className="space-y-4">
-      <div className="card space-y-4 p-5">
+      <div data-tour="bologna-adres" className="card space-y-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2>Bölüm ders kataloğu</h2>
@@ -146,7 +146,7 @@ export default function DepartmentCatalogSection() {
       {q.isLoading ? <Spinner /> : q.error ? <ErrorText error={q.error} /> : c && (
         <>
           {!c.bolognaUrl && <Alert kind="info">Bu bölüm için Bologna adresi kayıtlı değil. Yukarıya bölümün Bologna "Dersler" sayfasının adresini girin.</Alert>}
-          <CatalogTables catalog={c} onEdit={setEditing} emptyText={'Katalog boş. "Dersleri Güncelle" düğmesine basın.'} />
+          <div data-tour="bologna-katalog"><CatalogTables catalog={c} onEdit={setEditing} emptyText={'Katalog boş. "Dersleri Güncelle" düğmesine basın.'} /></div>
         </>
       )}
       {editing && <CatalogCourseModal course={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); qc.invalidateQueries({ queryKey: ["dept-catalog"] }); }} />}

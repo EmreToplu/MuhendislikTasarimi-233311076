@@ -59,7 +59,7 @@ export default function UsersTab() {
         </div>
         <div className="flex gap-2">
           <input className="input w-56" placeholder="Ara…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button className="btn-gold" onClick={() => setCreating(true)}>+ Yeni kullanıcı ekle</button>
+          <button data-tour="kullanici-ekle" className="btn-gold" onClick={() => setCreating(true)}>+ Yeni kullanıcı ekle</button>
         </div>
       </div>
 
@@ -69,7 +69,7 @@ export default function UsersTab() {
         <ErrorText error={users.error || activate.error} />
       </div>
 
-      <div className="mt-3 overflow-x-auto">
+      <div data-tour="kullanici-tablo" className="mt-3 overflow-x-auto">
         <table className="table">
           <thead>
             <tr>

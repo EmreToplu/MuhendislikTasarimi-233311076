@@ -132,7 +132,7 @@ export default function GradingTab() {
 
   return (
     <div className="space-y-6">
-      <section className="card p-6">
+      <section data-tour="not-agirlik" className="card p-6">
         <h2>Sınav ağırlıkları</h2>
         <p className="mt-1 text-sm text-stone-600">Dönem sonu puanı = Vize × ağırlık + Final × ağırlık. Toplam 100 olmalıdır.</p>
         <div className="mt-4 grid max-w-2xl grid-cols-3 gap-4">
@@ -177,7 +177,7 @@ export default function GradingTab() {
         <div className="mt-3"><ErrorText error={saveWeights.error} /></div>
       </section>
 
-      <section className="card p-6">
+      <section data-tour="not-sema" className="card p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2>Notlandırma şemaları</h2>
@@ -216,7 +216,7 @@ export default function GradingTab() {
       </section>
 
       {/* [SINAV] Kural sürümleri: eski sürümler silinmez, arşivdeki dönemler kendi sürümüyle hesaplanır */}
-      <section className="card p-6">
+      <section data-tour="not-surum" className="card p-6">
         <h2>Kural sürümleri</h2>
         <p className="mt-1 text-sm text-stone-600">
           Ağırlık, harf aralığı ve bütünleme kuralı değişiklikleri yürürlük dönemiyle birlikte saklanır. Bir ders, kendi dönemindeki sürümle hesaplanır;
