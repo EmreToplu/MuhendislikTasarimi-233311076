@@ -493,7 +493,17 @@ public class ExamService
     // =====================================================================
     // 4) Not düzenleme
     // =====================================================================
-    public static ExamProjectDto ToProjectDto(ExamProject p) => new(p.Id, p.Name, p.Mode, p.Weight, p.IsActive, p.GetScores().Count);
+    public static ExamProjectDto ToProjectDto(ExamProject p) => new(p.Id, p.Name, p.Mode, p.Weight, p.IsActive, p.GetScores().Count, p.Kind);
+
+    /// <summary>
+    /// Bileşen (proje, ödev, uygulama, kısa sınav notu) sınıf listesi okunduktan sonra (1. adımdan itibaren) eklenebilir:
+    /// notlar öğrenci numarasıyla sınıf listesine eşlenir. Ders sayfasındaki sınav kartından ve 4. adımdan aynı kayıt kullanılır.
+    /// </summary>
+    private static void RequireClassList(Exam exam)
+    {
+        if (exam.CompletedStep < 1 || exam.Results.Count == 0)
+            throw ApiException.BadRequest("Bileşen notu eklemek için önce sınav girişinin 1. adımında sınıf listesini yükleyin.");
+    }
 
     public GradesDto GetGrades(Exam exam)
     {
@@ -727,9 +737,12 @@ public class ExamService
 
     /// <summary>Yeni proje notu: Excel (No, Ad Soyad, Proje Notu) + ad + yöntem + etki.</summary>
     public async Task<ProjectImportResultDto> AddProjectAsync(Exam exam, IFormFile file, string? name, ProjectMode mode, double weight,
-        string? reason = null, System.Security.Claims.ClaimsPrincipal? user = null)
+        string? reason = null, System.Security.Claims.ClaimsPrincipal? user = null, ExamType kind = ExamType.Proje)
     {
-        RequireStep(exam, 4);
+        RequireClassList(exam);
+        if (!ComponentMix.IsComponent(kind)) throw ApiException.BadRequest("Bileşen türü Proje, Ödev, Uygulama ya da Kısa Sınav olmalıdır.");
+        if (string.IsNullOrWhiteSpace(name)) throw ApiException.BadRequest("Bileşen adı zorunludur.");
+        if (name.Trim().Length > 80) throw ApiException.BadRequest("Bileşen adı en çok 80 karakter olabilir.");
         ValidateProject(exam, null, mode, weight, true);
         if (GradeChangeLogic.ReasonRequired(exam.CompletedStep) && string.IsNullOrWhiteSpace(reason))
             throw new ApiException(400, "Sınav tamamlandıktan sonra yapılan not değişikliği için gerekçe yazmalısınız.") { Code = "REASON_REQUIRED" };
@@ -750,7 +763,8 @@ public class ExamService
         var project = new ExamProject
         {
             ExamId = exam.Id,
-            Name = string.IsNullOrWhiteSpace(name) ? $"Proje {exam.Projects.Count + 1}" : name.Trim(),
+            Name = name.Trim(),
+            Kind = kind,
             Mode = mode,
             Weight = weight,
             IsActive = true,
@@ -766,7 +780,7 @@ public class ExamService
 
     public async Task<ExamProjectDto> UpdateProjectAsync(Exam exam, int projectId, SaveProjectRequest req, System.Security.Claims.ClaimsPrincipal? user = null)
     {
-        RequireStep(exam, 4);
+        RequireClassList(exam);
         var p = exam.Projects.FirstOrDefault(x => x.Id == projectId) ?? throw ApiException.NotFound("Proje bulunamadı.");
         ValidateProject(exam, projectId, req.Mode, req.Weight, req.IsActive);
         var before = $"{p.Mode}, etki {GradeChangeLogic.Num(p.Weight)}, {(p.IsActive ? "etkin" : "devre dışı")}";
@@ -785,7 +799,7 @@ public class ExamService
 
     public async Task DeleteProjectAsync(Exam exam, int projectId, string? reason = null, System.Security.Claims.ClaimsPrincipal? user = null)
     {
-        RequireStep(exam, 4);
+        RequireClassList(exam);
         var p = exam.Projects.FirstOrDefault(x => x.Id == projectId) ?? throw ApiException.NotFound("Proje bulunamadı.");
         await RecordProjectAsync(exam, p.Name, $"{p.Mode}, etki {GradeChangeLogic.Num(p.Weight)}", "silindi", reason, user);
         _db.ExamProjects.Remove(p);

@@ -116,10 +116,10 @@ public class ExamsController : ControllerBase
     // Proje notları (birden fazla olabilir)
     [HttpPost("projects")]
     public async Task<ProjectImportResultDto> AddProject(int id, IFormFile? file, [FromForm] string? name,
-        [FromForm] ProjectMode mode, [FromForm] double weight, [FromForm] string? reason = null)
+        [FromForm] ProjectMode mode, [FromForm] double weight, [FromForm] string? reason = null, [FromForm] ExamType? kind = null)
     {
         if (file == null || file.Length == 0) throw ApiException.BadRequest("Proje notu Excel dosyası seçilmelidir.");
-        return await _exams.AddProjectAsync(await LoadWritableAsync(id), file, name, mode, weight, reason, User); // [SINAV]
+        return await _exams.AddProjectAsync(await LoadWritableAsync(id), file, name, mode, weight, reason, User, kind ?? ExamType.Proje); // [SINAV]
     }
 
     [HttpPut("projects/{projectId:int}")]

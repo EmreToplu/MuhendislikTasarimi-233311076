@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Course, Exam, ExamMethod, ExamSummary, ExamType } from "../api/types";
-import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
+import { Alert, ErrorText, FileDrop, Modal, PageHeader, Spinner } from "../components/ui";
 import { CourseFormModal } from "../components/CourseFormModal";
 import { OutcomesModal } from "../components/OutcomesModal";
 import { AssistantsModal } from "../components/AssistantsModal"; // [ROLLER]
@@ -188,17 +188,7 @@ function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: 
           <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-stone-400">Bileşenler</div>
           <div className="divide-y divide-stone-100 rounded-xl border border-stone-200">
             {projects.map((p, i) => (
-              <div key={`p${i}`} className="flex items-center gap-2 px-3 py-2" title="Sınavın 4. adımında (Not Düzenleme) eklendi">
-                <span className="h-2 w-2 shrink-0 rounded-full bg-sky-400" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="break-words text-sm font-medium text-stone-900">{p.name || "Proje notu"}</span>
-                    <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 ring-1 ring-sky-200">Proje notu</span>
-                  </div>
-                  <div className="text-xs text-stone-500">{p.mode === "Include" ? "Sınav notuna dahil" : "Sınav notunun üzerine eklenir"} · 4. adımda</div>
-                </div>
-                <span className="text-sm font-semibold tabular-nums text-stone-800">%{fmt(p.weight, 0)}</span>
-              </div>
+              <ProjectComponentRow key={p.id ?? `p${i}`} course={course} exam={exam!} p={p} readOnly={readOnly} />
             ))}
             {comps.map((e) => <ComponentRow key={e.id} course={course} exam={e} readOnly={readOnly} />)}
           </div>
@@ -219,10 +209,44 @@ function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: 
         {exam && !exam.isCompleted && !readOnly && (
           <button className="btn-danger" disabled={reset.pending} onClick={() => reset.ask(exam.id)}>{reset.pending ? "Sıfırlanıyor…" : "Girişi sıfırla"}</button>
         )}
-        {!readOnly && compTotal < MAX_TOTAL && (
+        {!readOnly && (
           <button className="rounded-lg py-1.5 text-sm font-medium text-orange-700 hover:bg-orange-50" onClick={onAddComponent}>+ Bileşen ekle</button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Kartın bileşen listesindeki not bileşeni (proje, ödev, uygulama, kısa sınav notu). */
+function ProjectComponentRow({ course, exam, p, readOnly }: { course: Course; exam: ExamSummary; p: NonNullable<ExamSummary["projects"]>[number]; readOnly: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const kind = p.kind ?? "Proje";
+  const del = useMutation({
+    mutationFn: () => api.del(`/exams/${exam.id}/projects/${p.id}`),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["course", String(course.id)] }); qc.invalidateQueries({ queryKey: ["grades", exam.id] }); toast.success(`${p.name} silindi.`); },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const ask = async () => {
+    if (await confirm({ title: "Bileşen silinsin mi?", message: `"${p.name}" ve yüklenen notları silinecek.`, confirmText: "Sil", tone: "danger" })) del.mutate();
+  };
+  return (
+    <div className="flex items-center gap-2 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="break-words text-sm font-medium text-stone-900">{p.name}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${COMP_CHIPS[kind] ?? COMP_CHIPS.Proje}`}>{examTypeLabel[kind]}</span>
+        </div>
+        <div className="text-xs text-stone-500">
+          {p.mode === "Include" ? "Sınava dahil" : "Sınava ek olarak"} · etkisi {fmt(p.weight, 0)} puan{p.scoreCount ? ` · ${p.scoreCount} öğrenci` : ""}
+        </div>
+      </div>
+      {!readOnly && p.id && !exam.isCompleted && (
+        <button className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600" disabled={del.isPending} onClick={ask} aria-label="Sil" title="Sil">
+          <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path fillRule="evenodd" clipRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.44c-.8.08-1.58.18-2.36.3a.75.75 0 1 0 .22 1.49l.15-.02.83 10.4A2.75 2.75 0 0 0 7.58 19h4.84a2.75 2.75 0 0 0 2.74-2.53l.84-10.4.15.02a.75.75 0 1 0 .22-1.49A41 41 0 0 0 14 4.19v-.44A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.67.03 2.5.08v-.33c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.33C8.33 4.03 9.16 4 10 4Z" /></svg>
+        </button>
+      )}
     </div>
   );
 }
@@ -318,7 +342,6 @@ const METHODS: { value: ExamMethod; title: string; text: string }[] = [
   { value: "OpenEnded", title: "Açık uçlu", text: "Sorular tek tek, puanlar elle girilir." },
   { value: "Mixed", title: "Karma", text: "İlk sorular çoktan seçmeli (optikten), kalanlar açık uçlu (elle puan)." },
 ];
-const FROM: Partial<Record<ExamType, string>> = { Proje: "projeden", Odev: "ödevden", Uygulama: "uygulamadan", KisaSinav: "kısa sınavdan" };
 
 function MethodPicker({ value, onChange }: { value: ExamMethod; onChange: (m: ExamMethod) => void }) {
   return (
@@ -359,61 +382,118 @@ function StartExamModal({ courseId, type, onClose }: { courseId: number; type: E
 }
 
 /** Bir sınava bileşen (proje, ödev, uygulama, kısa sınav) ekler: tür, yüzde, ad ve yöntem. */
+const PROJECT_MODES: { value: "Include" | "AddOnTop"; title: string; text: string }[] = [
+  { value: "Include", title: "Sınava dahil", text: "Not, etkisi kadar sınav puanının yerine geçer." },
+  { value: "AddOnTop", title: "Sınava ek olarak", text: "Not, etkisi kadar puana çevrilip sınav puanının üzerine eklenir." },
+];
+
+/** Bileşen ekleme: tür, ad (zorunlu), sınava dahil / ek, etki ve 3 sütunlu not dosyası (Öğrenci No, Ad Soyad, Not).
+ *  Kayıt sınavın 4. adımındaki proje notlarıyla aynı yerde tutulur; puan hesabı oradan yapılır. */
 function ComponentModal({ course, parent, onClose }: { course: Course; parent: ExamType; onClose: () => void }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const toast = useToast();
+  const exam = course.exams.find((e) => e.type === parent && !e.parentType);
+  const ready = !!exam && exam.completedStep >= 1 && exam.studentCount > 0;
   const [kind, setKind] = useState<ExamType>("Proje");
-  const [method, setMethod] = useState<ExamMethod>("OpenEnded");
+  const [name, setName] = useState("");
+  const [mode, setMode] = useState<"Include" | "AddOnTop">("Include");
   const [weight, setWeight] = useState("20");
-  const [title, setTitle] = useState("");
-  const free = useMemo(() => MAX_TOTAL - usedWeight(course, parent), [course, parent]);
+  const [file, setFile] = useState<File | null>(null);
+  const [reason, setReason] = useState("");
   const w = Number(weight.replace(",", "."));
-  const weightOk = Number.isFinite(w) && w >= 1 && w <= free;
-  const start = useMutation({
-    mutationFn: () => api.post<Exam>(`/courses/${course.id}/exams`, { type: kind, method, title: title.trim() || null, parentType: parent, parentWeight: w }),
-    onSuccess: (exam) => { qc.invalidateQueries({ queryKey: ["course", String(course.id)] }); onClose(); navigate(`/sinav/${exam.id}`); },
+  const includedNow = (exam?.projects ?? []).filter((p) => p.mode === "Include").reduce((n, p) => n + p.weight, 0);
+  const weightOk = Number.isFinite(w) && w > 0 && w <= 100 && (mode !== "Include" || includedNow + w <= 100);
+  const needReason = !!exam?.isCompleted;
+  const nameOk = name.trim().length > 0;
+  const label = examTypeLabel[kind];
+
+  const add = useMutation({
+    mutationFn: () => {
+      const fd = new FormData();
+      fd.append("file", file!);
+      fd.append("name", name.trim());
+      fd.append("kind", kind);
+      fd.append("mode", mode);
+      fd.append("weight", String(w));
+      if (needReason) fd.append("reason", reason.trim());
+      return api.post<{ matched: number; unmatched: string[] }>(`/exams/${exam!.id}/projects`, fd);
+    },
+    onSuccess: async (r) => {
+      await qc.invalidateQueries({ queryKey: ["course", String(course.id)] });
+      qc.invalidateQueries({ queryKey: ["grades", exam!.id] });
+      toast.success(`${name.trim()}: ${r.matched} öğrencinin notu eklendi.`);
+      if (r.unmatched.length > 0) toast.warning(`Sınıf listesinde bulunamayan ${r.unmatched.length} satır atlandı: ${r.unmatched.slice(0, 3).join(", ")}${r.unmatched.length > 3 ? "…" : ""}`, 6000);
+      onClose();
+    },
   });
-  const used = usedWeight(course, parent);
+
   return (
     <Modal open wide title={`${examTypeLabel[parent]} sınavına bileşen ekle`} onClose={onClose}
       footer={<>
         <button className="btn-outline" onClick={onClose}>Vazgeç</button>
-        <button className="btn-primary" disabled={!weightOk || start.isPending} onClick={() => start.mutate()}>{start.isPending ? "Ekleniyor…" : "Ekle ve başla →"}</button>
+        <button className="btn-primary" disabled={!ready || !nameOk || !weightOk || !file || (needReason && !reason.trim()) || add.isPending}
+          onClick={() => add.mutate()}>{add.isPending ? "Ekleniyor…" : "Bileşeni ekle"}</button>
       </>}>
-      <div className="space-y-5">
-        <div>
-          <label className="label">Bileşen</label>
-          <div className="inline-flex flex-wrap rounded-lg border border-stone-200 bg-stone-50 p-0.5">
-            {COMPONENT_TYPES.map((t) => (
-              <button key={t} type="button" onClick={() => setKind(t)}
-                className={`rounded-md px-4 py-1.5 text-sm font-medium ${kind === t ? "bg-brand-gold text-white shadow-sm" : "text-stone-600"}`}>{examTypeLabel[t]}</button>
+      {!ready ? (
+        <div className="space-y-4">
+          <Alert kind="info">
+            Bileşen notları öğrenci numarasıyla sınıf listesine eşlenir. Önce {examTypeLabel[parent]} girişinin 1. adımında sınıf listesini yükleyin.
+          </Alert>
+          {exam && <button className="btn-outline" onClick={() => { onClose(); navigate(`/sinav/${exam.id}`); }}>Girişe git</button>}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div>
+            <label className="label">Bileşen</label>
+            <div className="inline-flex flex-wrap rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+              {COMPONENT_TYPES.map((t) => (
+                <button key={t} type="button" onClick={() => setKind(t)}
+                  className={`rounded-md px-4 py-1.5 text-sm font-medium ${kind === t ? "bg-brand-gold text-white shadow-sm" : "text-stone-600"}`}>{examTypeLabel[t]}</button>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div>
+              <label className="label">Ad</label>
+              <input className="input" value={name} maxLength={80} placeholder={`Örn. ${label} 1`} onChange={(e) => setName(e.target.value)} />
+              {!nameOk && name.length > 0 && <p className="mt-1 text-xs text-red-600">Ad boş olamaz.</p>}
+            </div>
+            <div>
+              <label className="label">Etkisi</label>
+              <div className="relative">
+                <input className="input w-24 pr-11 text-center" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400">puan</span>
+              </div>
+            </div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {PROJECT_MODES.map((m) => (
+              <button key={m.value} type="button" onClick={() => setMode(m.value)}
+                className={`rounded-xl border-2 px-4 py-3 text-left transition ${mode === m.value ? "border-orange-500 bg-orange-50" : "border-stone-200 hover:border-stone-300"}`}>
+                <div className="text-sm font-semibold text-stone-900">{m.title}</div>
+                <div className="mt-0.5 text-xs text-stone-500">{m.text}</div>
+              </button>
             ))}
           </div>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="label">{examTypeLabel[parent]} notunun yüzde kaçı bu {FROM[kind] ?? "bileşenden"} gelecek?</label>
-            <div className="flex items-center gap-2">
-              <span className="text-stone-500">%</span>
-              <input className="input w-28" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
-            </div>
-            <p className={`mt-1 text-xs ${weightOk ? "text-stone-500" : "text-red-600"}`}>
-              {free < 1 ? `${examTypeLabel[parent]} sınavına başka bileşen eklenemez.`
-                : weightOk ? `${examTypeLabel[parent]} notu: sınav %${fmt(100 - used - w, 0)}, bileşenler %${fmt(used + w, 0)}.`
-                  : `1 ile ${fmt(free, 0)} arasında bir değer girin.`}
+          {!weightOk && (
+            <p className="text-xs text-red-600">
+              {mode === "Include" && includedNow + w > 100
+                ? `"Sınava dahil" bileşenlerin toplam etkisi 100'ü geçemez (şu an ${fmt(includedNow, 0)}).`
+                : "Etki 0'dan büyük, en fazla 100 olmalıdır."}
             </p>
-          </div>
-          <div>
-            <label className="label">Ad (isteğe bağlı)</label>
-            <input className="input" value={title} maxLength={80} placeholder={`Örn. ${examTypeLabel[kind]} ${componentsOf(course, parent).filter((e) => e.type === kind).length + 1}`} onChange={(e) => setTitle(e.target.value)} />
-          </div>
+          )}
+          <FileDrop key={kind} label={`${label} notları`} accept=".xlsx" file={file} onFile={setFile}
+            hint={`Sütunlar: Öğrenci No · Ad Soyad · ${label} Notu (100 üzerinden)`} />
+          {needReason && (
+            <div>
+              <label className="label">Değişiklik gerekçesi</label>
+              <input className="input" value={reason} maxLength={300} placeholder="Sınav tamamlandığı için gerekçe zorunludur" onChange={(e) => setReason(e.target.value)} />
+            </div>
+          )}
+          <ErrorText error={add.error} />
         </div>
-        <div>
-          <label className="label">Nasıl değerlendirilecek?</label>
-          <MethodPicker value={method} onChange={setMethod} />
-        </div>
-        <ErrorText error={start.error} />
-      </div>
+      )}
     </Modal>
   );
 }

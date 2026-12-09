@@ -382,7 +382,7 @@ public class CoursesController : ControllerBase
             double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
             return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence,
                 e.ParentType, e.ParentWeight,
-                e.Projects.Where(p => p.IsActive).OrderBy(p => p.Id).Select(p => new ExamProjectSummaryDto(p.Name, p.Mode, p.Weight)).ToList());
+                e.Projects.Where(p => p.IsActive).OrderBy(p => p.Id).Select(p => new ExamProjectSummaryDto(p.Name, p.Mode, p.Weight, p.Id, p.Kind, p.GetScores().Count)).ToList());
         }).ToList();
 
         var mine = c.Instructors.FirstOrDefault(i => i.UserId == userId);

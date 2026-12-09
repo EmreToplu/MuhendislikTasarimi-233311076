@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: eski sınav kartları + bileşenler, iptal soru, 58. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: bileşenler proje notu biçiminde, 59. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -281,6 +281,13 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - 5. adımdan ve ders sayfasındaki Öğrenim çıktıları penceresinden **"Bologna'dan getir"** kaldırıldı (çıktılar katalogdan kendiliğinden geliyor; uç sunucuda duruyor).
    - **Commit imzası:** bu çalışma ortamı commit'leri kendi geçici anahtarıyla imzalıyordu (`/root/.gitconfig` → `gpg.ssh.program /tmp/code-sign`), GitHub'da "Unverified" görünüyordu. Depoda yerel ayar: `gpg.format ssh`, `user.signingkey ~/.ssh/imza_emretoplu.pub`, `gpg.ssh.program /usr/bin/ssh-keygen`, `commit.gpgsign true` (ssh-keygen için `apt-get install openssh-client`). Kullanıcı açık anahtarı GitHub'a **Signing Key** olarak ekleyecek. Yeni sohbette yeni anahtar üretilir ve kullanıcı onu da ekler; özel anahtar istenmez.
    - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; ekranlar Playwright ile.
+59. **Bileşen ekleme 4. adımdaki proje notu biçimine geçti (09.12.2026):**
+   - Kartlardaki "+ Bileşen ekle" penceresi: bileşen türü (Proje, Ödev, Uygulama, Kısa Sınav), **Ad zorunlu**, etkisi (puan), "Sınava dahil" / "Sınava ek olarak" ve türe göre adlandırılmış not dosyası alanı ("Uygulama notları" gibi). Sınav yöntemi seçimi kaldırıldı; bileşen artık ayrı bir sınav girişi açmaz. Dosya her tür için aynı: 3 sütun, Öğrenci No, Ad Soyad, Not (100 üzerinden), `ExcelService.ReadProjectScores`.
+   - Kayıt 4. adımdaki proje notlarıyla aynı tabloda (`ExamProjects`), yeni `Kind` sütunu (ExamType, varsayılan 3 = Proje; `SchemaUpgrade`). Puan hesabı değişmedi: `Scoring.FinalScore` (dahil olanlar sınavın etkisi kadar kısmının yerine geçer, ek olanlar üzerine eklenir). `POST /exams/{id}/projects` isteğe bağlı `kind` alanı aldı; ad boşsa 400, tür bileşen değilse 400.
+   - Bileşen eklemek için 4. adıma gelmek gerekmiyor; sınıf listesi yüklenmiş olması (1. adım) yeterli, yoksa pencere "önce sınıf listesini yükleyin" der ve "Girişe git" gösterir. Tamamlanmış sınavda gerekçe alanı çıkar (zorunlu). Kartın Bileşenler listesinde tür rozeti, dahil/ek, etki ve öğrenci sayısı; tamamlanmamış sınavda silme simgesi.
+   - 4. adımdaki ekleme formuna da tür seçimi geldi, ad boşsa ekle düğmesi kapalı; satırlarda tür etiketi görünür.
+   - Önceki sürümle eklenmiş ayrı bileşen sınavları (`ParentType`) kartlarda eskisi gibi görünür ve dönem notunda hesaplanır; yeni ekleme bu yoldan yapılmaz.
+   - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; API ile boş ad, yanlış tür, sınıf listesi olmayan sınav, eşleşmeyen öğrenci satırı; arayüzden Final'e "Laboratuvar" (Uygulama, ek, 20) eklendi, ortalama 63,82'den 75,89'a çıktı; ekranlar Playwright ile.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

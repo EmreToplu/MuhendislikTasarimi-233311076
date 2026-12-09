@@ -207,6 +207,8 @@ public class ExamProject
     public ProjectMode Mode { get; set; } = ProjectMode.AddOnTop;
     public double Weight { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Bileşen türü: Proje, Ödev, Uygulama ya da Kısa Sınav (hepsi aynı biçimde: öğrenci no, ad soyad, not).</summary>
+    public ExamType Kind { get; set; } = ExamType.Proje;
     /// <summary>Öğrenci no → proje notu (100 üzerinden), JSON olarak saklanır.</summary>
     public string ScoresJson { get; set; } = "{}";
 

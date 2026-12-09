@@ -26,7 +26,7 @@ public static class ExcelService
         return list;
     }
 
-    /// <summary>Proje notları: 1. sütun Öğrenci No, 2. sütun Ad Soyad, 3. sütun Proje Notu (100 üzerinden).</summary>
+    /// <summary>Bileşen notları (proje, ödev, uygulama, kısa sınav): 1. sütun Öğrenci No, 2. sütun Ad Soyad, 3. sütun Not (100 üzerinden).</summary>
     public static List<ProjectScoreRow> ReadProjectScores(Stream stream)
     {
         var list = new List<ProjectScoreRow>();
@@ -39,7 +39,7 @@ public static class ExcelService
             list.Add(new ProjectScoreRow(no, CellText(row.Cell(2)), Math.Clamp(score.Value, 0, 100)));
         }
         if (list.Count == 0)
-            throw ApiException.BadRequest("Proje notu dosyasında veri bulunamadı. Sütunlar: Öğrenci No, Ad Soyad, Proje Notu.");
+            throw ApiException.BadRequest("Not dosyasında veri bulunamadı. Sütunlar sırasıyla: Öğrenci No, Ad Soyad, Not (100 üzerinden).");
         return list;
     }
 

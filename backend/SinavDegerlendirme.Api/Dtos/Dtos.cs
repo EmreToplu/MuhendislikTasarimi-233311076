@@ -22,7 +22,7 @@ public record ExamSummaryDto(int Id, ExamType Type, ExamMethod Method, int Compl
     ExamType? ParentType = null, double ParentWeight = 0, // [SINAV] bağlı olduğu ana sınav ve o sınavdaki yüzdesi
     List<ExamProjectSummaryDto>? Projects = null);        // 4. adımda sınava eklenen proje notları (ad, yöntem, etki)
 /// <summary>4. adımdaki proje notu: Mode AddOnTop = sınav notunun üzerine eklenir, Include = sınav notuna dahil edilir; Weight = etki (%).</summary>
-public record ExamProjectSummaryDto(string Name, ProjectMode Mode, double Weight);
+public record ExamProjectSummaryDto(string Name, ProjectMode Mode, double Weight, int Id = 0, ExamType Kind = ExamType.Proje, int ScoreCount = 0);
 
 public record CourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester,
     string Department, string EducationType, string ClassLevel,
@@ -83,7 +83,7 @@ public record GradeRowDto(int ResultId, string StudentNo, string FullName, bool 
     Dictionary<int, double?> ProjectScores, double FinalScore, double[] QuestionScores,
     double McScore = 0, bool HasOptical = false); // [SINAV] karmada çoktan seçmeli puan; optik kaydı var mı
 
-public record ExamProjectDto(int Id, string Name, ProjectMode Mode, double Weight, bool IsActive, int ScoreCount);
+public record ExamProjectDto(int Id, string Name, ProjectMode Mode, double Weight, bool IsActive, int ScoreCount, ExamType Kind = ExamType.Proje);
 
 /// <summary>[SINAV] Karmada QuestionCount/QuestionPoints/QuestionScores yalnızca açık uçlu kısmı kapsar; McQuestionCount ve McTotalPoints çoktan seçmeli kısım içindir.</summary>
 public record GradesDto(ExamMethod Method, int QuestionCount, double[] QuestionPoints, double TotalPoints,

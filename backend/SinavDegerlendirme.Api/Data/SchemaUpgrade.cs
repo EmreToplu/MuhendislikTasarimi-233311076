@@ -204,6 +204,7 @@ public static class SchemaUpgrade
         "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"FacultyId\" integer NULL",
         "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"TempPasswordProtected\" text NULL",
         "ALTER TABLE \"Exams\" ADD COLUMN IF NOT EXISTS \"ParentType\" integer NULL",
+        "ALTER TABLE \"ExamProjects\" ADD COLUMN IF NOT EXISTS \"Kind\" integer NOT NULL DEFAULT 3",
         "ALTER TABLE \"Exams\" ADD COLUMN IF NOT EXISTS \"ParentWeight\" double precision NOT NULL DEFAULT 0",
         "ALTER TABLE \"Courses\" ADD COLUMN IF NOT EXISTS \"DepartmentId\" integer NULL",
         "ALTER TABLE \"CourseInstructors\" ADD COLUMN IF NOT EXISTS \"Role\" integer NOT NULL DEFAULT 0",

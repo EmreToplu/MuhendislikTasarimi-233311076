@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { ExamProject, GradesData, ProjectMode } from "../../api/types";
+import type { ExamProject, ExamType, GradesData, ProjectMode } from "../../api/types";
 import { errorText, useConfirm, useToast } from "../../components/feedback";
 import { GradeHistoryModal, HistoryButton, useReasonPrompt } from "../../components/GradeHistory"; // [SINAV]
 import { ErrorText, FileDrop, Spinner, StatTile } from "../../components/ui";
-import { fmt, parseNum } from "../../lib/labels";
+import { COMPONENT_TYPES, examTypeLabel, fmt, parseNum } from "../../lib/labels";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
 import { useDraft } from "./draft";
 
@@ -582,6 +582,7 @@ function ProjectRow({ examId, p, getReason }: { examId: number; p: ExamProject; 
         <span className="h-5 w-9 rounded-full bg-stone-300 transition peer-checked:bg-orange-500" />
         <span className="absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition peer-checked:translate-x-4" />
       </label>
+      <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">{examTypeLabel[p.kind ?? "Proje"]}</span>
       <input className="input h-9 w-36 font-medium" value={name} onChange={(e) => setName(e.target.value)}
         onBlur={() => name.trim() && name !== p.name && update({ name: name.trim() })} aria-label="Proje adı" />
       <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-xs">
@@ -611,6 +612,7 @@ function AddProjectForm({ examId, nextName, onCancel, onAdded, getReason }: { ex
   const toast = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState(nextName);
+  const [kind, setKind] = useState<ExamType>("Proje");
   const [mode, setMode] = useState<ProjectMode>("AddOnTop");
   const [weight, setWeight] = useState("30");
   const w = parseNum(weight) ?? 0;
@@ -624,14 +626,15 @@ function AddProjectForm({ examId, nextName, onCancel, onAdded, getReason }: { ex
         fd.append("reason", reason);
       }
       fd.append("file", file!);
-      fd.append("name", name);
+      fd.append("name", name.trim());
+      fd.append("kind", kind);
       fd.append("mode", mode);
       fd.append("weight", String(w));
       return api.post<{ matched: number; unmatched: string[] }>(`/exams/${examId}/projects`, fd);
     },
     onSuccess: async (r) => {
       await qc.invalidateQueries({ queryKey: ["grades", examId] });
-      toast.success(`${r.matched} öğrencinin proje notu eklendi.`);
+      toast.success(`${r.matched} öğrencinin ${examTypeLabel[kind].toLocaleLowerCase("tr")} notu eklendi.`);
       if (r.unmatched.length > 0) toast.warning(`Sınıf listesinde bulunamayan ${r.unmatched.length} satır atlandı: ${r.unmatched.slice(0, 3).join(", ")}${r.unmatched.length > 3 ? "…" : ""}`, 6000);
       onAdded();
     },
@@ -640,8 +643,14 @@ function AddProjectForm({ examId, nextName, onCancel, onAdded, getReason }: { ex
 
   return (
     <div className="mt-3 rounded-xl border border-stone-200 bg-white p-4">
+      <div className="mb-4 inline-flex flex-wrap rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+        {COMPONENT_TYPES.map((t) => (
+          <button key={t} type="button" onClick={() => setKind(t)}
+            className={`rounded-md px-4 py-1.5 text-sm font-medium ${kind === t ? "bg-brand-gold text-white shadow-sm" : "text-stone-600"}`}>{examTypeLabel[t]}</button>
+        ))}
+      </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <FileDrop label="Proje notları" accept=".xlsx" file={file} onFile={setFile} hint="Sütunlar: Öğrenci No · Ad Soyad · Proje Notu (100 üzerinden)" />
+        <FileDrop key={kind} label={`${examTypeLabel[kind]} notları`} accept=".xlsx" file={file} onFile={setFile} hint={`Sütunlar: Öğrenci No · Ad Soyad · ${examTypeLabel[kind]} Notu (100 üzerinden)`} />
         <div className="grid grid-cols-[1fr_auto] gap-3">
           <div>
             <label className="label">Ad</label>
@@ -667,7 +676,7 @@ function AddProjectForm({ examId, nextName, onCancel, onAdded, getReason }: { ex
       </div>
       <div className="mt-4 flex justify-end gap-2">
         <button className="btn-outline" onClick={onCancel}>Vazgeç</button>
-        <button className="btn-primary" disabled={!file || w <= 0 || w > 100 || add.isPending} onClick={() => add.mutate()}>
+        <button className="btn-primary" disabled={!file || !name.trim() || w <= 0 || w > 100 || add.isPending} onClick={() => add.mutate()}>
           {add.isPending ? "Ekleniyor…" : "Notları ekle"}
         </button>
       </div>

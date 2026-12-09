@@ -43,7 +43,7 @@ export interface ExamSummary {
   parentType?: ExamType | null;
   parentWeight?: number;
   /** 4. adımda sınava eklenen proje notları: AddOnTop = üzerine eklenir, Include = sınav notuna dahil; weight = etki (%) */
-  projects?: { name: string; mode: "None" | "AddOnTop" | "Include"; weight: number }[];
+  projects?: { id?: number; name: string; mode: "None" | "AddOnTop" | "Include"; weight: number; kind?: ExamType; scoreCount?: number }[];
 }
 
 export interface Course {
@@ -185,6 +185,8 @@ export interface ExamProject {
   weight: number;
   isActive: boolean;
   scoreCount: number;
+  /** Bileşen türü: Proje, Odev, Uygulama, KisaSinav */
+  kind?: ExamType;
 }
 export interface GradesData {
   method: ExamMethod;
