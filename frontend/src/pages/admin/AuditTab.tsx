@@ -84,9 +84,13 @@ export default function AuditTab() {
                 <tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Varlık</th><th>Açıklama</th><th className="text-right">Ayrıntı</th></tr>
               </thead>
               <tbody>
-                {logs.data!.items.map((l) => (
+                {logs.data!.items.map((l) => {
+                  const canOpen = (l.details?.length ?? 0) > 0 || !!l.ip;
+                  const open = openId === l.id;
+                  const toggle = () => canOpen && setOpenId(open ? null : l.id);
+                  return (
                   <Fragment key={l.id}>
-                    <tr>
+                    <tr className={canOpen ? `cursor-pointer ${open ? "bg-orange-50/60" : "hover:bg-stone-50"}` : ""} onClick={toggle}>
                       <td className="whitespace-nowrap text-xs">{dt(l.at)}</td>
                       <td>{l.userName}</td>
                       <td>
@@ -100,14 +104,15 @@ export default function AuditTab() {
                       </td>
                       <td className="max-w-xs truncate text-xs text-stone-600" title={l.reason ?? ""}>{l.reason ?? "—"}</td>
                       <td className="text-right">
-                        {((l.details?.length ?? 0) > 0 || l.ip) && (
-                          <button className="btn-outline btn-sm" onClick={() => setOpenId(openId === l.id ? null : l.id)}>
-                            {openId === l.id ? "Gizle" : "Göster"}
+                        {canOpen && (
+                          <button className={`${open ? "btn-primary" : "btn-outline"} btn-sm`} aria-expanded={open}
+                            onClick={(e) => { e.stopPropagation(); toggle(); }}>
+                            {open ? "Gizle" : "Göster"}
                           </button>
                         )}
                       </td>
                     </tr>
-                    {openId === l.id && (
+                    {open && (
                       <tr>
                         <td colSpan={6} className="bg-stone-50">
                           <Details rows={l.details ?? []} />
@@ -116,7 +121,8 @@ export default function AuditTab() {
                       </tr>
                     )}
                   </Fragment>
-                ))}
+                  );
+                })}
                 {logs.data!.items.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-stone-500">Kayıt bulunamadı.</td></tr>}
               </tbody>
             </table>

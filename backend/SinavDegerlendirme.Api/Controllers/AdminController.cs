@@ -126,8 +126,11 @@ public class AdminController : ControllerBase
     // =================================================================== 2) Kullanıcı işlemleri
 
     // Sorumlu olunan dersler (yardımcı olunanlar kullanıcı formundaki ders listesine karışmaz)
+    /// <summary>Kullanıcı penceresindeki derslerin rolü: yardımcı hesap yalnızca yardımcı, diğerleri sorumlu olur.</summary>
+    private static CourseRole RoleIn(User u) => u.Role == UserRole.Assistant ? CourseRole.Assistant : CourseRole.Responsible;
+
     private static AdminUserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.IsActive,
-        u.MustChangePassword, u.Courses.Where(c => c.Role == CourseRole.Responsible).Select(c => c.CourseId).ToList(), u.DepartmentId,
+        u.MustChangePassword, u.Courses.Where(c => c.Role == RoleIn(u)).Select(c => c.CourseId).ToList(), u.DepartmentId,
         u.MustChangePassword && u.TempPasswordProtected != null);
 
     /// <summary>
@@ -271,8 +274,9 @@ public class AdminController : ControllerBase
     }
 
     /// <summary>
-    /// Kullanıcıyı derslere sorumlu öğretim elemanı olarak atar (yardımcılık kayıtlarına dokunulmaz; yardımcı olduğu ders
-    /// listeye eklenirse sorumlu yapılır). Bölüm başkanı yalnızca kendi bölümünün derslerini atayabilir/kaldırabilir.
+    /// Kullanıcının derslerini eşitler. Öğretim elemanı seçilen derslere sorumlu olarak atanır (yardımcılık kayıtlarına dokunulmaz;
+    /// yardımcı olduğu ders listeye eklenirse sorumlu yapılır). Yardımcı öğretim elemanı hesabı seçilen derslere yalnızca yardımcı
+    /// olarak atanır ve hiçbir derste sorumlu kalamaz. Bölüm başkanı yalnızca kendi bölümünün derslerini atayabilir/kaldırabilir.
     /// </summary>
     [HttpPut("users/{id:int}/courses")]
     public async Task<AdminUserDto> SetCourses(int id, SetCoursesRequest req)
@@ -290,12 +294,13 @@ public class AdminController : ControllerBase
                 throw ApiException.Forbidden("Bölüm başkanı yalnızca kendi bölümündeki derslere öğretim elemanı atayabilir.");
         }
 
-        var before = user.Courses.Where(c => c.Role == CourseRole.Responsible).Select(c => c.CourseId).OrderBy(x => x).ToList();
+        var role = RoleIn(user);
+        var before = user.Courses.Where(c => c.Role == role).Select(c => c.CourseId).OrderBy(x => x).ToList();
         // Bölüm başkanı bölüm dışındaki ders kayıtlarını değiştiremez
         var scopeIds = _actor.Role == UserRole.DepartmentHead
             ? (await _db.Courses.Where(c => c.DepartmentId == _actor.DepartmentId).Select(c => c.Id).ToListAsync()).ToHashSet()
             : null;
-        foreach (var ci in user.Courses.Where(c => c.Role == CourseRole.Responsible && !wanted.Contains(c.CourseId)
+        foreach (var ci in user.Courses.Where(c => c.Role == role && !wanted.Contains(c.CourseId)
                                                    && (scopeIds == null || scopeIds.Contains(c.CourseId))).ToList())
         {
             _db.CourseInstructors.Remove(ci);
@@ -305,13 +310,16 @@ public class AdminController : ControllerBase
         {
             var existing = user.Courses.FirstOrDefault(c => c.CourseId == cid);
             if (existing == null)
-                user.Courses.Add(new CourseInstructor { CourseId = cid, UserId = id, Role = CourseRole.Responsible, AssignedByUserId = _actor.UserId, AssignedAt = DateTime.UtcNow });
-            else if (existing.Role != CourseRole.Responsible)
-                existing.Role = CourseRole.Responsible;
+                user.Courses.Add(new CourseInstructor { CourseId = cid, UserId = id, Role = role, AssignedByUserId = _actor.UserId, AssignedAt = DateTime.UtcNow });
+            else if (existing.Role != role)
+                existing.Role = role;
         }
+        // Yardımcı hesapta eskiden kalmış sorumluluk kaydı olmamalı: yardımcıya çevrilir
+        if (role == CourseRole.Assistant)
+            foreach (var ci in user.Courses.Where(c => c.Role == CourseRole.Responsible)) ci.Role = CourseRole.Assistant;
 
         await _db.SaveChangesAsync();
-        var after = user.Courses.Where(c => c.Role == CourseRole.Responsible).Select(c => c.CourseId).OrderBy(x => x).ToList();
+        var after = user.Courses.Where(c => c.Role == role).Select(c => c.CourseId).OrderBy(x => x).ToList();
         if (!before.SequenceEqual(after))
             await _audit.LogAsync(AuditActions.UserCoursesChanged, "User", user.Id.ToString(), new { CourseIds = before }, new { CourseIds = after }, null, user.DepartmentId);
         return ToDto(user);

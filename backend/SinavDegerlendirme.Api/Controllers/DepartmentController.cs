@@ -416,6 +416,8 @@ public class DepartmentController : ControllerBase
         if (users.Count != wanted.Count) throw ApiException.BadRequest("Geçersiz kullanıcı seçimi.");
         // Derste zaten görevli olanlar korunabilir; yeni eklenenler kendi bölümünden, aktif ve ders verebilen kullanıcı olmalı
         var already = course.Instructors.Select(i => i.UserId).ToHashSet();
+        if (users.FirstOrDefault(u => u.Role == UserRole.Assistant) is { } asst)
+            throw ApiException.BadRequest($"{asst.DisplayName} yardımcı öğretim elemanıdır; dersin sorumlusu olamaz, yalnızca yardımcı olarak atanabilir.");
         if (users.Any(u => !already.Contains(u.Id) && (!u.IsActive || u.DepartmentId != s.DepartmentId || !AccessRules.CanBeResponsible(u.Role))))
             throw ApiException.BadRequest("Yalnızca kendi bölümünüzdeki aktif öğretim elemanları sorumlu olarak atanabilir.");
 
@@ -449,8 +451,12 @@ public class DepartmentController : ControllerBase
                 course.Instructors.Remove(ci);
             }
             foreach (var uid in assistantIds)
-                if (!course.Instructors.Any(i => i.UserId == uid))
+            {
+                var existing = course.Instructors.FirstOrDefault(i => i.UserId == uid);
+                if (existing == null)
                     course.Instructors.Add(new CourseInstructor { UserId = uid, Role = CourseRole.Assistant, AssignedByUserId = s.UserId, AssignedAt = DateTime.UtcNow });
+                else existing.Role = CourseRole.Assistant; // yanlışlıkla sorumlu yazılmışsa yardımcıya çevrilir
+            }
         }
     }
 }

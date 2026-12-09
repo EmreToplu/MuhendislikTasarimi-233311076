@@ -277,10 +277,13 @@ export function AssignModal({ course: existing, pending, overview, onClose }: { 
   const toast = useToast();
   // pending: katalogdaki ders seçili dönem için açılır ve atanır; adı eşleşen Bologna koordinatörü önceden seçilidir
   const course = existing ?? { id: 0, code: pending!.code, instructors: [] as DeptCourse["instructors"] };
-  const [sel, setSel] = useState<Set<number>>(new Set(existing
+  // Yardımcı öğretim elemanı hesabı sorumlu olamaz: eski kayıtta sorumlu görünse bile yardımcılar listesinde seçili gelir
+  const assistantIds = new Set(overview.people.filter((p) => p.role === "Assistant").map((p) => p.userId));
+  const [sel, setSel] = useState<Set<number>>(new Set((existing
     ? existing.instructors.filter((i) => i.role === "Responsible").map((i) => i.userId)
-    : pending?.matchedUserId != null ? [pending.matchedUserId] : []));
-  const [selA, setSelA] = useState<Set<number>>(new Set(course.instructors.filter((i) => i.role === "Assistant").map((i) => i.userId)));
+    : pending?.matchedUserId != null ? [pending.matchedUserId] : []).filter((id) => !assistantIds.has(id))));
+  const [selA, setSelA] = useState<Set<number>>(new Set(course.instructors
+    .filter((i) => i.role === "Assistant" || assistantIds.has(i.userId)).map((i) => i.userId)));
   const [q, setQ] = useState("");
 
   // Bölüm kullanıcıları + derste zaten görevli olup bölüm dışında kalanlar (korunabilir)

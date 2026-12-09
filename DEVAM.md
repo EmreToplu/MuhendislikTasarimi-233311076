@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: işlem kayıtları okunur, 60. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: yardımcı sorumlu olamaz, 61. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -294,6 +294,11 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Arayüz (`AuditTab.tsx`): Varlık sütununda küçük gri tür etiketi ve altında ad; "Göster" Alan · Önceki · Yeni tablosu açar, değişen satır turuncu zeminli; yalnızca bir taraf varsa tek değer sütunu; IP "İşlemin yapıldığı bilgisayarın IP adresi". Eksik işlem adları eklendi: TermFinalized, TermRefinalized, ComponentWeightChanged; "Proje notları değiştirildi" → "Bileşen notları değiştirildi", "Ders yetkisi" → "Derse atama".
    - Bileşen notu kayıtları artık bileşenin adını ve türünü yazar ("Laboratuvar: Uygulama eklendi (20 öğrenci notu, sınava ek, etki 20)"); eski kayıtlardaki AddOnTop/Include gösterirken "sınava ek/dahil" olur. Bu metin 4. adımdaki not geçmişinde de Türkçe.
    - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; kabul veritabanındaki tüm işlem türleri API'den okunup kontrol edildi; ekranlar Playwright ile.
+61. **Yardımcı hesabın sorumlu yazılması düzeltildi; işlem kaydı satırı tıklanır (09.12.2026):**
+   - Hata: Öğretim Elemanları > kullanıcı ekle/düzenle penceresinde seçilen dersler (`PUT admin/users/{id}/courses`) kişinin rolüne bakılmadan `Responsible` yazılıyordu; yardımcı hesap dersin sorumlusu oluyordu. Dersler > öğretim elemanlarını düzenle penceresinde yardımcı, sorumlu listesinde gizli ama seçili geldiği için kaldırılamıyor, yardımcı olarak seçilince "Aynı kişi hem sorumlu hem yardımcı olarak atanamaz" hatası çıkıyordu.
+   - Düzeltme: `AdminController.SetCourses` yardımcı hesapta dersleri `Assistant` olarak atar, eski sorumluluk kayıtlarını yardımcıya çevirir; `AdminUserDto.CourseIds` rolüne göre (yardımcıda yardımcı olduğu dersler). Pencerede etiket "Yardımcı olduğu dersler". `DepartmentController.ApplyInstructorsAsync` sorumlu listesinde yardımcı hesap varsa 400 ("… yardımcı öğretim elemanıdır; dersin sorumlusu olamaz"), yardımcı listesindeki kişinin yanlış sorumlu kaydını yardımcıya çevirir. `DepartmentPage` düzenleme penceresi yardımcı hesapları sorumlu seçiminden çıkarıp yardımcı listesinde seçili açar. Mevcut hatalı veri `SchemaUpgrade.Statements`'taki UPDATE ile her açılışta düzelir (Users.Role = 4 olanın CourseInstructors.Role 0 → 1).
+   - İşlem kayıtları: satırın herhangi bir yerine tıklayınca ayrıntı açılır/kapanır; açık satır açık turuncu zeminli, düğme turuncu "Gizle" (`btn-primary`).
+   - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; hatalı kayıt elle oluşturulup API yeniden başlatılınca düzeldiği, başkanın yeni yardımcı açıp ders seçince yardımcı yazıldığı, sorumlu yapmaya çalışınca 400, yardımcı olarak kaydetme ve dersten çıkarma API ile; işlem kayıtları ekranı Playwright ile.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

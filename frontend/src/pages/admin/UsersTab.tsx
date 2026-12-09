@@ -222,7 +222,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
         {showCourses && (
           <div>
             <div className="flex items-center justify-between">
-              <label className="label">Sorumlu olduğu dersler ({courseIds.size})</label>
+              <label className="label">{role === "Assistant" ? "Yardımcı olduğu dersler" : "Sorumlu olduğu dersler"} ({courseIds.size})</label>
               <input className="input w-48 py-1 text-xs" placeholder="Ders ara…" value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} />
             </div>
             <div className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-stone-200">
