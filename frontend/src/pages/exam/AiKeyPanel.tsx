@@ -1,11 +1,12 @@
 // [YZ] Soru dosyasından YZ ile cevap anahtarı çıkarma: önizleme tablosu, düzenlenebilir hücreler, "Anahtarı onayla".
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { AiKeyBooklet, AiKeyParseResult } from "../../api/yzTypes";
 import { AiDisclaimer, AI_DISABLED_TEXT, useAiStatus } from "../../components/yz";
 import { Alert, ErrorText } from "../../components/ui";
 import { AiWaiting } from "../../components/ai";
+import QuestionFilesDrop from "./QuestionFilesDrop";
 
 interface Row { no: number; text: string; correct: string; points: string; unreadable: boolean; reason: string | null; warning: string | null }
 interface Edit { booklet: string; fileName: string; rows: Row[]; warnings: string[] }
@@ -28,9 +29,21 @@ export default function AiKeyPanel({ examId, fileCount, multipleChoice, onApprov
   const [notes, setNotes] = useState<string[]>([]);
   const [active, setActive] = useState(0);
 
+  // Soru dosyaları sunucu belleğinde tutulur (veritabanına yazılmaz); sunucu yeniden başlayınca silinir. Burada yeniden eklenebilir.
+  const qc = useQueryClient();
+  const [files, setFiles] = useState<File[]>([]);
+  const [showDrop, setShowDrop] = useState(false);
+  const dropOpen = fileCount === 0 || showDrop;
   const parse = useMutation({
-    mutationFn: () => api.post<AiKeyParseResult>(`/exams/${examId}/answer-key/ai-parse`, new FormData()),
-    onSuccess: (r) => { setEdits(r.booklets.map(toEdit)); setNotes(r.notes); setActive(0); },
+    mutationFn: () => {
+      const fd = new FormData();
+      files.forEach((f) => fd.append("files", f));
+      return api.post<AiKeyParseResult>(`/exams/${examId}/answer-key/ai-parse`, fd);
+    },
+    onSuccess: (r) => {
+      setEdits(r.booklets.map(toEdit)); setNotes(r.notes); setActive(0);
+      if (files.length > 0) { setFiles([]); setShowDrop(false); qc.invalidateQueries({ queryKey: ["answer-key", examId] }); }
+    },
   });
 
   const setCell = (bi: number, ri: number, patch: Partial<Row>) =>
@@ -51,19 +64,29 @@ export default function AiKeyPanel({ examId, fileCount, multipleChoice, onApprov
   return (
     <div data-tour="yz-anahtar-cikar" className="rounded-2xl border border-orange-200 bg-orange-50/40 p-4">
       <div className="flex flex-wrap items-center gap-3">
-        <button className="btn-gold" disabled={fileCount === 0 || parse.isPending} onClick={() => parse.mutate()}
-          title={fileCount === 0 ? "1. adımda soru dosyası yüklenmemiş" : ""}>
+        <button className="btn-gold" disabled={(fileCount === 0 && files.length === 0) || parse.isPending} onClick={() => parse.mutate()}
+          title={fileCount === 0 && files.length === 0 ? "Önce soru dosyalarını ekleyin" : ""}>
           {parse.isPending
             ? (multipleChoice ? "Sorular çözülüyor…" : "Soru dosyası okunuyor…")
             : (multipleChoice ? "Soruları yapay zekâya çözdür" : "Soru dosyasından puanları çıkar (YZ)")}
         </button>
         <span className="text-xs text-stone-500">
-          {fileCount === 0 ? "1. adımda soru dosyası (PDF/Word) yüklenmemiş."
+          {fileCount === 0
+            ? (files.length > 0 ? `${files.length} soru dosyası seçildi.` : "Kayıtlı soru dosyası yok. Dosyalar güvenlik gereği kaydedilmez; sunucu yeniden başlayınca silinir. Aşağıya yeniden ekleyin.")
             : multipleChoice
               ? `${fileCount} soru dosyası kayıtlı. Birden fazla kitapçık varsa önce eşleştirilir, yalnızca ilk kitapçık 10'arlı gruplarla çözdürülür. Cevapları kontrol edip onaylayın.`
               : `${fileCount} soru dosyası kayıtlı.`}
         </span>
+        {fileCount > 0 && !showDrop && (
+          <button type="button" className="text-xs font-medium text-orange-700 hover:underline" onClick={() => setShowDrop(true)}>Başka dosya ekle</button>
+        )}
       </div>
+      {dropOpen && !parse.isPending && (
+        <div className="mt-3">
+          <QuestionFilesDrop files={files} onChange={setFiles} optional={false}
+            hint={fileCount === 0 ? "1. adımdaki dosyalar silinmiş; soruları çözdürmek için yeniden ekleyin." : "Eklediğiniz dosya aynı kitapçığın eski dosyasının yerine geçer."} />
+        </div>
+      )}
       {parse.isPending && multipleChoice && (
         <div className="mt-3"><AiWaiting active hint="Soru sayısına göre birkaç dakika sürebilir.">Sorular okunuyor, kitapçıklar eşleştiriliyor ve yapay zekâya çözdürülüyor…</AiWaiting></div>
       )}

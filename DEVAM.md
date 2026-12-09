@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: YZ soruları çözerek anahtar önerir, 64. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: 2. adımda soru dosyası yeniden ekleme, 65. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -318,6 +318,7 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Arayüz (`AiKeyPanel`): düğme "Soruları yapay zekâya çözdür", açıklama ve süre sayaçlı bekleme kutusu; çoktan seçmelide boş puan artık ⚠ göstermez.
    - Yeni paket: API'ye `PdfPig 0.1.16` (testlerde zaten vardı). Docker imajı ilk `guncelle.bat`'ta paketi indirir.
    - Doğrulama: 299 birim testi (4 yeni `AnahtarCozmeTests`: satırdan soru, QuestPDF ile üretilen PDF'ten 12 soru, karışık şıkta harf, kitapçık eşleşmesi), `tsc`, kabul 9/9; sahte YZ sunucusuyla iki PDF kitapçık (B'de sorular ve şıklar karışık): YZ'ye yalnızca A'nın 10 sorusu gitti, A ve B anahtarları beklenenle birebir; ekran Playwright ile. Gerçek Gemini ile denenmedi.
+65. **2. adımda soru dosyaları yeniden eklenebilir (09.12.2026):** Soru dosyaları kural gereği veritabanına yazılmaz (sunucu belleği, 12 saat); sunucu yeniden başlayınca ya da iş yarıda kalınca silindiği için 2. adımdaki "Soruları yapay zekâya çözdür" kapalı kalıyordu. `AiKeyPanel`: kayıtlı dosya yoksa bırakma alanı açık ("1. adımdaki dosyalar silinmiş; … yeniden ekleyin"), varsa "Başka dosya ekle" ile açılır; seçilen dosyalar `POST answer-key/ai-parse` ile gönderilir (sunucu zaten `files` alıp bellekte saklıyordu), sonra dosya sayısı tazelenir. Bırakma alanı ortak bileşen `pages/exam/QuestionFilesDrop.tsx` (1. adım da kullanır). Sunucu değişmedi. Doğrulama: `tsc`; API yeniden başlatılıp (bellek boş) Playwright ile dosyasız düğmenin kapalı olduğu, iki PDF eklenince açıldığı ve çözümün geldiği denendi.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
