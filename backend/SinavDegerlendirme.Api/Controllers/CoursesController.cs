@@ -73,6 +73,7 @@ public class CoursesController : ControllerBase
         var course = await _db.Courses
             .Include(c => c.Instructors).ThenInclude(i => i.User)
             .Include(c => c.Exams).ThenInclude(e => e.Results)
+            .Include(c => c.Exams).ThenInclude(e => e.Projects)   // 4. adımda eklenen proje notları kartta bileşen olarak görünür
             .FirstAsync(c => c.Id == id);
         var plan = await _db.CourseEvaluationPlans.FirstOrDefaultAsync(p => p.CourseId == id); // [SINAV]
         return ToDto(course, User.UserId(), plan == null ? null : EvaluationPlans.ParseWeights(plan.WeightsJson));
@@ -380,7 +381,8 @@ public class CoursesController : ControllerBase
             var present = e.Results.Where(r => !r.Absent).ToList();
             double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
             return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence,
-                e.ParentType, e.ParentWeight);
+                e.ParentType, e.ParentWeight,
+                e.Projects.Where(p => p.IsActive).OrderBy(p => p.Id).Select(p => new ExamProjectSummaryDto(p.Name, p.Mode, p.Weight)).ToList());
         }).ToList();
 
         var mine = c.Instructors.FirstOrDefault(i => i.UserId == userId);

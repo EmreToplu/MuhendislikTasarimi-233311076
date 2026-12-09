@@ -10,6 +10,9 @@ namespace SinavDegerlendirme.Api.Services;
 /// <summary>Sınav sonuç raporu: istatistikler, soru/çeldirici analizi, öğrenme çıktısı başarısı, öğrenci detayı.</summary>
 public class ReportService
 {
+    /// <summary>Raporda doğru cevap gösterimi: "*" → "Tümü" (herkese doğru), "-" → "İptal" (değerlendirme dışı).</summary>
+    public static string KeyLabel(string k) => k == "*" ? "Tümü" : k == Scoring.RemovedKey ? "İptal" : k;
+
     private readonly AppDbContext _db;
     public ReportService(AppDbContext db) => _db = db;
 
@@ -223,7 +226,7 @@ public class ReportService
         {
             var group = groups.TryGetValue(key.Booklet, out var g) ? g : new List<OpticalRecord>();
             var questions = new List<QuestionStatDto>();
-            var pts = ExamService.BookletPointsOf(exam, key.Booklet, out _); // [SINAV] soru başına puan (kitapçık karşılığına göre)
+            var pts = Scoring.ApplyRemoved(ExamService.BookletPointsOf(exam, key.Booklet, out _), key.Answers); // [SINAV] soru başına puan (iptal sorular 0)
             for (int q = 0; q < mcCount; q++)
             {
                 var choices = choiceKeys.ToDictionary(c => c, _ => 0);
@@ -238,7 +241,7 @@ public class ReportService
                 }
                 double rate = group.Count == 0 ? 0 : Math.Round(100.0 * correct / group.Count, 1);
                 double ppq = q < pts.Length ? pts[q] : 0;
-                questions.Add(new QuestionStatDto(q + 1, key.Answers[q] == "*" ? "Tümü" : key.Answers[q], rate, choices,
+                questions.Add(new QuestionStatDto(q + 1, KeyLabel(key.Answers[q]), rate, choices,
                     Math.Round(ppq, 2), Math.Round(ppq * rate / 100.0, 2)));
             }
             list.Add(new BookletStatsDto(key.Booklet, group.Count, questions));
@@ -276,7 +279,7 @@ public class ReportService
                 booklet = rec.Booklet;
                 var key = ExamService.KeyFor(keys, rec.Booklet);
                 var ev = Scoring.Evaluate(rec.Answers, key.Answers);
-                var pts = ExamService.BookletPointsOf(exam, key.Booklet, out _);
+                var pts = Scoring.ApplyRemoved(ExamService.BookletPointsOf(exam, key.Booklet, out _), key.Answers);
                 for (int q = 0; q < ExamService.McCount(exam); q++)
                 {
                     char given = q < rec.Answers.Length ? rec.Answers[q] : ' ';
@@ -284,11 +287,12 @@ public class ReportService
                     {
                         AnswerStatus.Correct => "Doğru",
                         AnswerStatus.Wrong => "Yanlış",
+                        AnswerStatus.Removed => "İptal",
                         _ => "Boş"
                     };
                     double ppq = q < pts.Length ? pts[q] : 0;
                     answers.Add(new StudentAnswerDto(q + 1, given == ' ' ? "" : given.ToString(),
-                        key.Answers[q] == "*" ? "Tümü" : key.Answers[q], status,
+                        KeyLabel(key.Answers[q]), status,
                         ev.PerQuestion[q] == AnswerStatus.Correct ? Math.Round(ppq, 2) : 0, Math.Round(ppq, 2)));
                 }
             }

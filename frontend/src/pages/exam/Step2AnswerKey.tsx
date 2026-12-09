@@ -85,7 +85,7 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
     bookletCount: Math.max(1, data.bookletCount),
     keys: data.keys,
     active: "A",
-    cancelled: data.keys.flatMap((k) => k.answers.map((a, i) => (a.length > 1 || a === "*" ? `${k.booklet}-${i}` : null)).filter(Boolean) as string[]),
+    cancelled: data.keys.flatMap((k) => k.answers.map((a, i) => (a.length > 1 || a === "*" || a === REMOVED ? `${k.booklet}-${i}` : null)).filter(Boolean) as string[]),
     choiceCount: data.detectedChoiceCount || 5,
   }));
   const set = (patch: Partial<McDraft>) => setD((p) => ({ ...p, ...patch }));
@@ -96,7 +96,7 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
   const changeChoiceCount = (n: number) =>
     setD((p) => {
       const allowed = LETTERS.slice(0, n);
-      const keys = p.keys.map((k) => ({ ...k, answers: k.answers.map((a) => (a === "*" ? a : a.split("").filter((c) => allowed.includes(c)).join(""))) }));
+      const keys = p.keys.map((k) => ({ ...k, answers: k.answers.map((a) => (a === "*" || a === REMOVED ? a : a.split("").filter((c) => allowed.includes(c)).join(""))) }));
       return { ...p, choiceCount: n, keys };
     });
 
@@ -173,8 +173,9 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
     setD((p) => {
       const id = `${p.active}-${q}`;
       const cancelled = on ? [...p.cancelled, id] : p.cancelled.filter((x) => x !== id);
-      const keys = on ? p.keys : p.keys.map((k) => (k.booklet === p.active
-        ? { ...k, answers: k.answers.map((a, i) => (i === q ? (a === "*" ? "" : a.slice(0, 1)) : a)) }
+      // İptal: soru değerlendirme dışı ("-"); iptal kaldırılınca tek doğru şık seçilir
+      const keys = p.keys.map((k) => (k.booklet === p.active
+        ? { ...k, answers: k.answers.map((a, i) => (i !== q ? a : on ? REMOVED : a === "*" || a === REMOVED ? "" : a.slice(0, 1))) }
         : k));
       return { ...p, cancelled, keys };
     });
@@ -250,7 +251,7 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
         }>
         {isMixed
           ? "Karma sınav: ilk sorular çoktan seçmelidir (optikten); kalan sorular açık uçludur ve puanları 4. adımda elle girilir. Çoktan seçmeli kısım için her kitapçığın doğru şıklarını işaretleyin."
-          : "Her kitapçık için doğru şıkları işaretleyin. İptal edilen soruda birden fazla şık doğru kabul edilebilir."}
+          : "Her kitapçık için doğru şıkları işaretleyin. İptal edilen soru değerlendirme dışı kalır ve puanı kalan sorulara dağıtılır; istenirse iptal soruda birden fazla şık doğru kabul edilebilir ya da soru herkese doğru sayılabilir."}
       </StepHeader>
 
       <div className="mt-6 grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-4">
@@ -377,7 +378,7 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
             style={{ gridTemplateRows: `repeat(${Math.max(1, Math.ceil(current.answers.length / 2))}, auto)` }}>
             {current.answers.map((a, i) => (
               <QuestionRow key={`${d.active}-${i}`} no={i + 1} value={a} choices={choices}
-                cancelled={d.cancelled.includes(`${d.active}-${i}`) || a.length > 1 || a === "*"}
+                cancelled={d.cancelled.includes(`${d.active}-${i}`) || a.length > 1 || a === "*" || a === REMOVED}
                 onCancel={(on) => toggleCancelled(i, on)}
                 onChange={(v) => setAnswer(i, v)} />
             ))}
@@ -389,6 +390,11 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
         {missing.length > 0 && (
           <Alert kind="info">{missing.length} soru için doğru cevap seçilmedi ({missing.slice(0, 8).join(", ")}{missing.length > 8 ? "…" : ""}).</Alert>
         )}
+        {d.keys.map((k) => ({ b: k.booklet, n: k.answers.filter((x) => x === REMOVED).length, all: k.answers.length })).filter((x) => x.n > 0).map((x) => (
+          <Alert key={x.b} kind="info">
+            {d.bookletCount > 1 ? `${x.b} kitapçığında ` : ""}{x.n} soru iptal: sınav {x.all - x.n} soru üzerinden puanlanır (iptal sorunun puanı kalan sorulara dağıtılır).
+          </Alert>
+        ))}
         <ErrorText error={save.error} />
       </div>
 
@@ -401,18 +407,25 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
   );
 }
 
-/** Tek soru: şık düğmeleri (A–H'ye kadar) + iptal (çoklu doğru / herkese doğru). */
+/** İptal edilen (değerlendirme dışı) sorunun anahtar değeri; sunucu bu soruyu puanlamaz, puanını kalan sorulara dağıtır. */
+const REMOVED = "-";
+
+/**
+ * Tek soru: şık düğmeleri (A–H'ye kadar) + iptal. İptal işaretlenince soru değerlendirme dışı kalır ("-");
+ * iptal soruda şık seçilirse o şıklar doğru kabul edilir, "Herkese doğru" seçilirse herkes doğru sayılır ("*").
+ */
 function QuestionRow({ no, value, choices, cancelled, onCancel, onChange }: {
   no: number; value: string; choices: string[]; cancelled: boolean; onCancel: (on: boolean) => void; onChange: (v: string) => void;
 }) {
   const all = value === "*";
+  const removed = value === REMOVED;
 
   const click = (c: string) => {
     if (!cancelled) return onChange(value === c ? "" : c);
-    const set = new Set(all ? [] : value.split(""));
+    const set = new Set(all || removed ? [] : value.split(""));
     if (set.has(c)) set.delete(c);
     else set.add(c);
-    onChange(choices.filter((x) => set.has(x)).join(""));
+    onChange(choices.filter((x) => set.has(x)).join("") || REMOVED);   // hiç şık kalmazsa yine değerlendirme dışı
   };
 
   return (
@@ -431,14 +444,15 @@ function QuestionRow({ no, value, choices, cancelled, onCancel, onChange }: {
           );
         })}
       </div>
-      <label className="ml-2 flex items-center gap-1 text-xs text-stone-500" title="İptal edilen soru: birden fazla şık doğru kabul edilir">
+      <label className="ml-2 flex items-center gap-1 text-xs text-stone-500" title="İptal edilen soru değerlendirme dışı kalır; puanı kalan sorulara dağıtılır">
         <input type="checkbox" className="accent-orange-500" checked={cancelled} onChange={(e) => onCancel(e.target.checked)} /> İptal
       </label>
       {cancelled && (
         <label className="flex items-center gap-1 text-xs text-stone-500">
-          <input type="checkbox" className="accent-orange-500" checked={all} onChange={(e) => onChange(e.target.checked ? "*" : "")} /> Herkese doğru
+          <input type="checkbox" className="accent-orange-500" checked={all} onChange={(e) => onChange(e.target.checked ? "*" : REMOVED)} /> Herkese doğru
         </label>
       )}
+      {removed && <span className="text-xs font-medium text-stone-400">değerlendirme dışı</span>}
     </div>
   );
 }

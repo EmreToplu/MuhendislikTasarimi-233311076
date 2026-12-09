@@ -11,7 +11,7 @@ namespace SinavDegerlendirme.Api.Services;
 public static class ReportAnalytics
 {
     /// <summary>Anahtarı "*" (herkese doğru) ya da birden fazla şıklı (iptal) soru analiz dışıdır.</summary>
-    public static bool IsCancelledKey(string key) => key == "*" || key.Length > 1;
+    public static bool IsCancelledKey(string key) => key == "*" || key == Scoring.RemovedKey || key.Length > 1;
 
     // ------------------------------------------------------------------ madde analizi
 

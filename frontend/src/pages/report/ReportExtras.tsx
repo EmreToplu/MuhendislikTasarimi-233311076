@@ -211,7 +211,7 @@ export function ItemAnalysisCard({ set, mc, isAll, missing, label }: {
                 <tr key={r.no}>
                   <td className="font-medium text-stone-900">{r.no}</td>
                   {mc ? (
-                    <td>{r.correctAnswer === "Tümü" ? <span className="text-stone-400">iptal</span> : r.correctAnswer.length > 1 ? <span title="Birden fazla şık doğru kabul edildi">{r.correctAnswer.split("").join("/")}</span> : r.correctAnswer}</td>
+                    <td>{r.correctAnswer === "Tümü" || r.correctAnswer === "İptal" ? <span className="text-stone-400">{r.correctAnswer === "Tümü" ? "herkese doğru" : "iptal"}</span> : r.correctAnswer.length > 1 ? <span title="Birden fazla şık doğru kabul edildi">{r.correctAnswer.split("").join("/")}</span> : r.correctAnswer}</td>
                   ) : <td className="text-right">{fmt(r.maxPoints)}</td>}
                   {!mc && <td className="text-right">{fmt(r.mean)}</td>}
                   {!mc && <td className="text-right">{r.dist ? fmt(r.dist.stdDev) : "—"}</td>}

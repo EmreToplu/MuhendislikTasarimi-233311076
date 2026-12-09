@@ -13,14 +13,12 @@ import { COMPONENT_TYPES, examName, examTypeLabel, fmt, homePath, isDeanRole, me
 import { useAuth } from "../auth/AuthContext";
 
 /**
- * Ders sayfası. Sınavlar boş başlar; "Yeni sınav oluştur" ile önce yöntem (çoktan seçmeli / açık uçlu / karma), sonra bileşen
- * (ara sınav, final, bütünleme, proje, ödev, uygulama, kısa sınav) seçilir. Proje, ödev, uygulama ve kısa sınav bir ana sınava
- * (vize / final / bütünleme) bağlanır ve o sınavın notunun belirlenen yüzdesini oluşturur; ana sınavın kartında listelenir.
+ * Ders sayfası: Vize, Final, Bütünleme kartları ve Dönem Değerlendirme. Her sınav kartına bileşen (proje, ödev, uygulama,
+ * kısa sınav) eklenebilir; bileşen o sınavın notunun belirlenen yüzdesini oluşturur ve kartta listelenir. Sınavın 4. adımında
+ * eklenen proje notları da kartta bileşen olarak görünür.
  */
 const MAIN_TYPES: ExamType[] = ["Vize", "Final", "Butunleme"];
 const MAX_TOTAL = 99; // sunucuyla aynı: bileşenlerin toplamı en fazla %99
-
-type Preset = { type?: ExamType; parent?: ExamType };
 
 const componentsOf = (c: Course, parent: ExamType) =>
   c.exams.filter((e) => e.parentType === parent).sort((a, b) => COMPONENT_TYPES.indexOf(a.type) - COMPONENT_TYPES.indexOf(b.type) || (a.sequence ?? 0) - (b.sequence ?? 0));
@@ -30,7 +28,8 @@ const usedWeight = (c: Course, parent: ExamType, exceptId?: number) =>
 export default function CoursePage() {
   const { courseId } = useParams();
   const { user } = useAuth();
-  const [preset, setPreset] = useState<Preset | null>(null);
+  const [startType, setStartType] = useState<ExamType | null>(null);   // ana sınav için yeni giriş (yöntem seçimi)
+  const [compFor, setCompFor] = useState<ExamType | null>(null);       // bu sınava bileşen ekle
   const [infoOpen, setInfoOpen] = useState(false);
   const [outcomesOpen, setOutcomesOpen] = useState(false);
   const [assistantsOpen, setAssistantsOpen] = useState(false); // [ROLLER]
@@ -45,7 +44,6 @@ export default function CoursePage() {
   const isResponsible = c.isResponsible ?? true;
   const backTo = canWrite ? "/panel" : homePath(user?.role);
 
-  const mains = MAIN_TYPES.filter((t) => c.exams.some((e) => e.type === t && !e.parentType) || componentsOf(c, t).length > 0);
   const loose = c.exams.filter((e) => COMPONENT_TYPES.includes(e.type) && !e.parentType);   // eski sürümden kalan bağımsız bileşenler
 
   return (
@@ -93,24 +91,12 @@ export default function CoursePage() {
       {canWrite && <OutcomesModal courseId={c.id} open={outcomesOpen} onClose={() => setOutcomesOpen(false)} />}
       {isResponsible && <AssistantsModal courseId={c.id} open={assistantsOpen} onClose={() => setAssistantsOpen(false)} />}
 
-      <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {mains.map((t) => (
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {MAIN_TYPES.map((t) => (
           <MainExamCard key={t} course={c} type={t} readOnly={!canWrite}
-            onCreateMain={() => setPreset({ type: t })} onAddComponent={() => setPreset({ parent: t })} />
+            onCreateMain={() => setStartType(t)} onAddComponent={() => setCompFor(t)} />
         ))}
-        {canWrite && (
-          <button onClick={() => setPreset({})}
-            className="group flex min-h-[13rem] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-stone-300 bg-white/60 p-6 text-center transition hover:border-orange-400 hover:bg-orange-50/50">
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-orange-100 text-orange-600 transition group-hover:bg-orange-500 group-hover:text-white">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-6 w-6" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
-            </span>
-            <span className="text-base font-semibold text-stone-900">Yeni sınav oluştur</span>
-            <span className="max-w-[16rem] text-sm text-stone-500">Ara sınav, final, bütünleme ya da bunlara bağlı proje, ödev, uygulama, kısa sınav</span>
-          </button>
-        )}
-        {mains.length === 0 && !canWrite && (
-          <p className="rounded-2xl border border-dashed border-stone-300 p-6 text-center text-sm text-stone-500 md:col-span-2 xl:col-span-3">Bu derse henüz sınav eklenmedi.</p>
-        )}
+        <TermCard course={c} />
       </div>
 
       {loose.length > 0 && (
@@ -123,9 +109,8 @@ export default function CoursePage() {
         </section>
       )}
 
-      <TermCard course={c} />
-
-      {preset && <NewExamModal course={c} preset={preset} onClose={() => setPreset(null)} />}
+      {startType && <StartExamModal courseId={c.id} type={startType} onClose={() => setStartType(null)} />}
+      {compFor && <ComponentModal course={c} parent={compFor} onClose={() => setCompFor(null)} />}
     </div>
   );
 }
@@ -165,78 +150,87 @@ function useReset(label: string) {
   return { ask, pending: reset.isPending };
 }
 
-/** Ana sınav kartı (Vize / Final / Bütünleme): sınavın kendisi ve ona bağlı bileşenler. */
+/** Sınav kartı (Vize / Final / Bütünleme): sınavın kendisi, bağlı bileşenler ve 4. adımdaki proje notları. */
 function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: {
   course: Course; type: ExamType; readOnly: boolean; onCreateMain: () => void; onAddComponent: () => void;
 }) {
   const navigate = useNavigate();
   const exam = course.exams.find((e) => e.type === type && !e.parentType);
   const comps = componentsOf(course, type);
+  const projects = exam?.projects ?? [];
   const compTotal = comps.reduce((n, e) => n + (e.parentWeight ?? 0), 0);
-  const st = statusOf(exam);
   const reset = useReset(`${examTypeLabel[type]} girişi`);
+  const status = !exam
+    ? { text: "Henüz girilmedi", cls: "bg-stone-100 text-stone-600" }
+    : exam.isCompleted
+      ? { text: "Tamamlandı", cls: "bg-emerald-100 text-emerald-800" }
+      : { text: `Devam ediyor · Adım ${Math.min(exam.completedStep + 1, 5)}/5`, cls: "bg-amber-100 text-amber-800" };
 
   return (
     <div className="card flex flex-col p-5">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="text-xl">{examTypeLabel[type]}</h2>
-          <p className="mt-0.5 text-sm text-stone-500">
-            {exam ? <>{methodLabel[exam.method]} · {exam.studentCount} öğrenci{exam.average !== null && <> · ort. <b className="text-stone-800">{fmt(exam.average)}</b></>}</>
-              : "Sınavın kendisi henüz oluşturulmadı."}
-          </p>
-        </div>
-        <span className={`badge shrink-0 ${st.cls}`}>{st.text}</span>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xl">{examTypeLabel[type]}</h2>
+        <span className={`badge ${status.cls}`}>{status.text}</span>
+      </div>
+      <div className="mt-3 space-y-1 text-sm text-stone-600">
+        {exam ? (
+          <>
+            <p>{methodLabel[exam.method]} · {exam.studentCount} öğrenci</p>
+            {exam.average !== null && <p>Sınıf ortalaması: <b className="text-brand-dark">{fmt(exam.average)}</b></p>}
+          </>
+        ) : (
+          <p>{readOnly ? "Bu sınav için henüz giriş yapılmadı." : "Sınav sonuçlarını girmek için yeni giriş başlatın."}</p>
+        )}
       </div>
 
-      {comps.length > 0 && (
+      {(comps.length > 0 || projects.length > 0) && (
         <div className="mt-4">
-          <WeightBar exam={type} comps={comps} />
-          <div className="mt-3 divide-y divide-stone-100 rounded-xl border border-stone-200">
+          <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-stone-400">Bileşenler</div>
+          <div className="divide-y divide-stone-100 rounded-xl border border-stone-200">
+            {projects.map((p, i) => (
+              <div key={`p${i}`} className="flex items-center gap-2 px-3 py-2" title="Sınavın 4. adımında (Not Düzenleme) eklendi">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-sky-400" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="break-words text-sm font-medium text-stone-900">{p.name || "Proje notu"}</span>
+                    <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 ring-1 ring-sky-200">Proje notu</span>
+                  </div>
+                  <div className="text-xs text-stone-500">{p.mode === "Include" ? "Sınav notuna dahil" : "Sınav notunun üzerine eklenir"} · 4. adımda</div>
+                </div>
+                <span className="text-sm font-semibold tabular-nums text-stone-800">%{fmt(p.weight, 0)}</span>
+              </div>
+            ))}
             {comps.map((e) => <ComponentRow key={e.id} course={course} exam={e} readOnly={readOnly} />)}
           </div>
+          {comps.length > 0 && (
+            <p className="mt-1.5 text-xs text-stone-500">
+              {examTypeLabel[type]} notu: sınav %{fmt(100 - compTotal, 0)}{comps.map((e) => <span key={e.id}> + {examName(e)} %{fmt(e.parentWeight ?? 0, 0)}</span>)}
+            </p>
+          )}
         </div>
       )}
 
       <div className="mt-4 flex flex-1 flex-col justify-end gap-2">
+        {!exam && !readOnly && <button className="btn-gold" onClick={onCreateMain}>+ Yeni sınav girişi</button>}
         {exam && !readOnly && (
           <button className="btn-outline" onClick={() => navigate(`/sinav/${exam.id}`)}>{exam.isCompleted ? "Sınavı düzenle" : "Girişe devam et"}</button>
         )}
         {exam?.isCompleted && <button className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>}
-        {!exam && !readOnly && <button className="btn-gold" onClick={onCreateMain}>+ {examTypeLabel[type]} sınavını oluştur</button>}
-        {!readOnly && compTotal < MAX_TOTAL && (
-          <button className="rounded-lg py-1.5 text-sm font-medium text-orange-700 hover:bg-orange-50" onClick={onAddComponent}>+ Bileşen ekle (proje, ödev, uygulama, kısa sınav)</button>
-        )}
         {exam && !exam.isCompleted && !readOnly && (
-          <button className="py-1 text-xs text-stone-400 hover:text-red-600" disabled={reset.pending} onClick={() => reset.ask(exam.id)}>Girişi sıfırla</button>
+          <button className="btn-danger" disabled={reset.pending} onClick={() => reset.ask(exam.id)}>{reset.pending ? "Sıfırlanıyor…" : "Girişi sıfırla"}</button>
+        )}
+        {!readOnly && compTotal < MAX_TOTAL && (
+          <button className="rounded-lg py-1.5 text-sm font-medium text-orange-700 hover:bg-orange-50" onClick={onAddComponent}>+ Bileşen ekle</button>
         )}
       </div>
     </div>
   );
 }
 
-const COMP_COLORS: Record<string, string> = { Proje: "bg-sky-400", Odev: "bg-violet-400", Uygulama: "bg-teal-400", KisaSinav: "bg-amber-400" };
 const COMP_CHIPS: Record<string, string> = {
   Proje: "bg-sky-50 text-sky-700 ring-sky-200", Odev: "bg-violet-50 text-violet-700 ring-violet-200",
   Uygulama: "bg-teal-50 text-teal-700 ring-teal-200", KisaSinav: "bg-amber-50 text-amber-800 ring-amber-200",
 };
-
-/** Ana sınav notunun nasıl oluştuğu: sınavın kendisi + bileşenlerin yüzdeleri. */
-function WeightBar({ exam, comps }: { exam: ExamType; comps: ExamSummary[] }) {
-  const total = comps.reduce((n, e) => n + (e.parentWeight ?? 0), 0);
-  return (
-    <div>
-      <div className="flex h-2.5 overflow-hidden rounded-full bg-stone-100">
-        <div className="bg-orange-500" style={{ width: `${100 - total}%` }} title={`${examTypeLabel[exam]} sınavı %${fmt(100 - total, 0)}`} />
-        {comps.map((e) => <div key={e.id} className={`${COMP_COLORS[e.type] ?? "bg-stone-400"} border-l border-white`} style={{ width: `${e.parentWeight ?? 0}%` }} title={`${examName(e)} %${fmt(e.parentWeight ?? 0, 0)}`} />)}
-      </div>
-      <p className="mt-1.5 text-xs text-stone-500">
-        {examTypeLabel[exam]} notu: <span className="font-medium text-stone-700">sınav %{fmt(100 - total, 0)}</span>
-        {comps.map((e) => <span key={e.id}> + {examName(e)} %{fmt(e.parentWeight ?? 0, 0)}</span>)}
-      </p>
-    </div>
-  );
-}
 
 /** Bileşen satırı: ad, tür, yüzde (düzenlenebilir), durum ve işlemler. */
 function ComponentRow({ course, exam, readOnly }: { course: Course; exam: ExamSummary; readOnly: boolean }) {
@@ -255,41 +249,46 @@ function ComponentRow({ course, exam, readOnly }: { course: Course; exam: ExamSu
   });
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-      <span className={`h-2 w-2 shrink-0 rounded-full ${st.dot}`} title={st.text} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="break-words text-sm font-medium text-stone-900">{examName(exam)}</span>
-          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${COMP_CHIPS[exam.type] ?? "bg-stone-50 text-stone-600 ring-stone-200"}`}>{examTypeLabel[exam.type]}</span>
+    <div className="px-3 py-2.5">
+      <div className="flex items-start gap-2">
+        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${st.dot}`} title={st.text} />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium leading-snug text-stone-900">{examName(exam)}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-stone-500">
+            <span className={`rounded-full px-1.5 py-px text-[11px] font-medium ring-1 ${COMP_CHIPS[exam.type] ?? "bg-stone-50 text-stone-600 ring-stone-200"}`}>{examTypeLabel[exam.type]}</span>
+            <span>{st.text}</span>
+            {exam.average !== null && <span>· ort. {fmt(exam.average)}</span>}
+          </div>
         </div>
-        <div className="text-xs text-stone-500">{methodLabel[exam.method]} · {st.text}{exam.average !== null && ` · ort. ${fmt(exam.average)}`}</div>
+        {exam.parentType && !editing && (
+          <button disabled={readOnly} onClick={() => { setW(String(exam.parentWeight ?? 0)); setEditing(true); }}
+            className="shrink-0 rounded-md px-1.5 py-0.5 text-sm font-semibold tabular-nums text-stone-800 enabled:hover:bg-orange-50 enabled:hover:text-orange-700"
+            title={readOnly ? undefined : "Yüzdeyi değiştir"}>%{fmt(exam.parentWeight ?? 0, 0)}</button>
+        )}
       </div>
-      {exam.parentType && (editing ? (
-        <span className="flex items-center gap-1">
+      {editing && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-4">
           <span className="text-xs text-stone-500">%</span>
           <input className="input h-8 w-16 px-2 py-1 text-sm" inputMode="decimal" autoFocus value={w} onChange={(e) => setW(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") save.mutate(); if (e.key === "Escape") setEditing(false); }} aria-label="Yüzde" />
           <button className="btn-primary btn-sm" disabled={save.isPending} onClick={() => save.mutate()}>Kaydet</button>
-          <span className="text-[11px] text-stone-400">en çok %{fmt(max, 0)}</span>
-        </span>
-      ) : (
-        <button disabled={readOnly} onClick={() => { setW(String(exam.parentWeight ?? 0)); setEditing(true); }}
-          className="rounded-md px-2 py-0.5 text-sm font-semibold tabular-nums text-stone-800 enabled:hover:bg-orange-50 enabled:hover:text-orange-700"
-          title={readOnly ? undefined : "Yüzdeyi değiştir"}>%{fmt(exam.parentWeight ?? 0, 0)}</button>
-      ))}
-      {!readOnly && (
-        <span className="flex shrink-0 items-center gap-1">
+          <button className="text-xs text-stone-500 hover:text-stone-800" onClick={() => setEditing(false)}>Vazgeç</button>
+          <span className="w-full text-[11px] text-stone-400">en çok %{fmt(max, 0)}</span>
+        </div>
+      )}
+      {!readOnly && !editing && (
+        <div className="mt-2 flex items-center gap-1.5 pl-4">
           <button className="btn-outline btn-sm" onClick={() => navigate(`/sinav/${exam.id}`)}>{exam.isCompleted ? "Düzenle" : "Devam et"}</button>
           {exam.isCompleted && <button className="btn-primary btn-sm" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>}
           {!exam.isCompleted && (
-            <button className="rounded-md p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600" aria-label={`${examName(exam)} sil`} title="Sil"
+            <button className="ml-auto rounded-md p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600" aria-label={`${examName(exam)} sil`} title="Sil"
               disabled={reset.pending} onClick={() => reset.ask(exam.id)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
             </button>
           )}
-        </span>
+        </div>
       )}
-      {readOnly && exam.isCompleted && <Link className="text-sm font-medium text-orange-700 hover:underline" to={`/sinav/${exam.id}/rapor`}>Analiz</Link>}
+      {readOnly && exam.isCompleted && <Link className="mt-1 inline-block pl-4 text-sm font-medium text-orange-700 hover:underline" to={`/sinav/${exam.id}/rapor`}>Analiz</Link>}
     </div>
   );
 }
@@ -297,26 +296,22 @@ function ComponentRow({ course, exam, readOnly }: { course: Course; exam: ExamSu
 function TermCard({ course }: { course: Course }) {
   const locked = !course.canEvaluateTerm;
   return (
-    <div className={`card mt-6 flex flex-wrap items-center gap-4 p-5 ${locked ? "bg-stone-50" : "ring-2 ring-orange-300"}`}>
-      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${locked ? "bg-stone-200 text-stone-500" : "bg-orange-100 text-orange-600"}`}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden>
-          {locked ? <path d="M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5z" /> : <path d="M4 20V10m6 10V4m6 16v-7m4 7H2" />}
-        </svg>
-      </span>
-      <div className="min-w-0 flex-1">
-        <h2 className="text-lg">Dönem Değerlendirme</h2>
-        <p className="text-sm text-stone-600">
-          {locked
-            ? "Vize ve Final (ya da Vize ve Bütünleme) bağlı bileşenleriyle birlikte tamamlanınca açılır."
-            : "Dönem puanı ve harf notları hesaplanır; sınavlara bağlı bileşenler yüzdeleriyle sınav notuna katılır."}
-        </p>
+    <div className={`card flex flex-col p-5 ${locked ? "bg-stone-50" : "ring-2 ring-orange-300"}`}>
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl">Dönem Değerlendirme</h2>
+        <span className="text-xl" aria-hidden>{locked ? "🔒" : "📊"}</span>
       </div>
-      {locked ? <button className="btn-outline" disabled>Kilitli</button> : <Link to={`/ders/${course.id}/donem`} className="btn-gold">Dönem notlarını gör</Link>}
+      <p className="mt-3 flex-1 text-sm text-stone-600">
+        {locked
+          ? "En az iki sınav girilmeden açılmaz: Vize ve Final (ya da Vize ve Bütünleme), bileşenleriyle birlikte tamamlanmalıdır."
+          : "Tüm dönemi birlikte değerlendirir; dönem puanı ve harf notları hesaplanır."}
+      </p>
+      {locked ? <button className="btn-outline mt-4" disabled>Kilitli</button> : <Link to={`/ders/${course.id}/donem`} className="btn-gold mt-4">Dönem notlarını gör</Link>}
     </div>
   );
 }
 
-// ------------------------------------------------------------------ yeni sınav sihirbazı
+// ------------------------------------------------------------------ yeni giriş / bileşen ekleme
 
 const METHODS: { value: ExamMethod; title: string; text: string }[] = [
   { value: "MultipleChoice", title: "Çoktan seçmeli", text: "Optik okuyucu dosyası ve cevap anahtarıyla otomatik puanlama." },
@@ -324,150 +319,99 @@ const METHODS: { value: ExamMethod; title: string; text: string }[] = [
   { value: "Mixed", title: "Karma", text: "İlk sorular çoktan seçmeli (optikten), kalanlar açık uçlu (elle puan)." },
 ];
 const FROM: Partial<Record<ExamType, string>> = { Proje: "projeden", Odev: "ödevden", Uygulama: "uygulamadan", KisaSinav: "kısa sınavdan" };
-const KINDS: { value: ExamType; title: string; text: string }[] = [
-  { value: "Vize", title: "Ara sınav (Vize)", text: "Dönem içi sınav" },
-  { value: "Final", title: "Final", text: "Dönem sonu sınavı" },
-  { value: "Butunleme", title: "Bütünleme", text: "Finalin yerine geçer" },
-  { value: "Proje", title: "Proje", text: "Bir sınava bağlanır" },
-  { value: "Odev", title: "Ödev", text: "Bir sınava bağlanır" },
-  { value: "Uygulama", title: "Uygulama", text: "Bir sınava bağlanır" },
-  { value: "KisaSinav", title: "Kısa sınav", text: "Bir sınava bağlanır" },
-];
 
-/**
- * Yeni sınav: 1) yöntem, 2) bileşen, 3) (proje/ödev/uygulama/kısa sınav ise) bağlı olduğu sınav ve yüzdesi.
- * preset.type: ana sınav kartından ("Vize sınavını oluştur") — bileşen adımı atlanır. preset.parent: kartın "+ Bileşen ekle"si.
- */
-function NewExamModal({ course, preset, onClose }: { course: Course; preset: Preset; onClose: () => void }) {
+function MethodPicker({ value, onChange }: { value: ExamMethod; onChange: (m: ExamMethod) => void }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {METHODS.map((o) => (
+        <button key={o.value} type="button" onClick={() => onChange(o.value)}
+          className={`rounded-xl border-2 p-4 text-left transition ${value === o.value ? "border-brand-goldDark bg-brand-goldSoft" : "border-stone-200 hover:border-stone-300"}`}>
+          <div className="font-semibold text-brand-dark">{o.title}</div>
+          <div className="mt-1 text-sm text-stone-600">{o.text}</div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Vize / Final / Bütünleme için yeni giriş: yöntem seçimi. */
+function StartExamModal({ courseId, type, onClose }: { courseId: number; type: ExamType; onClose: () => void }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [step, setStep] = useState(1);
   const [method, setMethod] = useState<ExamMethod>("MultipleChoice");
-  const [kind, setKind] = useState<ExamType | null>(preset.type ?? null);
-  const [parent, setParent] = useState<ExamType>(preset.parent ?? "Vize");
+  const start = useMutation({
+    mutationFn: () => api.post<Exam>(`/courses/${courseId}/exams`, { type, method }),
+    onSuccess: (exam) => { qc.invalidateQueries({ queryKey: ["course", String(courseId)] }); onClose(); navigate(`/sinav/${exam.id}`); },
+  });
+  return (
+    <Modal open wide title={`${examTypeLabel[type]} · Yeni sınav girişi`} onClose={onClose}
+      footer={<>
+        <button className="btn-outline" onClick={onClose}>Vazgeç</button>
+        <button className="btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>Başla →</button>
+      </>}>
+      <div className="space-y-4">
+        <p className="text-sm text-stone-600">Sınav nasıl değerlendirilecek? Sonraki tüm adımlar bu seçime göre şekillenir.</p>
+        <MethodPicker value={method} onChange={setMethod} />
+        <ErrorText error={start.error} />
+      </div>
+    </Modal>
+  );
+}
+
+/** Bir sınava bileşen (proje, ödev, uygulama, kısa sınav) ekler: tür, yüzde, ad ve yöntem. */
+function ComponentModal({ course, parent, onClose }: { course: Course; parent: ExamType; onClose: () => void }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [kind, setKind] = useState<ExamType>("Proje");
+  const [method, setMethod] = useState<ExamMethod>("OpenEnded");
   const [weight, setWeight] = useState("20");
   const [title, setTitle] = useState("");
-
-  const isComp = kind !== null && COMPONENT_TYPES.includes(kind);
-  const existsMain = (t: ExamType) => course.exams.some((e) => e.type === t && !e.parentType);
-  const lastStep = preset.type ? 1 : isComp ? 3 : 2;
   const free = useMemo(() => MAX_TOTAL - usedWeight(course, parent), [course, parent]);
   const w = Number(weight.replace(",", "."));
   const weightOk = Number.isFinite(w) && w >= 1 && w <= free;
-
   const start = useMutation({
-    mutationFn: () => api.post<Exam>(`/courses/${course.id}/exams`, {
-      type: kind, method,
-      title: isComp ? title.trim() || null : null,
-      parentType: isComp ? parent : null,
-      parentWeight: isComp ? w : null,
-    }),
-    onSuccess: (exam) => {
-      qc.invalidateQueries({ queryKey: ["course", String(course.id)] });
-      onClose();
-      navigate(`/sinav/${exam.id}`);
-    },
+    mutationFn: () => api.post<Exam>(`/courses/${course.id}/exams`, { type: kind, method, title: title.trim() || null, parentType: parent, parentWeight: w }),
+    onSuccess: (exam) => { qc.invalidateQueries({ queryKey: ["course", String(course.id)] }); onClose(); navigate(`/sinav/${exam.id}`); },
   });
-
-  const canNext = step === 1 || (step === 2 && kind !== null) || (step === 3 && weightOk);
-  const heading = preset.type ? `${examTypeLabel[preset.type]} sınavı` : preset.parent ? `${examTypeLabel[preset.parent]} sınavına bileşen ekle` : "Yeni sınav oluştur";
-  const steps = preset.type ? ["Yöntem"] : isComp || preset.parent ? ["Yöntem", "Bileşen", "Bağlı sınav"] : ["Yöntem", "Bileşen"];
-
+  const used = usedWeight(course, parent);
   return (
-    <Modal open wide title={heading} onClose={onClose}
-      footer={
-        <>
-          {step > 1 ? <button className="btn-outline" onClick={() => setStep(step - 1)}>← Geri</button> : <button className="btn-outline" onClick={onClose}>Vazgeç</button>}
-          {step < lastStep
-            ? <button className="btn-primary" disabled={!canNext} onClick={() => setStep(step + 1)}>İleri →</button>
-            : <button className="btn-primary" disabled={!canNext || kind === null || start.isPending} onClick={() => start.mutate()}>{start.isPending ? "Oluşturuluyor…" : "Oluştur ve başla →"}</button>}
-        </>
-      }>
+    <Modal open wide title={`${examTypeLabel[parent]} sınavına bileşen ekle`} onClose={onClose}
+      footer={<>
+        <button className="btn-outline" onClick={onClose}>Vazgeç</button>
+        <button className="btn-primary" disabled={!weightOk || start.isPending} onClick={() => start.mutate()}>{start.isPending ? "Ekleniyor…" : "Ekle ve başla →"}</button>
+      </>}>
       <div className="space-y-5">
-        {steps.length > 1 && (
-          <ol className="flex items-center gap-2 text-xs">
-            {steps.map((s, i) => (
-              <li key={s} className="flex items-center gap-2">
-                <span className={`flex h-5 w-5 items-center justify-center rounded-full font-semibold ${i + 1 <= step ? "bg-orange-500 text-white" : "bg-stone-200 text-stone-500"}`}>{i + 1}</span>
-                <span className={i + 1 === step ? "font-medium text-stone-900" : "text-stone-500"}>{s}</span>
-                {i < steps.length - 1 && <span className="mx-1 h-px w-6 bg-stone-300" />}
-              </li>
+        <div>
+          <label className="label">Bileşen</label>
+          <div className="inline-flex flex-wrap rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+            {COMPONENT_TYPES.map((t) => (
+              <button key={t} type="button" onClick={() => setKind(t)}
+                className={`rounded-md px-4 py-1.5 text-sm font-medium ${kind === t ? "bg-brand-gold text-white shadow-sm" : "text-stone-600"}`}>{examTypeLabel[t]}</button>
             ))}
-          </ol>
-        )}
-
-        {step === 1 && (
-          <>
-            <p className="text-sm text-stone-600">Sınav nasıl değerlendirilecek? Sonraki adımlar bu seçime göre şekillenir.</p>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {METHODS.map((o) => (
-                <button key={o.value} type="button" onClick={() => setMethod(o.value)}
-                  className={`rounded-xl border-2 p-4 text-left transition ${method === o.value ? "border-brand-goldDark bg-brand-goldSoft" : "border-stone-200 hover:border-stone-300"}`}>
-                  <div className="font-semibold text-brand-dark">{o.title}</div>
-                  <div className="mt-1 text-sm text-stone-600">{o.text}</div>
-                </button>
-              ))}
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label">{examTypeLabel[parent]} notunun yüzde kaçı bu {FROM[kind] ?? "bileşenden"} gelecek?</label>
+            <div className="flex items-center gap-2">
+              <span className="text-stone-500">%</span>
+              <input className="input w-28" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
             </div>
-          </>
-        )}
-
-        {step === 2 && (
-          <>
-            <p className="text-sm text-stone-600">Bu sınav hangi bileşen? Proje, ödev, uygulama ve kısa sınav bir ana sınava bağlanır.</p>
-            <div className="grid gap-3 sm:grid-cols-4">
-              {KINDS.filter((k) => !preset.parent || COMPONENT_TYPES.includes(k.value)).map((k) => {
-                const taken = !COMPONENT_TYPES.includes(k.value) && existsMain(k.value);
-                return (
-                  <button key={k.value} type="button" disabled={taken} onClick={() => setKind(k.value)}
-                    className={`rounded-xl border-2 p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                      kind === k.value ? "border-brand-goldDark bg-brand-goldSoft" : "border-stone-200 enabled:hover:border-stone-300"}`}>
-                    <div className="font-semibold text-brand-dark">{k.title}</div>
-                    <div className="mt-0.5 text-xs text-stone-500">{taken ? "Bu derste zaten var" : k.text}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {step === 3 && kind && (
-          <>
-            <div>
-              <label className="label">{examTypeLabel[kind]} hangi sınava ait?</label>
-              <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5">
-                {MAIN_TYPES.map((t) => (
-                  <button key={t} type="button" disabled={!!preset.parent && preset.parent !== t} onClick={() => setParent(t)}
-                    className={`rounded-md px-4 py-1.5 text-sm font-medium disabled:opacity-40 ${parent === t ? "bg-brand-gold text-white shadow-sm" : "text-stone-600"}`}>
-                    {examTypeLabel[t]}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="label">{examTypeLabel[parent]} notunun yüzde kaçı bu {FROM[kind] ?? "bileşenden"} gelecek?</label>
-                <div className="flex items-center gap-2">
-                  <span className="text-stone-500">%</span>
-                  <input className="input w-28" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
-                </div>
-                <p className={`mt-1 text-xs ${weightOk ? "text-stone-500" : "text-red-600"}`}>
-                  {free < 1 ? `${examTypeLabel[parent]} sınavına başka bileşen eklenemez; bileşenler zaten %${MAX_TOTAL} kullanıyor.`
-                    : weightOk ? `${examTypeLabel[parent]} notu: sınavın kendisi %${fmt(100 - usedWeight(course, parent) - w, 0)}, bileşenler %${fmt(usedWeight(course, parent) + w, 0)}.`
-                      : `1 ile ${fmt(free, 0)} arasında bir değer girin.`}
-                </p>
-              </div>
-              <div>
-                <label className="label">Ad (isteğe bağlı)</label>
-                <input className="input" value={title} maxLength={80} placeholder={`Örn. ${examTypeLabel[kind]} ${componentsOf(course, parent).filter((e) => e.type === kind).length + 1}`} onChange={(e) => setTitle(e.target.value)} />
-              </div>
-            </div>
-            {componentsOf(course, parent).length > 0 && (
-              <p className="text-xs text-stone-500">
-                {examTypeLabel[parent]} sınavına bağlı olanlar: {componentsOf(course, parent).map((e) => `${examName(e)} %${fmt(e.parentWeight ?? 0, 0)}`).join(", ")}
-              </p>
-            )}
-          </>
-        )}
+            <p className={`mt-1 text-xs ${weightOk ? "text-stone-500" : "text-red-600"}`}>
+              {free < 1 ? `${examTypeLabel[parent]} sınavına başka bileşen eklenemez.`
+                : weightOk ? `${examTypeLabel[parent]} notu: sınav %${fmt(100 - used - w, 0)}, bileşenler %${fmt(used + w, 0)}.`
+                  : `1 ile ${fmt(free, 0)} arasında bir değer girin.`}
+            </p>
+          </div>
+          <div>
+            <label className="label">Ad (isteğe bağlı)</label>
+            <input className="input" value={title} maxLength={80} placeholder={`Örn. ${examTypeLabel[kind]} ${componentsOf(course, parent).filter((e) => e.type === kind).length + 1}`} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+        </div>
+        <div>
+          <label className="label">Nasıl değerlendirilecek?</label>
+          <MethodPicker value={method} onChange={setMethod} />
+        </div>
         <ErrorText error={start.error} />
       </div>
     </Modal>

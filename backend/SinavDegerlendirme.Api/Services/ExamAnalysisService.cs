@@ -223,7 +223,7 @@ public class ExamAnalysisService
 
     /// <summary>İstem: özet istatistikler + soru bazlı oranlar/çeldiriciler + en düşük sorular ve ilişkili öğrenme çıktıları.</summary>
     /// <summary>Herkese doğru sayılan (anahtarı "*") iptal soru.</summary>
-    private static bool IsVoided(QuestionStatDto q) => q.CorrectAnswer == "Tümü" || q.CorrectAnswer == "*";
+    private static bool IsVoided(QuestionStatDto q) => q.CorrectAnswer is "Tümü" or "*" or "İptal";
 
     public static string BuildPrompt(Exam exam, ReportDto r)
     {

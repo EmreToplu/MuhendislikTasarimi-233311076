@@ -18,7 +18,8 @@ const LOW = "#dc2626";   // zor soru (doğru oranı %40 altı)
 const GRID = "#f1f0ef";
 const VOID = "#a8a29e";   // iptal edilen soru (herkese doğru)
 /** Anahtarı "*" olan, herkese doğru sayılan iptal soru. */
-const isVoided = (q: QuestionStat) => q.correctAnswer === "Tümü";
+// "Tümü": herkese doğru; "İptal": değerlendirme dışı (puanı kalan sorulara dağıtıldı)
+const isVoided = (q: QuestionStat) => q.correctAnswer === "Tümü" || q.correctAnswer === "İptal";
 /** Birden fazla şıkkın doğru kabul edildiği iptal soru (ör. "AC"). */
 const isMultiKey = (q: QuestionStat) => q.correctAnswer.length > 1 && !isVoided(q);
 
@@ -125,7 +126,7 @@ export default function ReportPage() {
                 <p className="text-xs text-stone-500">
                   {isMc ? "Her sorunun doğru cevaplanma oranı" : "Sorudan alınan ortalama puanın soru puanına oranı"}
                   {" · "}<span style={{ color: LOW }}>■</span> %40'ın altı
-                  {isMc && bk.questions.some(isVoided) && <>{" · "}<span style={{ color: VOID }}>■</span> iptal (herkese doğru)</>}
+                  {isMc && bk.questions.some(isVoided) && <>{" · "}<span style={{ color: VOID }}>■</span> iptal / herkese doğru</>}
                   {isAll && <> · tüm öğrenciler, soru numaraları {r!.booklets[0].booklet} kitapçığına göre</>}
                 </p>
                 {isAll && (r!.allNotes ?? []).map((n, i) => <p key={i} className="mt-1 text-xs text-amber-700">{n}</p>)}
@@ -318,7 +319,7 @@ function ChoiceCarousel({ questions, booklet, choices }: { questions: QuestionSt
       <div ref={ref} className="-mx-1 mt-4 flex snap-x gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:thin] print:mx-0 print:mt-2 print:grid print:grid-cols-10 print:gap-1 print:overflow-visible print:p-0">
         {questions.map((q) => {
           const total = Object.values(q.choices).reduce((a, b) => a + b, 0) || 1;
-          const correct = q.correctAnswer === "Tümü" ? choices : q.correctAnswer.split("");
+          const correct = q.correctAnswer === "Tümü" ? choices : q.correctAnswer === "İptal" ? [] : q.correctAnswer.split("");
           const topWrong = choices.filter((c) => !correct.includes(c)).sort((a, b) => (q.choices[b] ?? 0) - (q.choices[a] ?? 0))[0];
           const voided = isVoided(q);
           const suspicious = !voided && topWrong && (q.choices[topWrong] ?? 0) > Math.max(...correct.map((c) => q.choices[c] ?? 0));
@@ -328,7 +329,7 @@ function ChoiceCarousel({ questions, booklet, choices }: { questions: QuestionSt
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-stone-900 print:text-[8px]">{q.questionNo}<span className="print:hidden">. soru</span><span className="hidden print:inline">.</span></span>
                 {voided ? (
-                  <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-semibold text-stone-500 print:text-[7px]" title="Tüm öğrencilere doğru sayıldı">İptal</span>
+                  <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-semibold text-stone-500 print:text-[7px]" title={q.correctAnswer === "İptal" ? "Değerlendirme dışı" : "Tüm öğrencilere doğru sayıldı"}>{q.correctAnswer === "İptal" ? "İptal" : "Herkese doğru"}</span>
                 ) : (
                   <span className="flex items-center gap-1.5">
                     {isMultiKey(q) && <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-500 print:hidden" title={`${q.correctAnswer.split("").join(", ")} şıkları doğru kabul edildi`}>İptal · {q.correctAnswer.split("").join("/")}</span>}
@@ -640,7 +641,7 @@ function QuestionTip({ active, payload, mc, missing }: { active?: boolean; paylo
       {missing?.has(q.questionNo) ? (
         <div className="text-amber-700">Diğer kitapçıklarla eşleştirilmedi; analiz yapılmadı.</div>
       ) : mc && isVoided(q) ? (
-        <div className="max-w-52 text-stone-600">İptal edilen soru: tüm öğrencilere doğru sayıldı. %100 gerçek başarıyı göstermez.</div>
+        <div className="max-w-52 text-stone-600">{q.correctAnswer === "İptal" ? "İptal edilen soru: değerlendirme dışı, puanı kalan sorulara dağıtıldı." : "Herkese doğru sayılan soru. %100 gerçek başarıyı göstermez."}</div>
       ) : mc ? (
         <>
           <div className="text-stone-600">Doğru cevap: <b>{q.correctAnswer.split("").join(", ")}</b>{isMultiKey(q) && <span className="text-stone-400"> (iptal, birden fazla doğru)</span>}</div>

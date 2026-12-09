@@ -42,6 +42,8 @@ export interface ExamSummary {
   /** [SINAV] Bileşenin bağlı olduğu ana sınav (Vize / Final / Bütünleme) ve o sınavın notundaki yüzdesi */
   parentType?: ExamType | null;
   parentWeight?: number;
+  /** 4. adımda sınava eklenen proje notları: AddOnTop = üzerine eklenir, Include = sınav notuna dahil; weight = etki (%) */
+  projects?: { name: string; mode: "None" | "AddOnTop" | "Include"; weight: number }[];
 }
 
 export interface Course {

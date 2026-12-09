@@ -19,7 +19,10 @@ public record MessageResponse(string Message);
 // ---------------------------------------------------------------- Dersler
 public record ExamSummaryDto(int Id, ExamType Type, ExamMethod Method, int CompletedStep, bool IsCompleted,
     int StudentCount, double? Average, DateTime UpdatedAt, string? Title = null, int Sequence = 0, // [SINAV] Title/Sequence
-    ExamType? ParentType = null, double ParentWeight = 0); // [SINAV] bağlı olduğu ana sınav ve o sınavdaki yüzdesi
+    ExamType? ParentType = null, double ParentWeight = 0, // [SINAV] bağlı olduğu ana sınav ve o sınavdaki yüzdesi
+    List<ExamProjectSummaryDto>? Projects = null);        // 4. adımda sınava eklenen proje notları (ad, yöntem, etki)
+/// <summary>4. adımdaki proje notu: Mode AddOnTop = sınav notunun üzerine eklenir, Include = sınav notuna dahil edilir; Weight = etki (%).</summary>
+public record ExamProjectSummaryDto(string Name, ProjectMode Mode, double Weight);
 
 public record CourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester,
     string Department, string EducationType, string ClassLevel,

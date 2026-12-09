@@ -512,3 +512,34 @@ public class ComponentMixTests
         Assert.False(EvaluationPlans.CanEvaluate(exams, EvaluationPlans.DefaultWeights));
     }
 }
+
+/// <summary>İptal (değerlendirme dışı) ve herkese doğru sorular.</summary>
+public class IptalSoruTests
+{
+    [Fact]
+    public void Iptal_soru_puanlanmaz_kalan_sorular_uzerinden_hesaplanir()
+    {
+        // 25 soru × 4 puan; 3. soru iptal → 24 soru, soru başı 100/24
+        var key = Enumerable.Repeat("A", 25).ToArray();
+        key[2] = Scoring.RemovedKey;
+        var ev = Scoring.Evaluate(new string('A', 24) + "B", key);   // 24 doğru (iptal hariç) + son soru yanlış
+        Assert.Equal(AnswerStatus.Removed, ev.PerQuestion[2]);
+        Assert.Equal(23, ev.Correct);                                   // 1, 2, 4…24 doğru; 25 yanlış; 3 sayılmaz
+        Assert.Equal(1, ev.Wrong);
+        Assert.Equal(0, ev.Blank);
+        var pts = Scoring.ApplyRemoved(Scoring.EqualPoints(100, 25), key);
+        Assert.Equal(0, pts[2]);
+        Assert.Equal(100, pts.Sum(), 6);
+        Assert.Equal(Math.Round(23 * 100.0 / 24, 2), Scoring.RawScore(ev.PerQuestion, pts));
+    }
+
+    [Fact]
+    public void Herkese_dogru_25_soru_uzerinden_hesaplanir()
+    {
+        var key = Enumerable.Repeat("A", 25).ToArray();
+        key[2] = "*";
+        var ev = Scoring.Evaluate(new string('B', 25), key);   // hepsi yanlış, ama 3. soru herkese doğru
+        Assert.Equal(1, ev.Correct);
+        Assert.Equal(4, Scoring.RawScore(ev.PerQuestion, Scoring.ApplyRemoved(Scoring.EqualPoints(100, 25), key)));
+    }
+}

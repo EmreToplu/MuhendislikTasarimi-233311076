@@ -108,10 +108,6 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
       refresh();
     },
   });
-  const bologna = useMutation({
-    mutationFn: () => api.post<Outcome[]>(`/courses/${exam.courseId}/outcomes/bologna`),
-    onSuccess: refresh,
-  });
   const save = useMutation({
     mutationFn: (approveAll: boolean) => api.put(`/exams/${exam.id}/outcomes`, {
       map: Object.entries(maps).flatMap(([b, m]) =>
@@ -203,11 +199,6 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
               <b className="tabular-nums text-stone-800">{mappedCount}</b> / {questions.length} soru eşleşti
             </span>
           )}
-          {d.bolognaAvailable > 0 && (
-            <button className="btn-gold btn-sm" disabled={bologna.isPending} onClick={() => bologna.mutate()}>
-              Bologna'dan getir ({d.bolognaAvailable})
-            </button>
-          )}
           <button className="btn-outline btn-sm gap-1.5" disabled={d.outcomes.length === 0 || !ai.enabled} onClick={() => setAutoOpen(true)}
             title={!ai.enabled ? AI_DISABLED_TEXT : d.outcomes.length === 0 ? "Önce dersin öğrenme çıktılarını ekleyin" : "Sınav kitapçıklarını (Word) yükleyip soruları çıktılarla otomatik eşleştirin"}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-orange-500">
@@ -295,9 +286,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
 
         {d.outcomes.length === 0 && (
           <div className="rounded-xl border border-stone-200 bg-stone-50/60 px-4 py-6 text-center text-sm text-stone-500">
-            {d.bolognaAvailable > 0
-              ? "Henüz çıktı yok. Bologna'dan getirebilir ya da aşağıdan elle ekleyebilirsiniz."
-              : "Bu ders kodu Bologna listesinde bulunamadı. İlk çıktıyı aşağıdan ekleyin."}
+            Bu ders için sistemde kayıtlı öğrenim çıktısı yok (bölüm kataloğunda da bulunamadı). İlk çıktıyı aşağıdan ekleyin.
           </div>
         )}
 
@@ -309,7 +298,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
           <input className="input min-w-[12rem] flex-1" placeholder="Çıktının açıklaması" value={desc} onChange={(e) => setDesc(e.target.value)} />
           <button type="submit" className="btn-outline" disabled={!canAdd}>+ Ekle</button>
         </form>
-        <ErrorText error={add.error || bologna.error || remove.error} />
+        <ErrorText error={add.error || remove.error} />
       </div>
 
       <div className="mt-4 space-y-2">

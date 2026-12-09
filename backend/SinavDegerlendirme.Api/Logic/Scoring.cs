@@ -2,7 +2,7 @@ using SinavDegerlendirme.Api.Domain;
 
 namespace SinavDegerlendirme.Api.Logic;
 
-public enum AnswerStatus { Correct, Wrong, Blank }
+public enum AnswerStatus { Correct, Wrong, Blank, Removed }
 
 public record McEvaluation(int Correct, int Wrong, int Blank, AnswerStatus[] PerQuestion);
 
@@ -33,7 +33,8 @@ public static class Scoring
 
     /// <summary>
     /// Öğrenci cevaplarını cevap anahtarıyla karşılaştırır.
-    /// Anahtar hücresi: "A" (tek doğru), "AC" (iptal soru — birden fazla doğru), "*" (herkese doğru).
+    /// Anahtar hücresi: "A" (tek doğru), "AC" (birden fazla doğru), "*" (herkese doğru), "-" (iptal: değerlendirme dışı;
+    /// doğru/yanlış/boş sayılmaz, puanı <see cref="ApplyRemoved"/> ile kalan sorulara dağıtılır).
     /// Yanlış doğruyu götürmez. A–H dışı karakter (çift işaretleme vb.) yanlış sayılır.
     /// </summary>
     public static McEvaluation Evaluate(string answers, IReadOnlyList<string> key)
@@ -45,6 +46,7 @@ public static class Scoring
             char given = i < answers.Length ? char.ToUpperInvariant(answers[i]) : ' ';
             var k = key[i] ?? "";
             AnswerStatus status;
+            if (k == RemovedKey) { per[i] = AnswerStatus.Removed; continue; }
             if (k == "*") status = AnswerStatus.Correct;
             else if (given == ' ') status = AnswerStatus.Blank;
             else if (ValidChoices.Contains(given) && k.Contains(given)) status = AnswerStatus.Correct;
@@ -56,6 +58,25 @@ public static class Scoring
             else b++;
         }
         return new McEvaluation(c, w, b, per);
+    }
+
+    /// <summary>İptal edilen (değerlendirme dışı) sorunun anahtar değeri.</summary>
+    public const string RemovedKey = "-";
+
+    /// <summary>
+    /// İptal edilen soruların puanı 0 olur, toplam puan kalan sorulara oranla dağıtılır. Örn. 25 soru × 4 puan, 1 soru iptal →
+    /// kalan 24 soru 100/24 puan. Hiç iptal yoksa puanlar aynen döner.
+    /// </summary>
+    public static double[] ApplyRemoved(IReadOnlyList<double> points, IReadOnlyList<string> key)
+    {
+        var result = points.ToArray();
+        if (!key.Any(k => k == RemovedKey)) return result;
+        double total = result.Sum(), kept = 0;
+        for (int i = 0; i < result.Length; i++)
+            if (i < key.Count && key[i] == RemovedKey) result[i] = 0; else kept += result[i];
+        if (kept <= 0) return result;
+        for (int i = 0; i < result.Length; i++) result[i] = result[i] * total / kept;
+        return result;
     }
 
     // ------------------------------------------------------------------ [SINAV] Soru başına puan

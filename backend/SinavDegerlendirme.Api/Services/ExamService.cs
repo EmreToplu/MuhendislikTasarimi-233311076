@@ -308,7 +308,7 @@ public class ExamService
                 for (int i = 0; i < k; i++)
                 {
                     var a = (key.Answers[i] ?? "").Trim().ToUpperInvariant();
-                    if (a == "*") { normalized[i] = "*"; continue; }
+                    if (a == "*" || a == Scoring.RemovedKey) { normalized[i] = a; continue; }   // herkese doğru / iptal
                     var letters = new string(a.Where(ch => Scoring.ValidChoices.Contains(ch)).Distinct().OrderBy(ch => ch).ToArray());
                     if (letters.Length == 0)
                         throw ApiException.BadRequest($"{letter} kitapçığı {i + 1}. soru için doğru cevap seçilmedi.");
@@ -843,16 +843,23 @@ public class ExamService
         var activeIds = outcomes.Select(o => o.Id).ToHashSet();
         var bologna = (await BolognaCatalogService.OutcomesForCourseAsync(_db, exam.Course.DepartmentId, code)).Count;
         var booklets = BookletsOf(exam);
+        var byId = all.ToDictionary(o => o.Id);
+        // Sınav tamamlandıktan sonra çıktı güncellendiyse (yeni sürüm) eşleştirmeler eski sürümde kalır. Düzenlerken bunlar aynı kodlu
+        // güncel çıktının üzerinde gösterilir (kaybolmuş gibi 0 görünmez); kaydedilirse güncel sürüme taşınır.
+        var activeByCode = outcomes.GroupBy(o => o.Code.Trim().ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First().Id);
+        int? Current(int id) => activeIds.Contains(id) ? id
+            : byId.TryGetValue(id, out var o) && activeByCode.TryGetValue(o.Code.Trim().ToUpperInvariant(), out var cur) ? cur : null;
         var map = booklets.SelectMany(b => Enumerable.Range(1, b == booklets[0] ? exam.QuestionCount : McCount(exam))
                 .Select(q =>
                 {
-                    var rows = exam.QuestionOutcomes.Where(x => x.Booklet == b && x.QuestionNo == q && activeIds.Contains(x.LearningOutcomeId)).ToList();
-                    return new QuestionOutcomeMapDto(q, rows.Select(x => x.LearningOutcomeId).ToArray(), b,
-                        rows.Select(x => new OutcomeLinkDto(x.LearningOutcomeId, (int)x.Relation, x.Weight, x.Rationale, (int)x.Source, x.ApprovedAt != null)).ToList());
+                    var rows = exam.QuestionOutcomes.Where(x => x.Booklet == b && x.QuestionNo == q)
+                        .Select(x => (Row: x, Id: Current(x.LearningOutcomeId))).Where(x => x.Id != null)
+                        .GroupBy(x => x.Id!.Value).Select(g => g.First()).ToList();
+                    return new QuestionOutcomeMapDto(q, rows.Select(x => x.Id!.Value).ToArray(), b,
+                        rows.Select(x => new OutcomeLinkDto(x.Id!.Value, (int)x.Row.Relation, x.Row.Weight, x.Row.Rationale, (int)x.Row.Source, x.Row.ApprovedAt != null)).ToList());
                 }))
             .ToList();
-        var byId = all.ToDictionary(o => o.Id);
-        var retired = exam.QuestionOutcomes.Where(x => byId.TryGetValue(x.LearningOutcomeId, out var o) && !o.IsActive)
+        var retired = exam.QuestionOutcomes.Where(x => byId.TryGetValue(x.LearningOutcomeId, out var o) && !o.IsActive && Current(x.LearningOutcomeId) == null)
             .GroupBy(x => (x.LearningOutcomeId, x.Booklet))
             .Select(g => new RetiredLinkDto(byId[g.Key.LearningOutcomeId].Code, byId[g.Key.LearningOutcomeId].Version, g.Key.Booklet,
                 g.Select(x => x.QuestionNo).OrderBy(n => n).ToArray()))
@@ -993,7 +1000,7 @@ public class ExamService
                     r.Correct = ev.Correct;
                     r.Wrong = ev.Wrong;
                     r.Blank = ev.Blank;
-                    mc = Scoring.RawScore(ev.PerQuestion, PointsOf(key.Booklet));
+                    mc = Scoring.RawScore(ev.PerQuestion, Scoring.ApplyRemoved(PointsOf(key.Booklet), key.Answers));   // iptal sorular dışarıda
                     // Karmada optik kaydı olan öğrenci girmiş sayılır
                     if (exam.Method == ExamMethod.Mixed) r.Absent = false;
                 }

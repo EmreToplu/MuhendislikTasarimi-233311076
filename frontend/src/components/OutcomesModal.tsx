@@ -63,11 +63,6 @@ export function OutcomesModal({ courseId, open, onClose }: { courseId: number; o
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["courses"] }); refresh(); setThr(null); toast.success("Eşik kaydedildi."); },
     onError: (e) => toast.error(errorText(e)),
   });
-  const bologna = useMutation({
-    mutationFn: () => api.post<Outcome[]>(`/courses/${courseId}/outcomes/bologna`),
-    onSuccess: () => { refresh(); toast.success("Bologna'daki çıktılar eklendi."); },
-    onError: (e) => toast.error(errorText(e)),
-  });
 
   const d = data.data;
   const list = d?.outcomes ?? [];
@@ -91,19 +86,14 @@ export function OutcomesModal({ courseId, open, onClose }: { courseId: number; o
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-stone-500">
-              <b className="font-semibold text-stone-800">{d.courseCode}</b> ders koduna kayıtlı; bu dersin bütün sınavlarında ve sonraki dönemlerde kullanılır.
+              <b className="font-semibold text-stone-800">{d.courseCode}</b> ders koduna kayıtlı; bölüm kataloğuyla aynıdır ve bu dersin bütün sınavlarında kullanılır.
             </p>
-            {d.bolognaAvailable > 0 && (
-              <button className="btn-gold btn-sm" disabled={bologna.isPending} onClick={() => bologna.mutate()}>
-                Bologna'dan getir ({d.bolognaAvailable})
-              </button>
-            )}
           </div>
 
           {list.length === 0 ? (
             <div className="rounded-xl border border-stone-200 bg-stone-50/70 px-4 py-8 text-center">
               <div className="text-sm font-medium text-stone-700">Henüz öğrenim çıktısı yok</div>
-              <div className="mt-1 text-xs text-stone-500">İlk çıktıyı aşağıdan ekleyin{d.bolognaAvailable > 0 ? " ya da Bologna listesinden getirin" : ""}.</div>
+              <div className="mt-1 text-xs text-stone-500">İlk çıktıyı aşağıdan ekleyin. Eklediğiniz çıktılar bölüm kataloğuna da yazılır.</div>
             </div>
           ) : (
             <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200">
