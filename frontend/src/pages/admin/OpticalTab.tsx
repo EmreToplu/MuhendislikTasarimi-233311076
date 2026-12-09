@@ -47,7 +47,6 @@ export default function OpticalTab() {
   const qc = useQueryClient();
   const layouts = useQuery({ queryKey: ["layouts"], queryFn: () => api.get<OpticalLayout[]>("/admin/optical-layouts") });
   const [form, setForm] = useState<OpticalLayout | null>(null);
-  const [sample, setSample] = useState(SAMPLE);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -65,6 +64,9 @@ export default function OpticalTab() {
   if (layouts.isLoading || !form) return <Spinner />;
 
   const set = (patch: Partial<OpticalLayout>) => { setForm({ ...form, ...patch }); setSaved(false); };
+  // Önizleme satırı formun parçasıdır: Kaydet ile saklanır, form yeniden açıldığında kayıtlı satır gelir
+  const sample = form.sampleLine ?? SAMPLE;
+  const setSample = (v: string) => set({ sampleLine: v });
   const setNum = (k: NumKey, v: number) => set({ [k]: Math.max(1, Math.round(v) || 1) } as Partial<OpticalLayout>);
 
   // Önizleme: her karakter hangi alana düşüyor?

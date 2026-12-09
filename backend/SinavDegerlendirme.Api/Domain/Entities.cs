@@ -386,4 +386,6 @@ public class OpticalLayout
     public string MidtermCode { get; set; } = "V";
     public string FinalCode { get; set; } = "F";
     public string MakeupCode { get; set; } = "B";
+    /// <summary>Ayar ekranındaki önizleme satırı (kullanıcının yapıştırdığı optik satırı); sınavın şablon kopyasına yazılmaz.</summary>
+    public string? SampleLine { get; set; }
 }

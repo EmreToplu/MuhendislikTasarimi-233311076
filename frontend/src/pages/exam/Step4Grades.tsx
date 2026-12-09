@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { ExamProject, ExamType, GradesData, ProjectMode } from "../../api/types";
 import { errorText, useConfirm, useToast } from "../../components/feedback";
-import { GradeHistoryModal, HistoryButton, useReasonPrompt } from "../../components/GradeHistory"; // [SINAV]
+import { useReasonPrompt } from "../../components/GradeHistory"; // [SINAV]
 import { ErrorText, FileDrop, Spinner, StatTile } from "../../components/ui";
 import { COMPONENT_TYPES, examTypeLabel, fmt, parseNum } from "../../lib/labels";
 import { StepFooter, StepHeader, type StepProps } from "./ExamWizardPage";
@@ -65,7 +65,6 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
   const isOpen = d.method === "OpenEnded" || isMixed; // açık uçlu puan kutuları var
   const mcCount = d.mcQuestionCount ?? 0;
   const [askReason, reasonModal] = useReasonPrompt();
-  const [historyOf, setHistoryOf] = useState<{ studentNo: string; fullName: string } | null>(null);
   const completed = exam.completedStep >= 5; // TODO-AUDIT: tamamlanmış sınavda değişiklik gerekçesi zorunlu
 
   const [dr, setDr, clearDraft] = useDraft<Draft>(`${exam.id}:grades`, () => ({
@@ -329,9 +328,7 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
                   className={`cursor-pointer select-none ${absent ? "text-stone-400" : ""} ${sel ? "[&>td]:!bg-orange-50 [&>td:first-child]:shadow-[inset_3px_0_0_#f97316]" : ""}`}>
                   <td className="font-mono text-[13px]">{row.studentNo}</td>
                   <td className={`whitespace-nowrap ${absent ? "" : "text-stone-900"}`}>
-                    <span className="inline-flex items-center gap-1.5">{row.fullName}
-                      <HistoryButton onClick={() => setHistoryOf({ studentNo: row.studentNo, fullName: row.fullName })} />
-                    </span>
+                    {row.fullName}
                   </td>
                   {(!isOpen || isMixed) && (
                     <>
@@ -387,7 +384,6 @@ function Grades({ exam, d, onDone, onBack }: StepProps & { d: GradesData }) {
 
       <div className="mt-4"><ErrorText error={save.error} /></div>
       {reasonModal}
-      <GradeHistoryModal examId={exam.id} student={historyOf} onClose={() => setHistoryOf(null)} allowUndo />
       <StepFooter onBack={onBack}>
         <button className="btn-primary" disabled={save.isPending || invalidQ} onClick={() => save.mutate()}>Kaydet ve İlerle →</button>
       </StepFooter>

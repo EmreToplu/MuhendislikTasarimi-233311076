@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: yardımcı sorumlu olamaz, 61. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: optik satırı, YZ anahtar hatası, 5. adım dosyaları, 62. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -299,6 +299,13 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Düzeltme: `AdminController.SetCourses` yardımcı hesapta dersleri `Assistant` olarak atar, eski sorumluluk kayıtlarını yardımcıya çevirir; `AdminUserDto.CourseIds` rolüne göre (yardımcıda yardımcı olduğu dersler). Pencerede etiket "Yardımcı olduğu dersler". `DepartmentController.ApplyInstructorsAsync` sorumlu listesinde yardımcı hesap varsa 400 ("… yardımcı öğretim elemanıdır; dersin sorumlusu olamaz"), yardımcı listesindeki kişinin yanlış sorumlu kaydını yardımcıya çevirir. `DepartmentPage` düzenleme penceresi yardımcı hesapları sorumlu seçiminden çıkarıp yardımcı listesinde seçili açar. Mevcut hatalı veri `SchemaUpgrade.Statements`'taki UPDATE ile her açılışta düzelir (Users.Role = 4 olanın CourseInstructors.Role 0 → 1).
    - İşlem kayıtları: satırın herhangi bir yerine tıklayınca ayrıntı açılır/kapanır; açık satır açık turuncu zeminli, düğme turuncu "Gizle" (`btn-primary`).
    - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; hatalı kayıt elle oluşturulup API yeniden başlatılınca düzeldiği, başkanın yeni yardımcı açıp ders seçince yardımcı yazıldığı, sorumlu yapmaya çalışınca 400, yardımcı olarak kaydetme ve dersten çıkarma API ile; işlem kayıtları ekranı Playwright ile.
+62. **Optik satırı kalıcı, YZ anahtarında açık hata, 5. adımda 1. adımın dosyaları (09.12.2026):**
+   - Optik form ayarları: "Optik dosyasından bir satır yapıştırın" satırı formun parçası; Kaydet ile `OpticalLayout.SampleLine` (SchemaUpgrade: `text NULL`, en çok 2000 karakter) saklanır, sayfa yeniden açılınca kayıtlı satır gelir. Sınavdaki şablon kopyasına (`Exam.OpticalLayoutJson`) yazılmaz (`ExamService.LayoutSnapshot`; satır öğrenci adı içerebilir).
+   - 2. adım "Soru dosyasından anahtar çıkar (YZ)": sonuç kullanılamıyorsa 422 ve açık mesaj. Yapay zekâ hiç soru döndürmezse `AI_KEY_NO_QUESTIONS`; çoktan seçmelide hiçbir sorunun cevabı dosyada yoksa `AI_KEY_NO_ANSWERS` ("… N soruyu okudu ama dosyada hiçbir sorunun doğru cevabı belirtilmemiş. Yapay zekâ cevap tahmin etmez …"). Sayım yapay zekânın döndürdüğü sorularla (`AiAnswerKey.Normalize` eksikleri boş satırla tamamladığı için önceki sürümde boş sonuç "başarılı" görünüyordu). Model deneme notları hata ayrıntısında. Bu durumda sınav "YZ anahtarı, onay bekliyor" yapılmaz.
+   - Cevap anahtarı satırı seçme penceresi: liste yüksekliği `max(12rem, 90vh − 22rem)`; pencere kaydırılmaz, yalnızca listede tek kaydırma çubuğu.
+   - 4. adım: öğrenci adının yanındaki not değişikliği geçmişi düğmesi ve penceresi kaldırıldı (geçmiş sunucuda tutulmaya devam ediyor).
+   - 5. adım "Sınav ile Otomatik Eşleştir": 1. adımda yüklenen soru dosyaları (bellekte, `QuestionFileStore`) varsa pencerenin 1. adımında listelenir, "Soruları Oku" dosya göndermeden çalışır. `POST auto-match/parse` dosya yoksa `AutoMatchService.ParseStoredAsync`: Word yerelde (`DocxQuestionParser`), PDF'teki sorular yapay zekâyla (`AnswerKeyAiService.ExtractQuestionsAsync`, özellik adı `soru_okuma`; uyarı "Sorular PDF'ten yapay zekâyla okundu"). Yeni uç `GET exams/{id}/question-files`. Dosyalar 12 saat sonra, sunucu yeniden başlayınca ya da sınav tamamlanınca düşer; o zaman eskisi gibi Word yüklenir.
+   - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; sahte Gemini sunucusuyla cevapsız ve sorusuz yanıtlar, kayıtlı PDF ile 5. adım ayrıştırması API'den; optik satırın kaydedilip yeniden yüklemede aynı geldiği, satır seçme penceresi, 4. adım ve 5. adım penceresi Playwright ile.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

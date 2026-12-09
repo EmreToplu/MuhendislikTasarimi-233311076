@@ -522,6 +522,9 @@ public class AdminController : ControllerBase
         to.MidtermCode = (from.MidtermCode ?? "").Trim().ToUpperInvariant();
         to.FinalCode = (from.FinalCode ?? "").Trim().ToUpperInvariant();
         to.MakeupCode = (from.MakeupCode ?? "").Trim().ToUpperInvariant();
+        // Önizleme satırı olduğu gibi saklanır (sondaki boşluklar silinir); en çok 2000 karakter
+        var sample = from.SampleLine?.TrimEnd('\r', '\n');
+        to.SampleLine = string.IsNullOrWhiteSpace(sample) ? null : sample.Length > 2000 ? sample[..2000] : sample;
     }
 
     [HttpPost("optical-layouts")]

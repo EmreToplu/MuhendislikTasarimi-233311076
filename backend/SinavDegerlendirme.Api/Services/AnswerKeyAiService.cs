@@ -110,6 +110,7 @@ public class AnswerKeyAiService
         var models = new List<string>();
         string? version = null;
         ApiException? firstError = null;
+        var readTotal = 0; // yapay zekânın gerçekten döndürdüğü soru sayısı (Normalize eksikleri boş satırla tamamlar)
         foreach (var (file, ai, error) in results)
         {
             if (error != null)
@@ -122,10 +123,21 @@ public class AnswerKeyAiService
             version ??= ai.ModelVersion;
             notes.AddRange(ai.Notes.Select(n => $"{file.Booklet} kitapçığı: {n}"));
             var raw = ReadQuestions(ai.Json);
+            readTotal += raw.Count;
             var (qs, warnings) = AiAnswerKey.Normalize(raw, exam.QuestionCount > 0 ? exam.QuestionCount : null);
+            if (raw.Count == 0) warnings.Insert(0, "Yapay zekâ bu dosyada soru bulamadı.");
             booklets.Add(new AiKeyBookletDto(file.Booklet, file.FileName, qs, warnings));
         }
         if (booklets.All(b => b.Questions.Count == 0) && firstError != null) throw firstError;
+
+        // Sonuç kullanılamıyorsa açıkça başarısız sayılır (boş tabloyla "başarılı" görünmesin)
+        var detail = notes.Count > 0 ? string.Join("\n", notes) : null;
+        if (readTotal == 0)
+            throw new ApiException(422, "Anahtar çıkarılamadı: yapay zekâ soru dosyalarında hiç soru bulamadı. Dosyanın doğru sınava ait olduğunu ve soruların metin olarak okunabildiğini kontrol edin; anahtarı optikten seçebilir ya da elle girebilirsiniz.")
+                { Code = "AI_KEY_NO_QUESTIONS", Detail = detail };
+        if (mc && booklets.All(b => b.Questions.All(q => string.IsNullOrWhiteSpace(q.Correct))))
+            throw new ApiException(422, $"Anahtar çıkarılamadı: yapay zekâ {readTotal} soruyu okudu ama dosyada hiçbir sorunun doğru cevabı belirtilmemiş. Yapay zekâ cevap tahmin etmez; yalnızca dosyada yazan (cevap anahtarı bölümü, işaretli şık) cevapları alır. Anahtarı optikten seçin ya da elle girin.")
+                { Code = "AI_KEY_NO_ANSWERS", Detail = detail };
 
         // Önerilen anahtar onaylanana kadar kesinleşmez: 3. adıma geçiş engellenir
         exam.AnswerKeyAiSourced = true;
@@ -135,6 +147,26 @@ public class AnswerKeyAiService
         _log.LogInformation("YZ cevap anahtarı: sınav {Exam}, {Files} dosya, {Models}", exam.Id, stored.Count, string.Join(", ", models.Distinct()));
 
         return new AiKeyParseResultDto(booklets, string.Join(", ", models.Distinct()), version, notes, exam.QuestionCount, mc);
+    }
+
+    /// <summary>1. adımda yüklenen (bellekteki) soru dosyaları.</summary>
+    public List<ExamQuestionFile> StoredFiles(int examId) => _files.Get(examId);
+
+    /// <summary>
+    /// [YZ] PDF soru dosyasındaki soruları (no, kısa metin, şıklar) yapay zekâyla okur; 5. adımdaki kitapçık eşleştirmesi için.
+    /// Cevap alanı kullanılmaz. Sonuç veritabanına yazılmaz.
+    /// </summary>
+    public async Task<List<ParsedQuestion>> ExtractQuestionsAsync(Exam exam, ExamQuestionFile f)
+    {
+        var (prompt, attachments) = Build(f, exam);
+        var ai = await _gemini.GenerateJsonAsync(prompt, Schema(), ExpectQuestions, feature: "soru_okuma",
+            studentNames: exam.Results.Select(r => r.FullName).ToList(), attachments: attachments);
+        return ReadQuestions(ai.Json)
+            .Where(q => q.No is > 0)
+            .GroupBy(q => q.No!.Value).Select(g => g.First())
+            .OrderBy(q => q.No)
+            .Select(q => new ParsedQuestion(q.No!.Value, q.Text ?? "", q.Options ?? new List<string>()))
+            .ToList();
     }
 
     private static (string Prompt, IReadOnlyList<GeminiAttachment>? Attachments) Build(ExamQuestionFile f, Exam exam)

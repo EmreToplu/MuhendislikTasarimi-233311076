@@ -200,7 +200,7 @@ public class ExamService
         exam.ClassListFileName = classList.FileName;
         // Sınav türü harfi uyarısı yalnızca Vize/Final/Bütünleme için; şablonun anlık kopyası sınavda saklanır [SINAV]
         exam.ExamTypeWarning = parsed == null ? null : OpticalParser.CheckExamType(parsed.Students, exam.Type, layout);
-        exam.OpticalLayoutJson = UsesOptical(exam) ? System.Text.Json.JsonSerializer.Serialize(layout) : null;
+        exam.OpticalLayoutJson = UsesOptical(exam) ? LayoutSnapshot(layout) : null;
         if (parsed != null)
         {
             exam.QuestionCount = parsed.DetectedQuestionCount;
@@ -493,6 +493,14 @@ public class ExamService
     // =====================================================================
     // 4) Not düzenleme
     // =====================================================================
+    /// <summary>Sınavda saklanan optik şablon kopyası; ayar ekranındaki önizleme satırı (öğrenci adı içerebilir) çıkarılır.</summary>
+    private static string LayoutSnapshot(OpticalLayout layout)
+    {
+        var node = System.Text.Json.JsonSerializer.SerializeToNode(layout)!.AsObject();
+        node.Remove(nameof(OpticalLayout.SampleLine));
+        return node.ToJsonString();
+    }
+
     private static string ModeName(ProjectMode m) => m == ProjectMode.Include ? "sınava dahil" : "sınava ek";
     private static string KindName(ExamType k) => k switch { ExamType.Odev => "Ödev", ExamType.Uygulama => "Uygulama", ExamType.KisaSinav => "Kısa sınav", _ => "Proje" };
 

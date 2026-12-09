@@ -57,8 +57,9 @@ export default function OpticalPickModal({ examId, onApply, onClose }: { examId:
         </p>
         <input className="input" placeholder="Öğrenci no ya da ad ara…" value={search} onChange={(e) => setSearch(e.target.value)} />
         {q.isLoading ? <Spinner /> : q.error ? <ErrorText error={q.error} /> : (
-          // 20 satır görünür, fazlası kaydırılır
-          <div className="max-h-[38rem] overflow-auto rounded-lg border border-stone-200">
+          // Liste pencereye sığacak kadar uzun (pencere en çok ekranın %90'ı; başlık, açıklama, arama ve alt çubuk ≈ 22rem),
+          // böylece yalnızca listede tek kaydırma çubuğu olur
+          <div className="max-h-[max(12rem,calc(90vh-22rem))] overflow-auto rounded-lg border border-stone-200">
             <table className="w-full border-collapse font-mono text-xs">
               <thead className="sticky top-0 bg-stone-50 text-left font-sans text-stone-500">
                 <tr>

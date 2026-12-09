@@ -25,11 +25,52 @@ public class AutoMatchService
     private readonly GeminiService _gemini;
     private readonly ILogger<AutoMatchService> _log;
 
-    public AutoMatchService(AppDbContext db, GeminiService gemini, ILogger<AutoMatchService> log)
+    private readonly AnswerKeyAiService _keyAi;
+
+    public AutoMatchService(AppDbContext db, GeminiService gemini, ILogger<AutoMatchService> log, AnswerKeyAiService keyAi)
     {
         _db = db;
         _gemini = gemini;
         _log = log;
+        _keyAi = keyAi;
+    }
+
+    /// <summary>
+    /// 1. adımda yüklenen soru dosyalarıyla (bellekte; veritabanında değil) ayrıştırma: dosya yeniden istenmez.
+    /// Word dosyası yerelde okunur; PDF'teki sorular yapay zekâyla okunur.
+    /// </summary>
+    public async Task<AutoParseResultDto> ParseStoredAsync(Exam exam)
+    {
+        ExamService.RequireStep(exam, 5);
+        var stored = _keyAi.StoredFiles(exam.Id);
+        if (stored.Count == 0)
+            throw new ApiException(400, "1. adımda yüklenen soru dosyası bulunamadı. Soru dosyaları güvenlik gereği kaydedilmez; sunucu yeniden başladıysa ya da üzerinden 12 saatten fazla geçtiyse Word dosyalarını burada ekleyin.") { Code = "NO_QUESTION_FILES" };
+        var examBooklets = ExamService.BookletsOf(exam);
+        var parsed = new List<ParsedBooklet>();
+        foreach (var f in stored.Where(f => examBooklets.Contains(f.Booklet)))
+        {
+            if (f.ContentType == "application/pdf")
+            {
+                var qs = await _keyAi.ExtractQuestionsAsync(exam, f);
+                if (qs.Count == 0)
+                    throw new ApiException(422, $"\"{f.FileName}\" dosyasında yapay zekâ soru bulamadı.") { Code = "AI_NO_QUESTIONS" };
+                parsed.Add(new ParsedBooklet(f.FileName, f.Booklet, "filename", qs,
+                    new List<string> { "Sorular PDF'ten yapay zekâyla okundu; eşleşmeleri kontrol edin." }));
+                continue;
+            }
+            try
+            {
+                var p = DocxQuestionParser.Parse(f.Data, f.FileName);
+                parsed.Add(p with { Letter = f.Booklet, LetterSource = "filename" });
+            }
+            catch (DocxParseException ex)
+            {
+                throw new ApiException(400, ex.Message.Contains(f.FileName) ? ex.Message : $"{f.FileName}: {ex.Message}") { Code = "DOCX_PARSE", Detail = f.FileName };
+            }
+        }
+        if (parsed.Count == 0)
+            throw new ApiException(400, "1. adımdaki soru dosyalarının kitapçıkları bu sınavın cevap anahtarında yok.") { Code = "NO_QUESTION_FILES" };
+        return await BuildResultAsync(exam, parsed, examBooklets, parsed.Count);
     }
 
     // =====================================================================
@@ -80,6 +121,11 @@ public class AutoMatchService
             }
         }
 
+        return await BuildResultAsync(exam, parsed, examBooklets, files.Count);
+    }
+
+    private async Task<AutoParseResultDto> BuildResultAsync(Exam exam, List<ParsedBooklet> parsed, List<string> examBooklets, int fileCount)
+    {
         var warnings = new List<string>();
         var booklets = parsed.Select(p => (P: p, Letter: p.Letter!, Source: p.LetterSource)).OrderBy(b => b.Letter).ToList();
 
@@ -108,7 +154,7 @@ public class AutoMatchService
         }
 
         _log.LogInformation("Otomatik eşleştirme: sınav {Exam}, {Files} dosya, {Booklets} kitapçık, {Matched} otomatik eşleşme, {Sugg} öneri",
-            exam.Id, files.Count, booklets.Count, matched.Count, suggestions.Count);
+            exam.Id, fileCount, booklets.Count, matched.Count, suggestions.Count);
 
         return new AutoParseResultDto(
             booklets.Select((b, i) => new AutoBookletDto(i, b.P.FileName, b.Letter, b.Source,

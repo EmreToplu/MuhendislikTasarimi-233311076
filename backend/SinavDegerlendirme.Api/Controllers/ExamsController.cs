@@ -149,11 +149,20 @@ public class ExamsController : ControllerBase
     // 5b) Sınav ile otomatik eşleştir (Word kitapçıkları + Gemini)
     [HttpPost("auto-match/parse")]
     [RequestSizeLimit(64_000_000)]
-    public async Task<AutoParseResultDto> AutoParse(int id, [FromForm] List<IFormFile> files)
+    public async Task<AutoParseResultDto> AutoParse(int id, [FromForm] List<IFormFile>? files)
     {
         var exam = await LoadAsync(id);
         // Okunan soru metinleri yalnızca bu yanıtta döner; veritabanına yazılmaz.
-        return await _auto.ParseAsync(exam, files);
+        // Dosya gönderilmezse 1. adımda yüklenen (bellekteki) soru dosyaları kullanılır.
+        return files is { Count: > 0 } ? await _auto.ParseAsync(exam, files) : await _auto.ParseStoredAsync(exam);
+    }
+
+    /// <summary>1. adımda yüklenen soru dosyaları (yalnızca ad ve kitapçık; içerik bellekte).</summary>
+    [HttpGet("question-files")]
+    public async Task<List<QuestionFileDto>> QuestionFiles(int id)
+    {
+        await LoadAsync(id);
+        return await _keyAi.ListFilesAsync(id);
     }
 
     [HttpPost("auto-match/ai-pairs")]

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { AutoAiPairs, AutoBooklet, AutoOutcomeItem, AutoOutcomeResult, AutoPair, AutoParseResult, Exam, MasterQuestion, Outcome } from "../../api/types";
 import { useToast } from "../../components/feedback";
@@ -48,6 +48,13 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   const [result, setResult] = useState<AutoOutcomeResult | null>(null);
 
   // ---------------------------------------------------------------- 1) dosyalar
+  // 1. adımda yüklenen soru dosyaları (sunucu belleğinde): varsa yeniden istenmez
+  const stored = useQuery({
+    queryKey: ["question-files", exam.id],
+    queryFn: () => api.get<{ id: number; booklet: string; fileName: string; size: number }[]>(`/exams/${exam.id}/question-files`),
+  });
+  const storedFiles = (stored.data ?? []).filter((f) => examBooklets.includes(f.booklet));
+  const useStored = files.length === 0 && storedFiles.length > 0;
   const addFiles = (list: FileList | File[]) => {
     const msgs: string[] = [];
     const next = [...files];
@@ -73,7 +80,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   const parse = useMutation({
     mutationFn: () => {
       const fd = new FormData();
-      files.forEach((f) => fd.append("files", f));
+      files.forEach((f) => fd.append("files", f)); // dosya eklenmediyse sunucu 1. adımdaki dosyaları kullanır
       return api.post<AutoParseResult>(`/exams/${exam.id}/auto-match/parse`, fd);
     },
     onSuccess: (r) => {
@@ -226,6 +233,24 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
           {/* ------------------------------------------------ ADIM 1 */}
           {stage === 1 && (
             <div className="space-y-4">
+              {useStored && (
+                <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-4">
+                  <div className="text-sm font-semibold text-stone-900">1. adımda yüklenen soru dosyaları kullanılacak</div>
+                  <ul className="mt-2 divide-y divide-orange-100 rounded-lg border border-orange-100 bg-white">
+                    {storedFiles.map((f) => (
+                      <li key={f.id} className="flex items-center gap-3 px-3 py-2">
+                        <DocIcon />
+                        <span className="min-w-0 flex-1 truncate text-sm text-stone-800">{f.fileName}</span>
+                        <span className="shrink-0 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">{f.booklet} kitapçığı</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs text-stone-500">
+                    "Soruları Oku" ile devam edin. PDF dosyalarındaki sorular yapay zekâyla okunur.
+                    Başka dosya kullanmak isterseniz aşağıya Word dosyalarını bırakabilirsiniz.
+                  </p>
+                </div>
+              )}
               <label
                 onDragOver={(e) => { e.preventDefault(); setOver(true); }}
                 onDragLeave={() => setOver(false)}
@@ -514,7 +539,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
           <div className="flex items-center gap-2">
             {stage === 2 && unresolved.length > 0 && <span className="text-xs text-amber-700">{unresolved.length} soru için seçim yapın</span>}
             {stage === 1 && (
-              <button className="btn-primary" disabled={files.length === 0 || parse.isPending} onClick={() => parse.mutate()}>
+              <button className="btn-primary" disabled={(files.length === 0 && !useStored) || parse.isPending} onClick={() => parse.mutate()}>
                 {parse.isPending ? "Okunuyor…" : "Soruları Oku →"}
               </button>
             )}

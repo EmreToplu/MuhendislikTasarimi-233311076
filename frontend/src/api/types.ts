@@ -412,4 +412,6 @@ export interface OpticalLayout {
   midtermCode: string;
   finalCode: string;
   makeupCode: string;
+  /** Ayar ekranındaki önizleme satırı; Kaydet ile saklanır */
+  sampleLine?: string | null;
 }

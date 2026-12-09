@@ -205,6 +205,7 @@ public static class SchemaUpgrade
         "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"TempPasswordProtected\" text NULL",
         "ALTER TABLE \"Exams\" ADD COLUMN IF NOT EXISTS \"ParentType\" integer NULL",
         "ALTER TABLE \"ExamProjects\" ADD COLUMN IF NOT EXISTS \"Kind\" integer NOT NULL DEFAULT 3",
+        "ALTER TABLE \"OpticalLayouts\" ADD COLUMN IF NOT EXISTS \"SampleLine\" text NULL",
         // Yardımcı öğretim elemanı hiçbir derste sorumlu olamaz: kullanıcı penceresinden ders seçilince yanlışlıkla
         // sorumlu yazılmış kayıtlar yardımcıya çevrilir (her açılışta, etkisi yoksa hiçbir şey yapmaz).
         "UPDATE \"CourseInstructors\" ci SET \"Role\" = 1 FROM \"Users\" u WHERE u.\"Id\" = ci.\"UserId\" AND u.\"Role\" = 4 AND ci.\"Role\" = 0",
