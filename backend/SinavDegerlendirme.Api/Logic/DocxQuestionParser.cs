@@ -114,6 +114,25 @@ public static class DocxQuestionParser
         return new ParsedBooklet(fileName, letter, "filename", questions, warnings);
     }
 
+    /// <summary>
+    /// Düz metin satırlarından (ör. PDF'ten okunan) soruları çıkarır; Word ayrıştırmasıyla aynı numara zinciri ve şık kuralları.
+    /// Kitapçık harfi çağıran tarafından verilir.
+    /// </summary>
+    public static ParsedBooklet ParseLines(IReadOnlyList<string> lines, string fileName, string letter)
+    {
+        var paras = lines.Select((t, i) => new Para(i, t ?? "", null, null, null)).ToList();
+        if (paras.Count == 0 || paras.All(p => string.IsNullOrWhiteSpace(p.Text)))
+            throw new DocxParseException($"\"{fileName}\" dosyasında metin bulunamadı (sorular resim olarak eklenmiş olabilir).");
+        var chain = FindChain(paras, 0, paras.Count);
+        if (chain.Count == 0)
+            throw new DocxParseException($"\"{fileName}\" dosyasında numaralı soru bulunamadı.");
+        var questions = BuildQuestions(paras, chain, paras.Count);
+        var warnings = new List<string>();
+        if (questions.Any(q => string.IsNullOrWhiteSpace(q.Stem) && q.Options.Count == 0))
+            warnings.Add("Bazı soruların metni boş okundu (soru resim olarak eklenmiş olabilir).");
+        return new ParsedBooklet(fileName, letter, "filename", questions, warnings);
+    }
+
     // ------------------------------------------------------------------ docx okuma
     private static List<Para> ReadParagraphs(byte[] docx, out string headerText, bool placeholders = false)
     {

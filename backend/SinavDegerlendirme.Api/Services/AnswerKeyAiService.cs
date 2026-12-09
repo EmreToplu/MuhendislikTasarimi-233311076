@@ -88,6 +88,9 @@ public class AnswerKeyAiService
         if (stored.Count == 0)
             throw new ApiException(400, "Soru dosyası yok. Soru dosyaları güvenlik gereği kaydedilmez; sunucu yeniden başladıysa ya da üzerinden uzun süre geçtiyse dosyayı burada yeniden ekleyin.") { Code = "NO_QUESTION_FILES" };
 
+        // Çoktan seçmeli (ve karmanın optik kısmı): sorular yapay zekâya çözdürülür. Açık uçluda yalnızca soru/puan okunur.
+        if (exam.Method != ExamMethod.OpenEnded) return await SolveAsync(exam, stored);
+
         var mc = exam.Method == ExamMethod.MultipleChoice;
         var schema = Schema();
         var names = exam.Results.Select(r => r.FullName).ToList();
@@ -147,6 +150,273 @@ public class AnswerKeyAiService
         _log.LogInformation("YZ cevap anahtarı: sınav {Exam}, {Files} dosya, {Models}", exam.Id, stored.Count, string.Join(", ", models.Distinct()));
 
         return new AiKeyParseResultDto(booklets, string.Join(", ", models.Distinct()), version, notes, exam.QuestionCount, mc);
+    }
+
+    // ================================================================== Soruları yapay zekâya çözdürme
+
+    /// <summary>Bir istekte çözdürülen soru sayısı.</summary>
+    public const int SolveBatchSize = 10;
+    private const int SolveParallel = 3;
+
+    /// <summary>
+    /// [YZ] Cevap anahtarını yapay zekâya sorular çözdürülerek önerir:
+    /// 1) Her kitapçığın soruları yerelde okunur (Word; PDF'in metni). Okunamazsa o dosyanın soruları yapay zekâyla okunur.
+    /// 2) Birden fazla kitapçık varsa diğerleri ilk kitapçığa (A) soru metni benzerliğiyle eşleştirilir (5. adımdaki yöntem).
+    /// 3) Yalnızca ilk kitapçığın soruları 10'arlı gruplarla çözdürülür; eşleşmeyen sorular ayrıca çözdürülür.
+    /// 4) Diğer kitapçıkların cevabı eşleşen sorunun doğru şıkkının metninden bulunur (şık sırası değişse de).
+    /// Sonuç öneridir: öğretim elemanı onaylamadan anahtar kesinleşmez. Soru metinleri veritabanına yazılmaz.
+    /// </summary>
+    private async Task<AiKeyParseResultDto> SolveAsync(Exam exam, List<ExamQuestionFile> stored)
+    {
+        var mcCount = exam.Method == ExamMethod.Mixed ? Math.Clamp(exam.McQuestionCount, 0, exam.QuestionCount) : exam.QuestionCount;
+        var expected = mcCount > 0 ? mcCount : (int?)null;
+        var notes = new List<string>();
+        var models = new List<string>();
+        string? version = null;
+        void Track(GeminiResult r, string prefix)
+        {
+            models.Add(r.ModelName);
+            version ??= r.ModelVersion;
+            notes.AddRange(r.Notes.Select(n => $"{prefix}: {n}"));
+        }
+
+        // 1) Kitapçıkları oku
+        var booklets = new List<(ExamQuestionFile File, List<ParsedQuestion> Qs, List<string> Warnings)>();
+        foreach (var f in stored.OrderBy(f => f.Booklet))
+        {
+            var (qs, warns) = ReadLocally(f);
+            if (qs.Count == 0 || (expected is { } e && qs.Count < Math.Max(1, e / 2)))
+            {
+                var ai = await ExtractQuestionsAsync(exam, f);
+                if (ai.Count > qs.Count)
+                {
+                    qs = ai;
+                    warns = new List<string> { "Sorular dosyadan doğrudan okunamadı; yapay zekâyla okundu." };
+                }
+            }
+            if (expected is { } m) qs = qs.Where(q => q.No <= m).ToList(); // karmada yalnızca optik sorular
+            booklets.Add((f, qs, warns));
+        }
+        if (booklets.All(b => b.Qs.Count == 0))
+            throw new ApiException(422, "Anahtar çıkarılamadı: soru dosyalarında soru bulunamadı. Soruların başında 1, 2, 3 … biçiminde numara olmalı; resim olarak eklenmiş sorular okunamaz. Anahtarı optikten seçin ya da elle girin.")
+                { Code = "AI_KEY_NO_QUESTIONS" };
+
+        var reference = booklets.First(b => b.Qs.Count > 0);
+        var refByNo = reference.Qs.ToDictionary(q => q.No);
+
+        // 2) Diğer kitapçıkları ilk kitapçığa eşleştir
+        var links = new Dictionary<string, Dictionary<int, (int RefNo, bool Sure)>>(); // kitapçık → (soru no → ilk kitapçıktaki no)
+        var toSolve = reference.Qs.Select(q => (Key: $"{reference.File.Booklet}-{q.No}", Q: q)).ToList();
+        foreach (var b in booklets.Where(b => b.File.Booklet != reference.File.Booklet && b.Qs.Count > 0))
+        {
+            var (matched, suggestions) = QuestionMatcher.Match(reference.Qs, b.Qs);
+            var map = matched.ToDictionary(p => p.OtherNo, p => (p.RefNo, true));
+            foreach (var sgg in suggestions.Where(x => !map.ContainsKey(x.OtherNo) && !map.Values.Any(v => v.RefNo == x.RefNo)))
+                map[sgg.OtherNo] = (sgg.RefNo, false);
+            links[b.File.Booklet] = map;
+            var unmatched = b.Qs.Where(q => !map.ContainsKey(q.No)).ToList();
+            toSolve.AddRange(unmatched.Select(q => (Key: $"{b.File.Booklet}-{q.No}", Q: q)));
+        }
+
+        // 3) Çöz: 10'arlı gruplar, aynı anda en çok 3 istek
+        var names = exam.Results.Select(r => r.FullName).ToList();
+        var answers = new Dictionary<string, (string? Answer, bool Sure, string? Reason)>();
+        var gate = new SemaphoreSlim(SolveParallel);
+        var batches = toSolve.Chunk(SolveBatchSize).ToList();
+        var failures = new List<string>();
+        var tasks = batches.Select(async (batch, bi) =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                var keys = batch.Select(x => x.Key).ToList();
+                var ai = await _gemini.GenerateJsonAsync(SolvePrompt(exam, batch), SolveSchema(), n => ExpectAnswers(n, keys),
+                    feature: "anahtar_cozme", studentNames: names);
+                return (Batch: batch, Ai: ai, Error: (ApiException?)null, Index: bi);
+            }
+            catch (ApiException ex) { return (Batch: batch, Ai: (GeminiResult?)null, Error: ex, Index: bi); }
+            finally { gate.Release(); }
+        }).ToList();
+        foreach (var r in await Task.WhenAll(tasks))
+        {
+            var label = $"{r.Index + 1}. grup ({r.Batch.First().Key.Split('-')[1]}–{r.Batch.Last().Key.Split('-')[1]}. sorular)";
+            if (r.Error != null) { failures.Add($"{label}: {r.Error.Message}"); continue; }
+            Track(r.Ai!, label);
+            foreach (var it in (r.Ai!.Json["cevaplar"] as JsonArray) ?? new JsonArray())
+            {
+                var key = (it?["soru"] as JsonValue)?.TryGetValue<string>(out var k) == true ? k : null;
+                if (key == null) continue;
+                var ans = (it?["cevap"] as JsonValue)?.TryGetValue<string>(out var a) == true ? a?.Trim().ToUpperInvariant() : null;
+                var sure = (it?["emin"] as JsonValue)?.TryGetValue<bool>(out var e) != true || e;
+                var reason = (it?["neden"] as JsonValue)?.TryGetValue<string>(out var n) == true ? n : null;
+                answers[key] = (string.IsNullOrWhiteSpace(ans) ? null : ans, sure, reason);
+            }
+        }
+        if (answers.Count == 0)
+            throw new ApiException(502, "Anahtar çıkarılamadı: yapay zekâ soruları çözemedi. Biraz sonra yeniden deneyin ya da anahtarı optikten seçin.")
+                { Code = "AI_KEY_SOLVE_FAILED", Detail = string.Join("\n", failures.Concat(notes)) };
+        notes.AddRange(failures.Select(f => $"Çözülemeyen {f}"));
+
+        // 4) Sonuçları kitapçıklara yaz
+        AiKeyRawQuestion Raw(ParsedQuestion q, string key, string? letter = null, string? extraWarn = null)
+        {
+            answers.TryGetValue(key, out var a);
+            var ans = letter ?? a.Answer;
+            var unreadable = ans == null;
+            var reason = ans == null ? (a.Reason ?? "Yapay zekâ bu soruyu çözemedi; elle girin.") : null;
+            return new AiKeyRawQuestion(q.No, q.Stem, q.Options, ans, null, unreadable, reason);
+        }
+        var result = new List<AiKeyBookletDto>();
+        foreach (var b in booklets)
+        {
+            var raws = new List<AiKeyRawQuestion>();
+            var unsure = new List<int>();
+            var loose = new List<int>();
+            foreach (var q in b.Qs)
+            {
+                if (b.File.Booklet == reference.File.Booklet || !links.TryGetValue(b.File.Booklet, out var map) || !map.TryGetValue(q.No, out var link))
+                {
+                    var key = $"{b.File.Booklet}-{q.No}";
+                    raws.Add(Raw(q, key));
+                    if (answers.TryGetValue(key, out var a0) && a0.Answer != null && !a0.Sure) unsure.Add(q.No);
+                    continue;
+                }
+                var refQ = refByNo[link.RefNo];
+                var refKey = $"{reference.File.Booklet}-{refQ.No}";
+                answers.TryGetValue(refKey, out var ra);
+                var letter = ra.Answer == null ? null : MapLetter(ra.Answer, refQ, q);
+                raws.Add(Raw(q, refKey, letter));
+                if (ra.Answer != null && !ra.Sure) unsure.Add(q.No);
+                if (!link.Sure) loose.Add(q.No);
+            }
+            var (qs, warnings) = AiAnswerKey.Normalize(raws, expected);
+            // Kontrol edilmesi gereken sorular satırda da işaretlenir
+            qs = qs.Select(q =>
+            {
+                var w = new List<string>();
+                if (q.Warning != null) w.Add(q.Warning);
+                if (unsure.Contains(q.No)) w.Add("Yapay zekâ bu cevaptan emin değil; kontrol edin.");
+                if (loose.Contains(q.No)) w.Add($"{reference.File.Booklet} kitapçığıyla eşleşmesi kesin değil; kontrol edin.");
+                return w.Count == 0 ? q : q with { Warning = string.Join(" ", w) };
+            }).ToList();
+            warnings.InsertRange(0, b.Warnings);
+            if (b.File.Booklet != reference.File.Booklet && links.TryGetValue(b.File.Booklet, out var lm))
+            {
+                var alone = b.Qs.Where(q => !lm.ContainsKey(q.No)).Select(q => q.No).ToList();
+                warnings.Insert(0, $"Cevaplar {reference.File.Booklet} kitapçığıyla soru eşleştirmesinden çıkarıldı."
+                    + (alone.Count > 0 ? $" Eşleşmeyen {alone.Count} soru ({string.Join(", ", alone.Take(10))}{(alone.Count > 10 ? "…" : "")}) ayrıca çözdürüldü." : ""));
+            }
+            if (loose.Count > 0)
+                warnings.Add($"Eşleşmesi kesin olmayan sorular: {string.Join(", ", loose)}. Kontrol edin.");
+            if (unsure.Count > 0)
+                warnings.Add($"Yapay zekânın emin olmadığı sorular: {string.Join(", ", unsure)}. Kontrol edin.");
+            result.Add(new AiKeyBookletDto(b.File.Booklet, b.File.FileName, qs, warnings));
+        }
+
+        var solved = answers.Count(a => a.Value.Answer != null);
+        notes.Insert(0, $"{reference.File.Booklet} kitapçığının {reference.Qs.Count} sorusu {batches.Count} grupta ({SolveBatchSize}'ar soru) yapay zekâya çözdürüldü"
+            + (booklets.Count > 1 ? "; diğer kitapçıklar soru eşleştirmesiyle dolduruldu." : "."));
+        if (solved == 0)
+            throw new ApiException(422, "Anahtar çıkarılamadı: yapay zekâ hiçbir soruya cevap veremedi (sorular okunamamış olabilir). Anahtarı optikten seçin ya da elle girin.")
+                { Code = "AI_KEY_NO_ANSWERS", Detail = string.Join("\n", notes) };
+
+        exam.AnswerKeyAiSourced = true;
+        exam.AnswerKeyApprovedAt = null;
+        exam.AnswerKeyApprovedBy = null;
+        await _db.SaveChangesAsync();
+        _log.LogInformation("YZ cevap anahtarı (çözme): sınav {Exam}, {Booklets} kitapçık, {Solve} soru çözdürüldü, {Batches} grup, {Models}",
+            exam.Id, booklets.Count, toSolve.Count, batches.Count, string.Join(", ", models.Distinct()));
+        return new AiKeyParseResultDto(result, string.Join(", ", models.Distinct()), version, notes, exam.QuestionCount, true);
+    }
+
+    /// <summary>Dosyadaki soruları yapay zekâsız okur: Word doğrudan, PDF metni satır satır.</summary>
+    private static (List<ParsedQuestion> Qs, List<string> Warnings) ReadLocally(ExamQuestionFile f)
+    {
+        try
+        {
+            var p = f.ContentType == "application/pdf"
+                ? DocxQuestionParser.ParseLines(PdfQuestionText.ReadLines(f.Data), f.FileName, f.Booklet)
+                : DocxQuestionParser.Parse(f.Data, f.FileName);
+            return (p.Questions, p.Warnings.Where(w => !w.Contains("Dosya adında")).ToList());
+        }
+        catch (DocxParseException) { return (new(), new()); }
+    }
+
+    /// <summary>
+    /// İlk kitapçıktaki doğru şıkkın karşılığını diğer kitapçıkta bulur: şık metinleri karşılaştırılır (sıra değişmiş olabilir);
+    /// şıklar okunamadıysa ya da bulunamazsa aynı harf kullanılır (kitapçıklarda şık sırası aynı kuralı).
+    /// </summary>
+    public static string MapLetter(string refAnswer, ParsedQuestion refQ, ParsedQuestion other)
+    {
+        var letters = new List<char>();
+        foreach (var ch in refAnswer)
+        {
+            var i = ch - 'A';
+            if (i < 0 || i >= refQ.Options.Count || other.Options.Count == 0) { letters.Add(ch); continue; }
+            var target = QuestionMatcher.Normalize(refQ.Options[i]);
+            var j = other.Options.FindIndex(o => QuestionMatcher.Normalize(o) == target);
+            letters.Add(j >= 0 && target.Length > 0 ? (char)('A' + j) : ch);
+        }
+        return new string(letters.Distinct().OrderBy(c => c).ToArray());
+    }
+
+    private static string SolvePrompt(Exam exam, IEnumerable<(string Key, ParsedQuestion Q)> batch)
+    {
+        var sb = new StringBuilder();
+        var course = exam.Course is { } c ? $"{c.Code} {c.Name}" : "bu ders";
+        sb.AppendLine($"Sen {course} dersinin öğretim elemanısın. Aşağıdaki çoktan seçmeli soruları çöz ve her biri için doğru şıkkın harfini ver.");
+        sb.AppendLine("Kurallar:");
+        sb.AppendLine("- Her soru için tek harf (A, B, C …). Soruda birden fazla doğru şık açıkça isteniyorsa harfleri birlikte yaz (ör. \"AC\").");
+        sb.AppendLine("- Soru eksik, okunamaz ya da [GÖRSEL]/[TABLO] gibi metinde olmayan bir içeriğe dayanıyor ve çözülemiyorsa cevap null, neden kısa.");
+        sb.AppendLine("- Emin değilsen en olası şıkkı ver ve emin=false yaz.");
+        sb.AppendLine("- neden en fazla 12 kelime. Her soru kimliğini (soru alanı) aynen geri yaz; listedeki her soru için bir öğe döndür.");
+        sb.AppendLine();
+        foreach (var (key, q) in batch)
+        {
+            sb.AppendLine($"### Soru {key}");
+            sb.AppendLine(string.IsNullOrWhiteSpace(q.Stem) ? "(soru metni okunamadı)" : q.Stem.Trim());
+            for (int i = 0; i < q.Options.Count; i++) sb.AppendLine($"{(char)('A' + i)}) {q.Options[i].Trim()}");
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
+
+    private static JsonObject SolveSchema() => new()
+    {
+        ["type"] = "OBJECT",
+        ["properties"] = new JsonObject
+        {
+            ["cevaplar"] = new JsonObject
+            {
+                ["type"] = "ARRAY",
+                ["items"] = new JsonObject
+                {
+                    ["type"] = "OBJECT",
+                    ["properties"] = new JsonObject
+                    {
+                        ["soru"] = new JsonObject { ["type"] = "STRING" },
+                        ["cevap"] = new JsonObject { ["type"] = "STRING", ["nullable"] = true },
+                        ["emin"] = new JsonObject { ["type"] = "BOOLEAN" },
+                        ["neden"] = new JsonObject { ["type"] = "STRING", ["nullable"] = true },
+                    },
+                    ["required"] = new JsonArray("soru", "cevap", "emin"),
+                    ["propertyOrdering"] = new JsonArray("soru", "cevap", "emin", "neden"),
+                },
+            },
+        },
+        ["required"] = new JsonArray("cevaplar"),
+    };
+
+    /// <summary>Yanıt biçimi ve kapsamı: istenen soruların yarısından azı geldiyse sıradaki model denenir.</summary>
+    private static JsonNode ExpectAnswers(JsonNode node, List<string> keys)
+    {
+        var arr = node is JsonArray a ? a : node["cevaplar"] as JsonArray;
+        if (arr == null)
+            throw new ApiException(502, "Gemini cevap listesini döndürmedi.") { Code = "GEMINI_BAD_SHAPE", Detail = node.ToJsonString() };
+        var got = arr.Select(x => (x?["soru"] as JsonValue)?.TryGetValue<string>(out var k) == true ? k : null).Where(k => k != null && keys.Contains(k)).Distinct().Count();
+        if (got * 2 < keys.Count)
+            throw new ApiException(502, $"Gemini {keys.Count} sorudan yalnızca {got} tanesini yanıtladı.") { Code = "GEMINI_INCOMPLETE" };
+        return new JsonObject { ["cevaplar"] = arr.DeepClone() };
     }
 
     /// <summary>1. adımda yüklenen (bellekteki) soru dosyaları.</summary>

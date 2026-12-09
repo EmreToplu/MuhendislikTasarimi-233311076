@@ -5,6 +5,7 @@ import { api } from "../../api/client";
 import type { AiKeyBooklet, AiKeyParseResult } from "../../api/yzTypes";
 import { AiDisclaimer, AI_DISABLED_TEXT, useAiStatus } from "../../components/yz";
 import { Alert, ErrorText } from "../../components/ui";
+import { AiWaiting } from "../../components/ai";
 
 interface Row { no: number; text: string; correct: string; points: string; unreadable: boolean; reason: string | null; warning: string | null }
 interface Edit { booklet: string; fileName: string; rows: Row[]; warnings: string[] }
@@ -52,10 +53,20 @@ export default function AiKeyPanel({ examId, fileCount, multipleChoice, onApprov
       <div className="flex flex-wrap items-center gap-3">
         <button className="btn-gold" disabled={fileCount === 0 || parse.isPending} onClick={() => parse.mutate()}
           title={fileCount === 0 ? "1. adımda soru dosyası yüklenmemiş" : ""}>
-          {parse.isPending ? "Soru dosyası okunuyor…" : "Soru dosyasından anahtar çıkar (YZ)"}
+          {parse.isPending
+            ? (multipleChoice ? "Sorular çözülüyor…" : "Soru dosyası okunuyor…")
+            : (multipleChoice ? "Soruları yapay zekâya çözdür" : "Soru dosyasından puanları çıkar (YZ)")}
         </button>
-        <span className="text-xs text-stone-500">{fileCount === 0 ? "1. adımda soru dosyası (PDF/Word) yüklenmemiş." : `${fileCount} soru dosyası kayıtlı.`}</span>
+        <span className="text-xs text-stone-500">
+          {fileCount === 0 ? "1. adımda soru dosyası (PDF/Word) yüklenmemiş."
+            : multipleChoice
+              ? `${fileCount} soru dosyası kayıtlı. Birden fazla kitapçık varsa önce eşleştirilir, yalnızca ilk kitapçık 10'arlı gruplarla çözdürülür. Cevapları kontrol edip onaylayın.`
+              : `${fileCount} soru dosyası kayıtlı.`}
+        </span>
       </div>
+      {parse.isPending && multipleChoice && (
+        <div className="mt-3"><AiWaiting active hint="Soru sayısına göre birkaç dakika sürebilir.">Sorular okunuyor, kitapçıklar eşleştiriliyor ve yapay zekâya çözdürülüyor…</AiWaiting></div>
+      )}
       <div className="mt-2"><ErrorText error={parse.error} /></div>
 
       {edits && (
@@ -84,7 +95,7 @@ export default function AiKeyPanel({ examId, fileCount, multipleChoice, onApprov
                       disabled={!multipleChoice} onChange={(e) => setCell(active, ri, { correct: e.target.value })} /></td>
                     <td className="py-1"><input className="input h-8" inputMode="decimal" value={r.points} placeholder="—"
                       onChange={(e) => setCell(active, ri, { points: e.target.value })} /></td>
-                    <td className="text-center" title={r.warning ?? r.reason ?? ""}>{(r.unreadable || r.warning || (multipleChoice && !r.correct) || r.points === "") ? "⚠" : ""}</td>
+                    <td className="text-center" title={r.warning ?? r.reason ?? ""}>{(r.unreadable || r.warning || (multipleChoice ? !r.correct : r.points === "")) ? "⚠" : ""}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: Nasıl kullanılır? turları, 63. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: YZ soruları çözerek anahtar önerir, 64. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -312,6 +312,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - İçerik `lib/tours.ts` (kısa cümleler, ayrıntı yok): Dekanlık 8 bölüm (`dekanlik.bolum|donem|raporlar|not|optik|yz|islem|yedek`), Bölüm Yönetimi 5 bölüm (`bolum.dersler|hesaplar|raporlar|sifre|bologna`), ders tarafı `panel`, `ders`, `sinav.1`–`sinav.5` (sihirbazın o anki adımı), `rapor`, `donem`, `iyilestirme`. Hedefler `data-tour="…"` işaretleri; ortak olanlar: `menu` (sol menü, Layout), `sayfa-islemler` (PageHeader düğmeleri), `adim-ileri` (StepFooter), `sinav-adimlar`.
    - Yeni sayfa/öğe eklenince: `data-tour` işareti + `lib/tours.ts`'e adım. İşaret silinirse adım sessizce atlanır.
    - Doğrulama: `tsc`, 295 birim testi (sunucu değişmedi, kabul testi yeniden çalıştırılmadı); Playwright ile 23 turun hepsi açıldı, her turun bütün hedefleri sayfada bulundu, Esc ile kapandı; ekran görüntüleriyle bakıldı.
+64. **Cevap anahtarını yapay zekâ soruları çözerek önerir (09.12.2026):** Kullanıcı isteği: YZ dosyada cevap anahtarı aramasın, soruları 10'arlı çözsün; birden fazla kitapçıkta önce kitapçık eşleştirmesi, sonra yalnızca bir kitapçık YZ'ye gitsin. (62. maddedeki "YZ cevap tahmin etmez" davranışı çoktan seçmelide kaldırıldı; açık uçluda eski "soru/puan okuma" yolu duruyor.)
+   - `AnswerKeyAiService.SolveAsync` (çoktan seçmeli ve karmanın optik kısmı): (1) Her kitapçık yerelde okunur: Word `DocxQuestionParser.Parse`, PDF `PdfQuestionText.ReadLines` (PdfPig; iki sütunlu sayfada önce sol sütun) + `DocxQuestionParser.ParseLines`. Okunan soru sayısı beklenenin yarısından azsa o dosya `ExtractQuestionsAsync` ile YZ'ye okutulur. (2) Diğer kitapçıklar ilk kitapçığa `QuestionMatcher.Match` ile eşlenir (5. adımdaki yöntem; öneri düzeyindeki eşleşmeler "kesin değil" uyarısıyla kullanılır). (3) Yalnızca ilk kitapçığın soruları + hiçbir soruya eşleşmeyen sorular `SolveBatchSize = 10`'arlı gruplarla, aynı anda en çok 3 istek (`anahtar_cozme`) çözdürülür; şema `cevaplar[{soru, cevap, emin, neden}]`, istenenlerin yarısından azı dönerse sıradaki model. (4) Diğer kitapçığın cevabı `MapLetter`: doğru şıkkın metni diğer kitapçıkta aranır (şık sırası değişse de doğru harf), bulunamazsa aynı harf.
+   - Sonuç öneridir: `AnswerKeyAiSourced` + onay bekler (eskisi gibi). YZ'nin emin olmadığı ve eşleşmesi kesin olmayan sorular kitapçık uyarısında ve satırda ⚠ ile; çözülemeyen soru sarı ve boş. Hiç cevap yoksa 422/502 açık mesaj. Soru metinleri veritabanına yazılmaz.
+   - Arayüz (`AiKeyPanel`): düğme "Soruları yapay zekâya çözdür", açıklama ve süre sayaçlı bekleme kutusu; çoktan seçmelide boş puan artık ⚠ göstermez.
+   - Yeni paket: API'ye `PdfPig 0.1.16` (testlerde zaten vardı). Docker imajı ilk `guncelle.bat`'ta paketi indirir.
+   - Doğrulama: 299 birim testi (4 yeni `AnahtarCozmeTests`: satırdan soru, QuestPDF ile üretilen PDF'ten 12 soru, karışık şıkta harf, kitapçık eşleşmesi), `tsc`, kabul 9/9; sahte YZ sunucusuyla iki PDF kitapçık (B'de sorular ve şıklar karışık): YZ'ye yalnızca A'nın 10 sorusu gitti, A ve B anahtarları beklenenle birebir; ekran Playwright ile. Gerçek Gemini ile denenmedi.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
