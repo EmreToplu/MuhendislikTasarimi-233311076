@@ -63,9 +63,9 @@ export default function FacultyReportTab() {
               )}
             </div>
             {r.departments.length > 0 && (
-              <div className="hidden grid-cols-[1fr_repeat(5,5.5rem)_9.5rem] gap-2 px-4 text-xs text-stone-500 md:grid">
+              <div className="hidden grid-cols-[1fr_repeat(4,5.5rem)_7.5rem_9.5rem] gap-2 px-4 text-xs text-stone-500 md:grid">
                 <span>Bölüm</span><span className="text-right">Ders</span><span className="text-right">Öğrenci</span><span className="text-right">Ortalama</span>
-                <span className="text-right">Geçme</span><span className="text-right">Eşik altı çıktı</span><span />
+                <span className="text-right">Geçme</span><span className="text-right" title="Ulaşma oranı dersin başarı hedefinin altında kalan öğrenme çıktısı sayısı">Hedefe ulaşmayan çıktı</span><span />
               </div>
             )}
             {r.departments.map((d) => (
@@ -78,7 +78,8 @@ export default function FacultyReportTab() {
 
           <p className="text-xs text-stone-500">
             Ortalama ve geçme oranı, dönem değerlendirmesi açılmış derslerin harf notu verilen öğrencilerinden hesaplanır; toplam ortalama öğrenci sayısıyla ağırlıklıdır.
-            Çıktı başarısı: dersin tamamlanmış sınavlarındaki çıktıların puan ağırlıklı birleşimi; eşik altı: ders eşiğinin altında kalan çıktı sayısı.
+            <b> Öğrenme çıktılarına ulaşma:</b> öğrencilerin, bir öğrenme çıktısıyla eşleştirilen sorulardan aldığı puanın bu soruların toplam puanına oranı (çıktıların ortalaması).
+            <b> Hedefe ulaşmayan çıktı:</b> bu oranı dersin başarı hedefinin altında kalan öğrenme çıktısı sayısıdır; kalan öğrenci sayısı değildir.
           </p>
         </>
       )}
@@ -95,7 +96,7 @@ function DepartmentRow({ d, open, onToggle, urlFor, fileBase }: {
     <div className={`card p-0 ${open ? "ring-1 ring-orange-200" : ""}`}>
       <div role="button" tabIndex={0} aria-expanded={open} onClick={onToggle}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); } }}
-        className={`grid cursor-pointer select-none grid-cols-[1fr_auto] items-center gap-2 px-4 py-3 md:grid-cols-[1fr_repeat(5,5.5rem)_9.5rem] ${open ? "rounded-t-2xl bg-orange-50" : "rounded-2xl hover:bg-stone-50"}`}>
+        className={`grid cursor-pointer select-none grid-cols-[1fr_auto] items-center gap-2 px-4 py-3 md:grid-cols-[1fr_repeat(4,5.5rem)_7.5rem_9.5rem] ${open ? "rounded-t-2xl bg-orange-50" : "rounded-2xl hover:bg-stone-50"}`}>
         <div className="flex min-w-0 items-center gap-2">
           <svg viewBox="0 0 20 20" fill="currentColor" className={`h-4 w-4 shrink-0 text-stone-400 transition-transform ${open ? "rotate-90 text-orange-500" : ""}`}>
             <path fillRule="evenodd" d="M7.2 4.2a.75.75 0 0 1 1.06 0l5.25 5.25a.75.75 0 0 1 0 1.06L8.26 15.8a.75.75 0 1 1-1.06-1.06L11.94 10 7.2 5.26a.75.75 0 0 1 0-1.06z" clipRule="evenodd" />

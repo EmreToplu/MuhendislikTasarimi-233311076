@@ -12,7 +12,7 @@ export function OrgTotalsTiles({ t }: { t: OrgTotals }) {
       <StatTile label="Ders" value={t.courseCount} hint={`${t.completedCourseCount} dersin tüm sınavları tamam`} />
       <StatTile label="Ortalama (dönem puanı)" value={fmt(t.average)} hint={`${t.students} öğrenci · öğrenci sayısıyla ağırlıklı`} />
       <StatTile label="Geçme oranı" value={pct(t.passRate)} />
-      <StatTile label="Çıktı başarısı ortalaması" value={pct(t.outcomeAverage)} hint={`${t.belowThreshold} çıktı eşik altı`} />
+      <StatTile label="Öğrenme çıktılarına ulaşma" value={pct(t.outcomeAverage)} hint={`${t.belowThreshold} çıktı hedefin altında`} />
       <StatTile label="İyileştirme önlemi" value={t.improvements} />
     </div>
   );
@@ -31,8 +31,8 @@ export function OrgCoursesTable({ rows, totals, totalLabel }: { rows: OrgCourseR
             <th className="text-right">Öğrenci</th>
             <th className="text-right">Ortalama</th>
             <th className="text-right">Geçme oranı</th>
-            <th className="text-right">Çıktı başarısı ort.</th>
-            <th className="text-right">Eşik altı çıktı</th>
+            <th className="text-right" title="Öğrencilerin, öğrenme çıktılarıyla eşleştirilen sorulardan aldığı puan oranı (çıktıların ortalaması)">Çıktılara ulaşma</th>
+            <th className="text-right" title="Ulaşma oranı dersin başarı hedefinin altında kalan öğrenme çıktısı sayısı">Hedefe ulaşmayan çıktı</th>
             <th className="text-right">İyileştirme önlemi</th>
           </tr>
         </thead>

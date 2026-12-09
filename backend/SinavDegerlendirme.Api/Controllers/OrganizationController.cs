@@ -89,6 +89,7 @@ public class OrganizationController : ControllerBase
             var before = d.BolognaUrl;
             var (added, kept) = await catalog.ReplaceCatalogAsync(d, url, fetched);
             await db.SaveChangesAsync();
+            await CourseOutcomeSync.ApplyCatalogAsync(db, deptId);
             await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), before == d.BolognaUrl ? null : new { BolognaUrl = before },
                 new { d.BolognaUrl, Courses = added, KeptEdited = kept, Outcomes = fetched.Outcomes.Values.Sum(o => o.Count), OutcomeFailures = fetched.OutcomeFailures.Count },
                 reason, deptId, userName, s.UserId);

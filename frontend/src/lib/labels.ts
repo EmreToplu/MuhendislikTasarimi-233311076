@@ -40,7 +40,7 @@ export const displayName = (u?: { title?: string | null; fullName: string } | nu
 export const roleLabel: Record<UserRole, string> = {
   Dean: "Dekanlık Yönetimi",
   Instructor: "Öğretim Elemanı",
-  DepartmentHead: "Bölüm Başkanlığı",
+  DepartmentHead: "Bölüm Başkanı",
   Assistant: "Yardımcı Öğretim Elemanı",
 };
 
@@ -63,7 +63,7 @@ export const projectModeLabel: Record<ProjectMode, string> = {
 export const isDeanRole = (r?: UserRole) => r === "Dean";
 /** Ders panosu: her hesapta görünür (dekan ya da bölüm başkanının dersi olmasa da). */
 export const hasCourses = (_r?: UserRole) => true;
-/** Bölüm Başkanlığı: Bölüm Yönetimi sayfası. */
+/** Bölüm Başkanı: Bölüm Yönetimi sayfası. */
 export const isDeptHead = (r?: UserRole) => r === "DepartmentHead";
 /** Bölüm Raporları: dekanlık ve bölüm başkanı. */
 export const canSeeDepartments = (r?: UserRole) => r === "DepartmentHead" || r === "Dean";

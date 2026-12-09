@@ -8,7 +8,7 @@ public enum UserRole
 {
     Dean = 0,             // Dekanlık Yönetimi: dönem, bölüm, optik/not/yapay zekâ ayarları, raporlar. Dersi varsa Ders Panosu da görünür.
     Instructor = 2,       // Öğretim Elemanı: kendi dersleri (sorumlu)
-    DepartmentHead = 3,   // Bölüm Başkanlığı: Bölüm Yönetimi (dersler, atamalar, hesaplar, Bologna), Bölüm Raporları, varsa Ders Panosu
+    DepartmentHead = 3,   // Bölüm Başkanı: Bölüm Yönetimi (dersler, atamalar, hesaplar, Bologna), Bölüm Raporları, varsa Ders Panosu
     Assistant = 4         // Yardımcı Öğretim Elemanı: yalnızca kendisine atanmış dersler (sorumlu ile aynı işlemler)
 }
 
@@ -128,6 +128,12 @@ public class Exam
     // [SINAV] Bileşen adı ("Kısa Sınav 1"), aynı türden bileşenlerin sırası ve karma sınavda çoktan seçmeli soru sayısı (K).
     public string? Title { get; set; }
     public int Sequence { get; set; }
+    /// <summary>
+    /// [SINAV] Bileşenin (proje, ödev, uygulama, kısa sınav) bağlı olduğu ana sınav (Vize / Final / Bütünleme) ve o sınavın
+    /// notunun yüzde kaçını oluşturduğu. Ana sınavlarda ve eski (bağımsız) bileşenlerde null. Bkz. <see cref="Logic.ComponentMix"/>.
+    /// </summary>
+    public ExamType? ParentType { get; set; }
+    public double ParentWeight { get; set; }
     public int McQuestionCount { get; set; }
     /// <summary>[SINAV] Yükleme anında kullanılan optik şablonun anlık kopyası (JSON); yeniden hesaplama/ayrıştırmada bu kullanılır.</summary>
     public string? OpticalLayoutJson { get; set; }

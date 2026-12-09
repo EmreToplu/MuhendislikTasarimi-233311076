@@ -3,7 +3,7 @@ import type { CourseRole } from "./rolesTypes"; // [ROLLER]
 import type { OutcomeContribution, OutcomeLink, OutcomeStatus, QuestionFile, RetiredLink, Suggestion } from "./yzTypes"; // [YZ]
 import type { ClassAnalysis, Exemplars, ItemStat, OpenDist, OutcomeExtra, StudentOutcomeScore, UnmeasuredOutcome } from "./raporTypes"; // [RAPOR]
 
-export type UserRole = "Dean" | "Instructor" | "DepartmentHead" | "Assistant"; // [ROLLER] Dekanlık Yönetimi · Öğretim Elemanı · Bölüm Başkanlığı · Yardımcı Öğretim Elemanı
+export type UserRole = "Dean" | "Instructor" | "DepartmentHead" | "Assistant"; // [ROLLER] Dekanlık Yönetimi · Öğretim Elemanı · Bölüm Başkanı · Yardımcı Öğretim Elemanı
 // [SINAV] Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir (bileşen)
 export type ExamType = "Vize" | "Final" | "Butunleme" | "Proje" | "Odev" | "Uygulama" | "KisaSinav";
 // [SINAV] Mixed = karma (ilk K soru çoktan seçmeli, kalanı açık uçlu)
@@ -39,6 +39,9 @@ export interface ExamSummary {
   /** [SINAV] Bileşen adı (ör. "Kısa Sınav 1"); Vize/Final/Bütünlemede boş */
   title?: string | null;
   sequence?: number;
+  /** [SINAV] Bileşenin bağlı olduğu ana sınav (Vize / Final / Bütünleme) ve o sınavın notundaki yüzdesi */
+  parentType?: ExamType | null;
+  parentWeight?: number;
 }
 
 export interface Course {

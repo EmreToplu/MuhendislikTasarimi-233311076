@@ -18,7 +18,8 @@ public record MessageResponse(string Message);
 
 // ---------------------------------------------------------------- Dersler
 public record ExamSummaryDto(int Id, ExamType Type, ExamMethod Method, int CompletedStep, bool IsCompleted,
-    int StudentCount, double? Average, DateTime UpdatedAt, string? Title = null, int Sequence = 0); // [SINAV] Title/Sequence
+    int StudentCount, double? Average, DateTime UpdatedAt, string? Title = null, int Sequence = 0, // [SINAV] Title/Sequence
+    ExamType? ParentType = null, double ParentWeight = 0); // [SINAV] bağlı olduğu ana sınav ve o sınavdaki yüzdesi
 
 public record CourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester,
     string Department, string EducationType, string ClassLevel,
@@ -31,7 +32,9 @@ public record CourseDto(int Id, string Code, string Name, string AcademicYear, S
 public record CreateCourseRequest(string Code, string Name, string AcademicYear, Semester Semester,
     string? Department, string? EducationType, string? ClassLevel, string? Title,
     int? DepartmentId = null /* [ROLLER] */);
-public record CreateExamRequest(ExamType Type, ExamMethod Method, string? Title = null); // [SINAV] Title: bileşen adı
+public record CreateExamRequest(ExamType Type, ExamMethod Method, string? Title = null, // [SINAV] Title: bileşen adı
+    ExamType? ParentType = null, double? ParentWeight = null); // [SINAV] bileşenin bağlı olduğu ana sınav ve yüzdesi
+public record SetParentWeightRequest(double ParentWeight);
 
 // ---------------------------------------------------------------- Sınav
 public record ExamDto(int Id, int CourseId, string CourseCode, string CourseName, string AcademicYear,

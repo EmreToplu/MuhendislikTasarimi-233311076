@@ -14,7 +14,12 @@ public class TermService
     private readonly AuditService? _audit;
     public TermService(AppDbContext db, AuditService? audit = null) { _db = db; _audit = audit; }
 
-    private static bool Done(IEnumerable<Exam> exams, ExamType t) => exams.Any(e => e.Type == t && e.CompletedStep >= 5);
+    /// <summary>Ana sınav ve bağlı bileşenlerinin hepsi tamamlandı mı?</summary>
+    private static bool Done(IEnumerable<Exam> exams, ExamType t)
+    {
+        var list = exams.ToList();
+        return list.Any(e => e.Type == t && e.ParentType == null && ComponentMix.IsReady(e, list));
+    }
 
     /// <summary>En az iki sınav: Vize + Final veya Vize + Bütünleme tamamlanmış olmalı.</summary>
     public static bool CanEvaluate(IEnumerable<Exam> exams)
@@ -32,8 +37,12 @@ public class TermService
     /// <summary>Plana göre bileşen grupları ve bütünleme puanları (yalnızca tamamlanmış sınavlar).</summary>
     public static (List<TermGroupInput> Groups, List<TermExamScore>? Makeup) BuildInputs(IEnumerable<Exam> exams, IEnumerable<string> keys)
     {
-        var done = exams.Where(e => e.CompletedStep >= 5).ToList();
-        static List<TermExamScore> Scores(Exam e) => e.Results.Select(r => new TermExamScore(r.StudentNo, r.FullName, r.FinalScore, r.Absent)).ToList();
+        var all = exams.ToList();
+        // Bir ana sınava bağlı bileşenler o sınavın notuna karışır (ComponentMix); ayrı grup olarak sayılmaz.
+        var done = all.Where(e => e.ParentType == null && e.CompletedStep >= 5 && (!ComponentMix.IsMain(e.Type) || ComponentMix.IsReady(e, all))).ToList();
+        static List<TermExamScore> Raw(Exam e) => e.Results.Select(r => new TermExamScore(r.StudentNo, r.FullName, r.FinalScore, r.Absent)).ToList();
+        List<TermExamScore> Scores(Exam e) => !ComponentMix.IsMain(e.Type) ? Raw(e)
+            : ComponentMix.Combine(Raw(e), ComponentMix.ComponentsOf(e, all).Select(c => (c.ParentWeight, (IReadOnlyList<TermExamScore>)Raw(c))).ToList());
         var groups = keys.Select(k => new TermGroupInput(k,
             done.Where(e => EvaluationPlans.KeyOf(e.Type) == k).OrderBy(e => e.Sequence).ThenBy(e => e.Id)
                 .Select(e => (IReadOnlyList<TermExamScore>)Scores(e)).ToList())).ToList();

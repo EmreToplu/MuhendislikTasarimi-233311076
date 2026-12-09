@@ -192,6 +192,15 @@ public class CoursesController : ControllerBase
         await _terms.EnsureWritableAsync(id);   // [ROLLER] kapalı/arşivli dönemde sınav oluşturulamaz
         // [SINAV] "Aynı türde sınav varsa 409" kuralı yalnızca Vize/Final/Bütünleme için; Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir.
         var exam = new Exam { CourseId = id, Course = course, Type = req.Type, Method = req.Method };
+        // [SINAV] Proje / ödev / uygulama / kısa sınav bir ana sınava (Vize, Final, Bütünleme) bağlanır ve onun notunun bir yüzdesini oluşturur.
+        if (ComponentMix.IsComponent(req.Type))
+        {
+            if (req.ParentType is not { } parent || !ComponentMix.IsMain(parent))
+                throw ApiException.BadRequest("Bileşenin hangi sınava (Vize, Final ya da Bütünleme) ait olduğunu seçin.");
+            exam.ParentType = parent;
+            exam.ParentWeight = await ValidParentWeightAsync(id, parent, req.ParentWeight ?? 0, null);
+        }
+        else if (req.ParentType != null) throw ApiException.BadRequest("Vize, Final ve Bütünleme başka bir sınava bağlanamaz.");
         if (EvaluationPlans.IsSingle(req.Type))
         {
             if (await _db.Exams.AnyAsync(e => e.CourseId == id && e.Type == req.Type))
@@ -213,6 +222,36 @@ public class CoursesController : ControllerBase
         return ExamService.ToDto(exam);
     }
 
+    /// <summary>Bileşen yüzdesini doğrular: 1–99 arası ve aynı ana sınavdaki bileşenlerin toplamı %99'u geçmez.</summary>
+    private async Task<double> ValidParentWeightAsync(int courseId, ExamType parent, double weight, int? exceptExamId)
+    {
+        if (double.IsNaN(weight) || weight < 1 || weight > ComponentMix.MaxTotalWeight)
+            throw ApiException.BadRequest($"Bileşenin yüzdesi 1 ile {ComponentMix.MaxTotalWeight:0} arasında olmalıdır.");
+        weight = Math.Round(weight, 2);
+        var others = await _db.Exams.Where(e => e.CourseId == courseId && e.ParentType == parent && e.Id != exceptExamId).SumAsync(e => (double?)e.ParentWeight) ?? 0;
+        if (others + weight > ComponentMix.MaxTotalWeight)
+            throw ApiException.BadRequest($"{OpticalParser.ExamTypeName(parent)} için bileşenlerin toplamı en fazla %{ComponentMix.MaxTotalWeight:0} olabilir; " +
+                $"diğer bileşenler %{others:0.##} kullanıyor, en fazla %{ComponentMix.MaxTotalWeight - others:0.##} ekleyebilirsiniz.");
+        return weight;
+    }
+
+    /// <summary>[SINAV] Bileşenin bağlı olduğu sınavdaki yüzdesini değiştirir.</summary>
+    [HttpPut("{id:int}/exams/{examId:int}/parent-weight")]
+    public async Task<ExamSummaryDto> SetParentWeight(int id, int examId, SetParentWeightRequest req)
+    {
+        await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);
+        var e = await _db.Exams.Include(x => x.Results).FirstOrDefaultAsync(x => x.Id == examId && x.CourseId == id) ?? throw ApiException.NotFound("Bileşen bulunamadı.");
+        if (e.ParentType is not { } parent) throw ApiException.BadRequest("Bu kayıt bir sınava bağlı bileşen değil.");
+        var before = e.ParentWeight;
+        e.ParentWeight = await ValidParentWeightAsync(id, parent, req.ParentWeight, e.Id);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync("ComponentWeightChanged", "Exam", e.Id.ToString(), new { ParentWeight = before }, new { e.ParentWeight, Parent = parent }, null);
+        var present = e.Results.Where(r => !r.Absent).ToList();
+        double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
+        return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence, e.ParentType, e.ParentWeight);
+    }
+
     // ------------------------------------------------------------- Öğrenme çıktıları (ders koduna bağlı)
 
     /// <summary>Dersin (ders koduna kayıtlı) öğrenme çıktıları ve Bologna listesinde kaç çıktı olduğu.</summary>
@@ -220,6 +259,7 @@ public class CoursesController : ControllerBase
     public async Task<CourseOutcomesDto> GetOutcomes(int id)
     {
         var course = await _access.GetCourseForViewAsync(User, id);
+        await CourseOutcomeSync.EnsureFromCatalogAsync(_db, course);   // çıktı yoksa bölüm kataloğundan gelir
         var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code && o.IsActive).OrderBy(o => o.Code)
             .Select(o => new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive)).ToListAsync(); // [YZ] yalnızca etkin sürümler
         var bologna = (await BolognaCatalogService.OutcomesForCourseAsync(_db, course.DepartmentId, course.Code)).Count;
@@ -259,6 +299,7 @@ public class CoursesController : ControllerBase
                 new { cur.Code, cur.Description, cur.Version }, null, course.DepartmentId);
         }
         else await _db.SaveChangesAsync();
+        await CourseOutcomeSync.WriteBackToCatalogAsync(_db, course);   // bölüm kataloğu da güncellenir
         return new OutcomeDto(cur.Id, cur.Code, cur.Description, cur.Version, cur.IsActive);
     }
 
@@ -276,6 +317,7 @@ public class CoursesController : ControllerBase
         var o = new LearningOutcome { CourseCode = course.Code, Code = code, Description = desc, Version = maxVersion + 1, ValidFrom = DateTime.UtcNow, IsActive = true };
         _db.LearningOutcomes.Add(o);
         await _db.SaveChangesAsync();
+        await CourseOutcomeSync.WriteBackToCatalogAsync(_db, course);
         return new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive);
     }
 
@@ -289,6 +331,7 @@ public class CoursesController : ControllerBase
         if (await UsedInCompletedExamAsync(o.Id)) o.IsActive = false;
         else _db.LearningOutcomes.Remove(o);
         await _db.SaveChangesAsync();
+        await CourseOutcomeSync.WriteBackToCatalogAsync(_db, course);
         return NoContent();
     }
 
@@ -336,7 +379,8 @@ public class CoursesController : ControllerBase
         {
             var present = e.Results.Where(r => !r.Absent).ToList();
             double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
-            return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence);
+            return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence,
+                e.ParentType, e.ParentWeight);
         }).ToList();
 
         var mine = c.Instructors.FirstOrDefault(i => i.UserId == userId);

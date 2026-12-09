@@ -243,7 +243,7 @@ public class Rapor2Tests
         {
             F.Num(s.Average), F.Percent(s.PassRate), $"{s.Passed} (%67)", $"{s.Failed} (%33)", "26 / 93",
             "Bilgisayar Mühendisliği", "Prof. Dr. Emre Toplu", "2026-2027", "18.11.2026", "BLM101",
-            F.Num(74.8, 1), F.Num(52.2, 1), "Ölçülmedi", "eşik altı",
+            F.Num(74.8, 1), F.Num(52.2, 1), "Ölçülmedi", "hedefin altında",
             // karşılaştırma
             F.Num(58.37), F.Num(64.12), F.Percent(61.5), "ÖÇ2 tanımı değişti (s1 → s2)", "14.09.2026", "2025-2026 Güz",
         };

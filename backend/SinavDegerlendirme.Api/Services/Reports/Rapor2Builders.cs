@@ -127,7 +127,7 @@ public static class Rapor2Builders
                     {
                         o.Code, o.Description, $"s{o.Version}", m ? o.ExamCount.ToString() : F.Missing, m ? o.MeasuringQuestions.ToString() : F.Missing,
                         m ? F.Num(o.TotalPoints) : F.Missing, m ? o.RelatedStudents.ToString() : F.Missing, F.Num(o.Rate, 1),
-                        StatusText(o.Status) + (o.BelowThreshold ? " (eşik altı)" : ""),
+                        StatusText(o.Status) + (o.BelowThreshold ? " (hedefin altında)" : ""),
                     };
                 }).ToList(), new[] { false, false, false, true, true, true, true, true, false }, new[] { 7, 40, 7, 9, 9, 10, 9, 9, 16 }));
             var bars = r.Outcomes.Where(o => o.Status != nameof(OutcomeStatus.NotMeasured) && o.Rate != null)
@@ -135,7 +135,7 @@ public static class Rapor2Builders
             if (bars.Count > 0) ocBlocks.Add(new BarChartBlock("Dönem sonu öğrenme çıktısı başarısı (%)", bars, 100));
             ocBlocks.Add(new ParagraphBlock(
                 $"Dönem sonu çıktı başarısı, dersin tamamlanmış sınavlarındaki çıktı başarılarının çıktıyı ölçen toplam puanla ağırlıklı birleşimidir: Σ(puan × başarı) / Σ puan. " +
-                $"Başarı eşiği %{F.Num(r.OutcomeThreshold, 1)}; ilişkili öğrenci sayısı 5'ten azsa \"Yetersiz veri\" (eşik altı sayımına katılmaz), hiç ölçülmeyen çıktı \"Ölçülmedi\" olarak işaretlenir." +
+                $"Başarı hedefi %{F.Num(r.OutcomeThreshold, 1)}; ilişkili öğrenci sayısı 5'ten azsa \"Yetersiz veri\" (hedefin altındakiler sayımına katılmaz), hiç ölçülmeyen çıktı \"Ölçülmedi\" olarak işaretlenir." +
                 (r.OutcomesFromSnapshot ? " Değerler dönem notları kesinleştirildiği andaki kayıttan okunmuştur." : ""), Muted: true));
         }
         doc.Add("Dönem sonu öğrenme çıktısı başarısı", ocBlocks.ToArray());
@@ -203,7 +203,7 @@ public static class Rapor2Builders
     // ------------------------------------------------------------------ bölüm / fakülte raporu
 
     private static string[] OrgColumns(bool withDept) => new[] { "Ders", "Dönem", "Öğretim elemanı", "Sınav (tamam / toplam)", "Öğrenci", "Ortalama", "Geçme oranı",
-        "Çıktı başarısı ort.", "Eşik altı çıktı", "İyileştirme önlemi" };
+        "Çıktılara ulaşma ort.", "Hedefe ulaşmayan çıktı", "İyileştirme önlemi" };
 
     private static readonly bool[] OrgRight = { false, false, false, true, true, true, true, true, true, true };
     private static readonly int[] OrgWeights = { 30, 11, 28, 11, 10, 10, 10, 12, 10, 12 };
@@ -228,13 +228,14 @@ public static class Rapor2Builders
         ("Harf notu verilen öğrenci", t.Students.ToString()),
         ("Ortalama (öğrenci sayısıyla ağırlıklı)", F.Num(t.Average)),
         ("Geçme oranı", F.Percent(t.PassRate)),
-        ("Çıktı başarısı ortalaması", F.Percent(t.OutcomeAverage)),
-        ("Eşik altı çıktı sayısı", t.BelowThreshold.ToString()),
+        ("Öğrenme çıktılarına ulaşma oranı (ortalama)", F.Percent(t.OutcomeAverage)),
+        ("Hedefe ulaşmayan öğrenme çıktısı sayısı", t.BelowThreshold.ToString()),
         ("İyileştirme önlemi sayısı", t.Improvements.ToString()),
     });
 
     private const string OrgNote = "Ortalama ve geçme oranı, dönem değerlendirmesi açılmış (planın bileşenleri tamamlanmış) derslerin harf notu verilen öğrencilerinden hesaplanır; " +
-        "kesinleşmiş derslerde kayıtlı değerler kullanılır. Çıktı başarısı: dersin tamamlanmış sınavlarındaki çıktıların puan ağırlıklı birleşimi; eşik altı: yeterli veriyle ölçülmüş ve ders eşiğinin altında kalan çıktı sayısı.";
+        "kesinleşmiş derslerde kayıtlı değerler kullanılır. Öğrenme çıktılarına ulaşma oranı: öğrencilerin, bir öğrenme çıktısıyla eşleştirilen sorulardan aldığı puanın bu soruların toplam puanına oranı (çıktıların ortalaması). " +
+        "Hedefe ulaşmayan çıktı: bu oranı dersin başarı hedefinin altında kalan öğrenme çıktısı sayısı (kalan öğrenci sayısı değildir).";
 
     public static ReportHeader DepartmentHeader(DepartmentReportDto r) => new("Bölüm Raporu", YearText(r.Year), Sem(r.Semester), r.DepartmentName, r.DepartmentName,
         F.Missing, "Tüm dersler", F.Date(r.ReportDate), new List<(string, string)>
@@ -266,7 +267,7 @@ public static class Rapor2Builders
         var doc = new ReportDocument { Header = header, Landscape = true, FileName = "Fakulte_Raporu" };
         doc.Add("Fakülte geneli", TotalsBlock("Toplamlar", r.Totals));
         doc.Add("Bölümlere göre özet", new TableBlock(null,
-            new[] { "Bölüm", "Bölüm başkanı", "Ders", "Tüm sınavı tamam ders", "Öğrenci", "Ortalama", "Geçme oranı", "Çıktı başarısı ort.", "Eşik altı çıktı", "İyileştirme önlemi" },
+            new[] { "Bölüm", "Bölüm başkanı", "Ders", "Tüm sınavı tamam ders", "Öğrenci", "Ortalama", "Geçme oranı", "Çıktılara ulaşma ort.", "Hedefe ulaşmayan çıktı", "İyileştirme önlemi" },
             r.Departments.Select(d => new Cell[]
             {
                 d.DepartmentName, d.HeadName ?? F.Missing, d.Totals.CourseCount.ToString(), d.Totals.CompletedCourseCount.ToString(), d.Totals.Students.ToString(),

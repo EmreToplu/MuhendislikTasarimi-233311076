@@ -27,15 +27,6 @@ public record OutcomeExtraDto(string Code, int QuestionCount, double TotalPoints
 /// <summary>Bu sınavda hiçbir soruyla eşleştirilmeyen ("Ölçülmedi") ders çıktısı.</summary>
 public record UnmeasuredOutcomeDto(string Code, string Description);
 
-// ---------------------------------------------------------------- Soru bankası
-public record QuestionBankUsageDto(int ExamId, string AcademicYear, Semester Semester, ExamType ExamType, int QuestionNo,
-    string Booklet, double CorrectRate, double? Difficulty, double? Discrimination, string[] OutcomeCodes);
-
-public record QuestionBankItemDto(int Id, string Stem, List<string> Options, int UsageCount, double AverageCorrectRate,
-    string FirstUsed, List<QuestionBankUsageDto> Usages);
-
-public record QuestionBankDto(string CourseCode, string CourseName, int ItemCount, int ReusedCount, List<QuestionBankItemDto> Items);
-
 // ---------------------------------------------------------------- Sürekli iyileştirme
 public record ImprovementActionDto(int Id, string CourseCode, string AcademicYear, Semester Semester, int? ExamId,
     string? ExamLabel, string? OutcomeCode, string Problem, string Action, string DecidedBy, DateTime DecidedAt,

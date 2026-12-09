@@ -32,7 +32,7 @@ public class AssistantsController : ControllerBase
     [HttpGet]
     public async Task<List<AssistantDto>> List(int courseId)
     {
-        await _access.EnsureResponsibleAsync(User, courseId);
+        await _access.GetCourseForViewAsync(User, courseId);   // atanmış yardımcıları dersi görebilen herkes görür
         var rows = await _db.CourseInstructors.Include(ci => ci.User)
             .Where(ci => ci.CourseId == courseId && ci.Role == CourseRole.Assistant)
             .OrderBy(ci => ci.AssignedAt).ToListAsync();
@@ -45,10 +45,21 @@ public class AssistantsController : ControllerBase
     }
 
     /// <summary>Yardımcı olarak atanabilecek kullanıcıları arar (ad, e-posta, personel no): aktif, yönetici olmayan, derste henüz yer almayan.</summary>
+    /// <summary>Yardımcıyı yalnızca dersin bölümünün başkanı atar ya da kaldırır.</summary>
+    private async Task<(Course Course, Subject Actor)> EnsureCanManageAsync(int courseId)
+    {
+        var course = await _access.GetCourseForViewAsync(User, courseId);
+        var actor = (await _access.GetSubjectAsync(User))!.Value;
+        var scope = (await _access.GetScopeAsync(courseId, actor.UserId))!.Value;
+        if (!AccessRules.CanManageAssistants(actor, scope))
+            throw ApiException.Forbidden("Derse yardımcıyı bölüm başkanı atar (Bölüm Yönetimi > Dersler).");
+        return (course, actor);
+    }
+
     [HttpGet("candidates")]
     public async Task<List<AssistantCandidateDto>> Candidates(int courseId, [FromQuery] string? q)
     {
-        await _access.EnsureResponsibleAsync(User, courseId);
+        await EnsureCanManageAsync(courseId);
         var me = await _access.GetSubjectAsync(User);
         var inCourse = _db.CourseInstructors.Where(ci => ci.CourseId == courseId).Select(ci => ci.UserId);
         var courseDeptId = await _db.Courses.Where(c => c.Id == courseId).Select(c => c.DepartmentId).FirstOrDefaultAsync();
@@ -68,8 +79,7 @@ public class AssistantsController : ControllerBase
     [HttpPost]
     public async Task<AssistantDto> Add(int courseId, AddAssistantRequest req)
     {
-        var course = await _access.EnsureResponsibleAsync(User, courseId);
-        var actor = (await _access.GetSubjectAsync(User))!.Value;
+        var (course, actor) = await EnsureCanManageAsync(courseId);
         var scope = (await _access.GetScopeAsync(courseId, actor.UserId))!.Value;
         var target = await _db.Users.FirstOrDefaultAsync(u => u.Id == req.UserId) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         var current = await _db.CourseInstructors.Where(ci => ci.CourseId == courseId && ci.UserId == target.Id)
@@ -90,7 +100,7 @@ public class AssistantsController : ControllerBase
     [HttpDelete("{userId:int}")]
     public async Task<IActionResult> Remove(int courseId, int userId)
     {
-        var course = await _access.EnsureResponsibleAsync(User, courseId);
+        var (course, _) = await EnsureCanManageAsync(courseId);
         var ci = await _db.CourseInstructors.Include(x => x.User)
                      .FirstOrDefaultAsync(x => x.CourseId == courseId && x.UserId == userId && x.Role == CourseRole.Assistant)
                  ?? throw ApiException.NotFound("Bu kullanıcı dersin yardımcısı değil.");

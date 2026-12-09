@@ -76,7 +76,9 @@ public static class EvaluationPlans
     /// </summary>
     public static bool CanEvaluate(IEnumerable<Exam> exams, IReadOnlyDictionary<string, double> weights)
     {
-        var done = exams.Where(e => e.CompletedStep >= 5).ToList();
+        var list = exams.ToList();
+        // Ana sınav, bağlı bileşenleriyle birlikte tamamlanınca hazır sayılır; bir ana sınava bağlı bileşenler ayrı plan grubu değildir.
+        var done = list.Where(e => e.ParentType == null && e.CompletedStep >= 5 && (!ComponentMix.IsMain(e.Type) || ComponentMix.IsReady(e, list))).ToList();
         foreach (var (key, w) in weights)
         {
             if (w <= 0) continue;

@@ -98,6 +98,7 @@ public class DepartmentController : ControllerBase
             var before = d.BolognaUrl;
             var (added, kept) = await catalog.ReplaceCatalogAsync(d, url, fetched, overwriteEdited);
             await db.SaveChangesAsync();
+            await CourseOutcomeSync.ApplyCatalogAsync(db, deptId);
             await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), before == d.BolognaUrl ? null : new { BolognaUrl = before },
                 new { d.BolognaUrl, Courses = added, KeptEdited = kept, Outcomes = fetched.Outcomes.Values.Sum(o => o.Count), OutcomeFailures = fetched.OutcomeFailures.Count },
                 reason, deptId, userName, s.UserId);
@@ -139,6 +140,7 @@ public class DepartmentController : ControllerBase
             var d = await db.Departments.FirstAsync(x => x.Id == deptId);
             var (fixedCount, outcomes, failures) = await catalog.RetryOutcomesAsync(d, codes, progress);
             await db.SaveChangesAsync();
+            await CourseOutcomeSync.ApplyCatalogAsync(db, deptId, codes);
             await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), new { Codes = codes },
                 new { Courses = fixedCount, Outcomes = outcomes, OutcomeFailures = failures.Count }, "Okunamayan öğrenim çıktıları yeniden getirildi", deptId, userName, s.UserId);
             return new CatalogSyncResultDto(await catalog.ReadAsync(d), fixedCount, 0, failures);
@@ -172,6 +174,8 @@ public class DepartmentController : ControllerBase
         var before = await _db.DepartmentCatalogCourses.AsNoTracking().Include(c => c.Outcomes).FirstOrDefaultAsync(c => c.Id == id && c.DepartmentId == dept.Id);
         var c = await _catalog.UpdateCourseAsync(dept.Id, id, req);
         await _db.SaveChangesAsync();
+        // Bu dersin açılmış ders kayıtlarındaki öğrenme çıktıları da güncellenir (tek kaynak)
+        await CourseOutcomeSync.ApplyCatalogAsync(_db, dept.Id, before == null ? new[] { c.Code } : new[] { c.Code, before.Code });
         await _audit.LogAsync(AuditActions.DepartmentUpdated, "DepartmentCatalogCourse", id.ToString(),
             before == null ? null : BolognaCatalogService.ToDto(before), BolognaCatalogService.ToDto(c), "Katalog dersi düzenlendi", dept.Id);
         return BolognaCatalogService.ToDto(c);

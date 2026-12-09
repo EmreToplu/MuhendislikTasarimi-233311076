@@ -147,7 +147,7 @@ export default function ComparisonSection({ data }: { data: Comparison }) {
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-xs text-stone-500">Eşik %{fmt(data.outcomeThreshold, 1)} · eşik altı kırmızı. Aynı çıktının açıklaması dönemler arasında değiştiyse satır işaretlenir; bu satırlar dikkatle yorumlanmalıdır.</p>
+          <p className="mt-2 text-xs text-stone-500">Başarı hedefi %{fmt(data.outcomeThreshold, 1)} · hedefin altındakiler kırmızı. Aynı çıktının açıklaması dönemler arasında değiştiyse satır işaretlenir; bu satırlar dikkatle yorumlanmalıdır.</p>
         </div>
       )}
 

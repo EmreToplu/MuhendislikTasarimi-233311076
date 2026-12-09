@@ -358,18 +358,7 @@ public class RaporTests
         Assert.Contains("Konular tekrar edilecek.", WordText(WordReportWriter.Write(doc)));
     }
 
-    // ------------------------------------------------------------ soru bankası parmak izi / sürekli iyileştirme
-
-    [Fact]
-    public void Fingerprint_IgnoresCaseSpacingPunctuationAndOptionOrder()
-    {
-        var a = QuestionFingerprint.Compute("Aşağıdakilerden hangisi bir döngüdür?", new[] { "for", "if", "while" });
-        var b = QuestionFingerprint.Compute("AŞAĞIDAKİLERDEN   hangisi bir döngüdür", new[] { "While.", "FOR", "if" });
-        var c = QuestionFingerprint.Compute("Aşağıdakilerden hangisi bir dizidir?", new[] { "for", "if", "while" });
-        Assert.Equal(a, b);
-        Assert.NotEqual(a, c);
-        Assert.Equal(64, a.Length);
-    }
+    // ------------------------------------------------------------ sürekli iyileştirme
 
     [Fact]
     public void TermKey_OrdersTerms()

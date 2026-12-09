@@ -13,7 +13,7 @@ export default function TermOutcomesCard({ report }: { report: TermReport }) {
         <h2>Dönem sonu öğrenme çıktısı başarısı</h2>
         <p className="text-xs text-stone-500 print:hidden">
           Dersin tamamlanmış sınavlarındaki ({report.completedExamCount} / {report.examCount}) çıktı başarılarının, çıktıyı ölçen toplam puanla ağırlıklı birleşimi.
-          Eşik %{fmt(report.outcomeThreshold, 1)} · eşik altı kırmızı
+          Başarı hedefi %{fmt(report.outcomeThreshold, 1)} · hedefin altındakiler kırmızı
           {report.outcomesFromSnapshot && " · kesinleştirme anındaki kayıtlı değerler"}
         </p>
       </div>
@@ -45,7 +45,7 @@ export default function TermOutcomesCard({ report }: { report: TermReport }) {
                           <div className={`tabular-nums ${o.belowThreshold ? "font-medium text-red-600" : ""}`}>
                             %{fmt(o.rate, 1)}
                             {o.status === "InsufficientData" && <span className="ml-1 text-[10px] text-stone-400">yetersiz veri</span>}
-                            {o.belowThreshold && <span className="ml-1 text-[10px]">eşik altı</span>}
+                            {o.belowThreshold && <span className="ml-1 text-[10px]">hedefin altında</span>}
                           </div>
                           <div className="mt-1 h-1.5 w-full rounded-full bg-stone-100">
                             <div className="h-1.5 rounded-full" style={{ width: `${Math.max(0, Math.min(100, o.rate!))}%`, background: o.belowThreshold ? LOW : BAR }} />

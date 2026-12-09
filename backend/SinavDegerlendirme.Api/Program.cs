@@ -82,13 +82,13 @@ builder.Services.AddScoped<BolognaService>();
 builder.Services.AddHttpClient<SinavDegerlendirme.Api.Services.BolognaCatalogService>();
 builder.Services.AddSingleton<SinavDegerlendirme.Api.Services.BolognaSyncJobs>();
 builder.Services.AddScoped<AnswerKeyAiService>();
+builder.Services.AddSingleton<QuestionFileStore>(); // soru dosyaları yalnızca bellekte (veritabanına yazılmaz)
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AiSupport>();
 builder.Services.AddSingleton<BackupService>();
 builder.Services.AddHostedService<BackupScheduler>();
 // [RAPOR]
 builder.Services.AddScoped<SinavDegerlendirme.Api.Services.Reports.ReportExportService>();
-builder.Services.AddScoped<QuestionBankService>();
 builder.Services.AddScoped<ImprovementService>();
 builder.Services.AddScoped<TermReportService>(); // [RAPOR2]
 builder.Services.AddScoped<OrgReportService>();   // [RAPOR2]

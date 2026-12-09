@@ -44,7 +44,8 @@ public class AccessRulesTests
         Assert.True(AccessRules.CanView(h, c));
         Assert.False(AccessRules.CanWrite(h, c));
         Assert.False(AccessRules.IsResponsible(h, c));
-        Assert.False(AccessRules.CanManageAssistants(h, c));
+        Assert.True(AccessRules.CanManageAssistants(h, c));                 // yardımcıyı bölüm başkanı atar
+        Assert.False(AccessRules.CanManageAssistants(Head(6, DeptEle), c)); // başka bölümün başkanı atayamaz
     }
 
     [Fact]
@@ -98,13 +99,13 @@ public class AccessRulesTests
 
     // ---- Kabul kriteri 2: yardımcı atanabilir ve yetkisi kaldırılabilir
     [Fact]
-    public void Sorumlu_yardimci_atayabilir()
+    public void Bolum_baskani_yardimci_atayabilir_sorumlu_atayamaz()
     {
-        var owner = Instr(1);
+        var head = Head(5);
         var target = new Subject(UserRole.Assistant, 2, DeptBil, Faculty1);   // yardımcı yalnızca Yardımcı hesabıdır
-        var scope = Course(CourseRole.Responsible);
-        Assert.Null(AccessRules.CheckAssistantAssignment(owner, scope, target, true, null));
-        Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Instr(2), true, null));   // öğretim elemanı yardımcı olamaz
+        Assert.Null(AccessRules.CheckAssistantAssignment(head, Course(null), target, true, null));
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(head, Course(null), Instr(2), true, null));     // öğretim elemanı yardımcı olamaz
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(Instr(1), Course(CourseRole.Responsible), target, true, null)); // sorumlu atayamaz
     }
 
     [Fact]
@@ -133,14 +134,14 @@ public class AccessRulesTests
     }
 
     [Fact]
-    public void Bolum_baskani_yardimci_atayamaz_dersi_vermiyorsa()
-        => Assert.NotNull(AccessRules.CheckAssistantAssignment(Head(5), Course(null), Instr(3), true, null));
+    public void Baska_bolumun_baskani_yardimci_atayamaz()
+        => Assert.NotNull(AccessRules.CheckAssistantAssignment(Head(5, DeptEle), Course(null), new Subject(UserRole.Assistant, 3, DeptBil, Faculty1), true, null));
 
     [Fact]
     public void Yardimci_atama_gecersiz_durumlari_reddeder()
     {
-        var owner = Instr(1);
-        var scope = Course(CourseRole.Responsible);
+        var owner = Head(1);
+        var scope = Course(null);
         Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, owner, true, null));                       // kendisi
         Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Instr(2), false, null));                   // pasif
         Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Dean(), true, null));                      // yönetici

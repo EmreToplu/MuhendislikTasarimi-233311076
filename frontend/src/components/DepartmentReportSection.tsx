@@ -42,7 +42,8 @@ export default function DepartmentReportSection({ deptId, year }: { deptId: numb
           <OrgCoursesTable rows={r.courses} totals={r.totals} totalLabel="Bölüm toplamı" />
           <p className="text-xs text-stone-500">
             Ortalama ve geçme oranı, dönem değerlendirmesi açılmış derslerin harf notu verilen öğrencilerinden hesaplanır (kesinleşmiş derslerde kayıtlı değerler).
-            Çıktı başarısı: dersin tamamlanmış sınavlarındaki çıktıların puan ağırlıklı birleşimi; eşik altı: ders eşiğinin altında kalan çıktı sayısı.
+            <b> Öğrenme çıktılarına ulaşma:</b> öğrencilerin, bir öğrenme çıktısıyla eşleştirilen sorulardan aldığı puanın bu soruların toplam puanına oranı (çıktıların ortalaması).
+            <b> Hedefe ulaşmayan çıktı:</b> bu oranı dersin başarı hedefinin altında kalan öğrenme çıktısı sayısıdır; kalan öğrenci sayısı değildir.
           </p>
         </>
       )}

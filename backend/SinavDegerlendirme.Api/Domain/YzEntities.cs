@@ -49,7 +49,10 @@ public class ImprovementSuggestion
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>1. adımda (ya da cevap anahtarı adımında) yüklenen isteğe bağlı soru dosyası (PDF/Word), kitapçık başına bir tane.</summary>
+/// <summary>
+/// 1. adımda (ya da cevap anahtarı adımında) yüklenen isteğe bağlı soru dosyası (PDF/Word), kitapçık başına bir tane.
+/// Veritabanına yazılmaz: yalnızca sunucu belleğinde (<see cref="Services.QuestionFileStore"/>) sınav girişi süresince tutulur.
+/// </summary>
 public class ExamQuestionFile
 {
     public int Id { get; set; }

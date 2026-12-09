@@ -18,14 +18,12 @@ public class ReportExportController : ControllerBase
 {
     private readonly CourseAccessService _access;
     private readonly ReportExportService _export;
-    private readonly QuestionBankService _bank;
     private readonly ImprovementService _improvement;
 
-    public ReportExportController(CourseAccessService access, ReportExportService export, QuestionBankService bank, ImprovementService improvement)
+    public ReportExportController(CourseAccessService access, ReportExportService export, ImprovementService improvement)
     {
         _access = access;
         _export = export;
-        _bank = bank;
         _improvement = improvement;
     }
 
@@ -62,12 +60,6 @@ public class ReportExportController : ControllerBase
         return File(ReportExportService.Render(doc, f), ReportExportService.ContentType(f),
             ReportExportService.FileName(course, null, doc, f));
     }
-
-    // ------------------------------------------------------------------ soru bankası
-
-    /// <summary>Soru bankası: yalnızca dersin öğretim elemanları, aynı ders kodunun tüm dönemlerini görür.</summary>
-    [HttpGet("courses/{id:int}/question-bank")]
-    public async Task<QuestionBankDto> QuestionBank(int id) => await _bank.GetAsync(await _access.GetCourseAsync(User, id));
 
     // ------------------------------------------------------------------ sürekli iyileştirme
 

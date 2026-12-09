@@ -386,10 +386,15 @@ class Ctx:
         return self.users[key]["api"]
 
     # ------------------------------------------------------------------ sinav yardimcilari
-    def new_exam(self, who, course_id, etype, method="MultipleChoice", title=None):
+    def new_exam(self, who, course_id, etype, method="MultipleChoice", title=None, parent="Butunleme", weight=10):
         body = {"type": etype, "method": method}
         if title:
             body["title"] = title
+        # Proje/odev/uygulama/kisa sinav bir ana sinava baglanir (yuzdesiyle). Testlerde dersin
+        # Butunleme sinavi olmadigindan donem hesabini etkilemez.
+        if etype in ("Proje", "Odev", "Uygulama", "KisaSinav"):
+            body["parentType"] = parent
+            body["parentWeight"] = weight
         return ok(self.users[who]["api"].post("/api/courses/%d/exams" % course_id, body), "sinav olusturma")["id"]
 
     def upload(self, who, exam_id, optik, liste):
@@ -610,7 +615,9 @@ def madde2(c):
     hoca, yard = c.instr("hocaA1"), c.users["yardimci"]
     d = []
     denied(yard["api"].get("/api/courses/%d" % ca), "atama oncesi yardimci erisimi")
-    ok(hoca.post("/api/courses/%d/assistants" % ca, {"userId": yard["id"]}), "yardimci atama")
+    baskan = c.users["baskanA"]["api"]   # yardimciyi bolum baskani atar
+    denied(hoca.post("/api/courses/%d/assistants" % ca, {"userId": yard["id"]}), "sorumlunun yardimci atamasi")
+    ok(baskan.post("/api/courses/%d/assistants" % ca, {"userId": yard["id"]}), "yardimci atama")
     lst = ok(hoca.get("/api/courses/%d/assistants" % ca), "yardimci listesi")
     check(any(a["userId"] == yard["id"] for a in lst), "yardimci listede gorunmedi")
     d.append("atandi")
@@ -628,7 +635,7 @@ def madde2(c):
            "yardimci ders bilgisi degistirme")
     d.append("baska yardimci atayamaz, ders bilgisini degistiremez")
     # yetki kaldirma
-    ok_resp = hoca.delete("/api/courses/%d/assistants/%d" % (ca, yard["id"]))
+    ok_resp = baskan.delete("/api/courses/%d/assistants/%d" % (ca, yard["id"]))
     check(ok_resp.status in (200, 204), "yardimci kaldirilamadi: %s" % ok_resp.msg())
     denied(yard["api"].get("/api/courses/%d" % ca), "kaldirma sonrasi ders okuma")
     denied(yard["api"].get("/api/exams/%d" % eid), "kaldirma sonrasi sinav okuma")

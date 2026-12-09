@@ -17,11 +17,9 @@ public class ExamsController : ControllerBase
     private readonly AutoMatchService _auto;
     private readonly TermGuard _terms;   // [ROLLER]
     private readonly AnswerKeyAiService _keyAi; // [YZ]
-    private readonly QuestionBankService _bank; // [RAPOR]
 
-    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto, TermGuard terms, AnswerKeyAiService keyAi, QuestionBankService bank)
+    public ExamsController(CourseAccessService access, ExamService exams, AutoMatchService auto, TermGuard terms, AnswerKeyAiService keyAi)
     {
-        _bank = bank;
         _access = access;
         _exams = exams;
         _auto = auto;
@@ -54,6 +52,7 @@ public class ExamsController : ControllerBase
         if (exam.CompletedStep >= 5)
             throw new ApiException(409, "Tamamlanmış sınav sıfırlanamaz; yalnızca düzenlenebilir.") { Code = "EXAM_COMPLETED" };
         await _exams.DeleteAsync(exam);
+        _keyAi.ClearFiles(id);
         return NoContent();
     }
 
@@ -111,7 +110,6 @@ public class ExamsController : ControllerBase
     {
         var exam = await LoadWritableAsync(id);
         await _exams.SaveGradesAsync(exam, req, User); // [SINAV] geçmiş + gerekçe
-        if (exam.CompletedStep >= 5) await _bank.SyncExamSafeAsync(exam); // [RAPOR2] tamamlanmış sınavda not düzeltmesi soru bankası istatistiklerine de yansır
         return NoContent();
     }
 
@@ -144,7 +142,7 @@ public class ExamsController : ControllerBase
     {
         var exam = await LoadWritableAsync(id);
         await _exams.SaveOutcomesAsync(exam, req, User.UserId());
-        await _bank.SyncExamSafeAsync(exam); // [RAPOR] sınav tamamlanınca/yeniden kaydedilince sorular soru bankasına işlenir
+        _keyAi.ClearFiles(exam.Id);   // sınav tamamlandı: soru dosyaları bellekten de silinir
         return NoContent();
     }
 
@@ -154,9 +152,8 @@ public class ExamsController : ControllerBase
     public async Task<AutoParseResultDto> AutoParse(int id, [FromForm] List<IFormFile> files)
     {
         var exam = await LoadAsync(id);
-        var result = await _auto.ParseAsync(exam, files);
-        await _bank.SaveQuestionTextsAsync(exam, result); // [RAPOR] soru metinleri sınava kaydedilir (soru bankası için)
-        return result;
+        // Okunan soru metinleri yalnızca bu yanıtta döner; veritabanına yazılmaz.
+        return await _auto.ParseAsync(exam, files);
     }
 
     [HttpPost("auto-match/ai-pairs")]

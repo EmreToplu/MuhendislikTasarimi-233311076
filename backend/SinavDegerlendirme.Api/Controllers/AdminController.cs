@@ -47,7 +47,7 @@ public class AdminController : ControllerBase
     private async Task<Subject> EnsureUserManagerAsync()
     {
         var s = await _access.GetSubjectAsync(User);
-        // Hesap yönetimi Bölüm Başkanlığına aittir (Dekanlık hesap yönetmez).
+        // Hesap yönetimi Bölüm Başkanına aittir (Dekanlık hesap yönetmez).
         if (s == null || s.Value.Role != UserRole.DepartmentHead)
             throw ApiException.Forbidden("Bu işlem için yetkiniz yok. Hesapları yalnızca bölüm başkanı yönetir.");
         _actor = s.Value;

@@ -20,7 +20,7 @@ export function OutcomeSection({ r }: { r: Report }) {
     <section className="card p-5">
       <h2>Öğrenme çıktısı başarısı</h2>
       <p className="text-xs text-stone-500">
-        Başarı = Σ(soru puanı × ağırlık × soru başarı oranı) / Σ(soru puanı × ağırlık). Eşik %{fmt(threshold)} · eşik altı kırmızı
+        Başarı = Σ(soru puanı × ağırlık × soru başarı oranı) / Σ(soru puanı × ağırlık). Başarı hedefi %{fmt(threshold)} · hedefin altındakiler kırmızı
         {r.booklets.length > 1 && " · her kitapçık kendi eşleştirmesiyle hesaplanır"}
       </p>
       <div className="mt-4 space-y-3">

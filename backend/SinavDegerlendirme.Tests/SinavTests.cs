@@ -454,3 +454,61 @@ public class SinavTermTests
         Assert.True(after.Average(r => r.TermScore!.Value) > before.Average(r => r.TermScore!.Value));
     }
 }
+
+/// <summary>[SINAV] Ana sınava bağlı bileşenler (proje, ödev, uygulama, kısa sınav) ve dönem hesabına etkisi.</summary>
+public class ComponentMixTests
+{
+    private static TermExamScore S(string no, double score, bool absent = false) => new(no, no, score, absent);
+
+    private static Exam Ex(int id, ExamType t, int step, ExamType? parent = null, double w = 0, params (string No, double Score, bool Absent)[] r)
+    {
+        var e = new Exam { Id = id, CourseId = 1, Type = t, CompletedStep = step, ParentType = parent, ParentWeight = w };
+        foreach (var (no, sc, ab) in r) e.Results.Add(new ExamResult { StudentNo = no, FullName = no, FinalScore = sc, Absent = ab });
+        return e;
+    }
+
+    [Fact]
+    public void Bilesenler_ana_sinav_notunu_yuzdeleriyle_olusturur()
+    {
+        // Vize 60; Proje (%20) 100; Ödev (%10) 80 → 60×0,70 + 100×0,20 + 80×0,10 = 42 + 20 + 8 = 70
+        var mixed = ComponentMix.Combine(new[] { S("1", 60) },
+            new (double, IReadOnlyList<TermExamScore>)[] { (20, new[] { S("1", 100) }), (10, new[] { S("1", 80) }) });
+        Assert.Equal(70, mixed[0].Score);
+        Assert.False(mixed[0].Absent);
+    }
+
+    [Fact]
+    public void Bilesene_girmeyen_0_alir_ve_sinava_girmeyen_bilesenle_G_olmaz()
+    {
+        var mixed = ComponentMix.Combine(new[] { S("1", 80), S("2", 0, absent: true), S("3", 0, absent: true) },
+            new (double, IReadOnlyList<TermExamScore>)[] { (25, new[] { S("1", 0, absent: true), S("2", 100) }) });
+        Assert.Equal(60, mixed[0].Score);        // 80×0,75 + 0
+        Assert.Equal(25, mixed[1].Score);        // sınava girmedi ama projesi var: 0 + 100×0,25
+        Assert.False(mixed[1].Absent);
+        Assert.True(mixed[2].Absent);            // hiçbirine girmedi: G
+    }
+
+    [Fact]
+    public void Bilesen_yoksa_not_aynen_kalir()
+    {
+        var mixed = ComponentMix.Combine(new[] { S("1", 55.5) }, Array.Empty<(double, IReadOnlyList<TermExamScore>)>());
+        Assert.Equal(55.5, mixed[0].Score);
+    }
+
+    [Fact]
+    public void Donem_hesabi_bilesenli_vizeyi_kullanir_ve_bilesen_bitmeden_acilmaz()
+    {
+        var vize = Ex(1, ExamType.Vize, 5, r: ("1", 50, false));
+        var proje = Ex(2, ExamType.Proje, 5, ExamType.Vize, 40, ("1", 100, false));   // vize = 50×0,6 + 100×0,4 = 70
+        var final = Ex(3, ExamType.Final, 5, r: ("1", 70, false));
+        var exams = new List<Exam> { vize, proje, final };
+        Assert.True(TermService.CanEvaluate(exams));
+        var (rows, _) = TermService.ComputeRows(exams, EvaluationPlans.DefaultWeights, MakeupRule.MakeupReplacesFinal,
+            new List<GradeRange> { new() { Letter = "AA", Min = 0, Max = 100, Coefficient = 4 } });
+        Assert.Equal(70, rows[0].TermScore);     // 70×0,4 + 70×0,6
+
+        proje.CompletedStep = 3;                 // bağlı bileşen tamamlanmadı → vize hazır sayılmaz
+        Assert.False(TermService.CanEvaluate(exams));
+        Assert.False(EvaluationPlans.CanEvaluate(exams, EvaluationPlans.DefaultWeights));
+    }
+}

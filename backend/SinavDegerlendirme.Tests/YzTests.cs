@@ -546,7 +546,7 @@ public class YzSemaTests
         var field = typeof(SinavDegerlendirme.Api.Data.SchemaUpgrade).GetField("Statements", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         var sql = string.Join("\n", (string[])field.GetValue(null)!);
 
-        foreach (var type in new[] { typeof(AiRequestLog), typeof(ImprovementSuggestion), typeof(ExamQuestionFile) })
+        foreach (var type in new[] { typeof(AiRequestLog), typeof(ImprovementSuggestion) })
         {
             var et = model.FindEntityType(type)!;
             Assert.Contains($"CREATE TABLE IF NOT EXISTS \"{et.GetTableName()}\"", sql);

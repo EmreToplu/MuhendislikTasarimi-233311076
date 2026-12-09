@@ -836,6 +836,7 @@ public class ExamService
     {
         RequireStep(exam, 5);
         var code = exam.Course.Code;
+        await CourseOutcomeSync.EnsureFromCatalogAsync(_db, exam.Course);   // çıktı yoksa bölüm kataloğundan gelir
         // [YZ] 5. adım yalnızca etkin (aktif) sürümleri gösterir; eski sürümlere bağlı eşleştirmeler "Retired" olarak bilgi verilir
         var all = await _db.LearningOutcomes.Where(o => o.CourseCode == code).ToListAsync();
         var outcomes = all.Where(o => o.IsActive).OrderBy(o => o.Code).ToList();

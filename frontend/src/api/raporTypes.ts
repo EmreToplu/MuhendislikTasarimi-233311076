@@ -46,30 +46,6 @@ export interface OutcomeExtra { code: string; questionCount: number; totalPoints
 export interface UnmeasuredOutcome { code: string; description: string }
 export interface StudentOutcomeScore { code: string; earned: number; max: number; rate: number }
 
-// ---------------------------------------------------------------- soru bankası
-export interface QuestionBankUsage {
-  examId: number;
-  academicYear: string;
-  semester: Semester;
-  examType: ExamType;
-  questionNo: number;
-  booklet: string;
-  correctRate: number;
-  difficulty: number | null;
-  discrimination: number | null;
-  outcomeCodes: string[];
-}
-export interface QuestionBankItem {
-  id: number;
-  stem: string;
-  options: string[];
-  usageCount: number;
-  averageCorrectRate: number;
-  firstUsed: string;
-  usages: QuestionBankUsage[];
-}
-export interface QuestionBank { courseCode: string; courseName: string; itemCount: number; reusedCount: number; items: QuestionBankItem[] }
-
 // ---------------------------------------------------------------- sürekli iyileştirme
 export type ImprovementStatus = "Planned" | "Applied" | "Evaluated";
 export interface ImprovementAction {

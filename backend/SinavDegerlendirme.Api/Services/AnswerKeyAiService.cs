@@ -24,10 +24,12 @@ public class AnswerKeyAiService
     private readonly AppDbContext _db;
     private readonly GeminiService _gemini;
     private readonly ILogger<AnswerKeyAiService> _log;
+    private readonly QuestionFileStore _files;
 
-    public AnswerKeyAiService(AppDbContext db, GeminiService gemini, ILogger<AnswerKeyAiService> log)
+    public AnswerKeyAiService(AppDbContext db, GeminiService gemini, ILogger<AnswerKeyAiService> log, QuestionFileStore files)
     {
         _db = db;
+        _files = files;
         _gemini = gemini;
         _log = log;
     }
@@ -38,11 +40,16 @@ public class AnswerKeyAiService
         return m.Success ? m.Groups[1].Value.ToUpperInvariant() : null;
     }
 
-    public async Task<List<QuestionFileDto>> ListFilesAsync(int examId) =>
-        await _db.ExamQuestionFiles.Where(f => f.ExamId == examId).OrderBy(f => f.Booklet)
-            .Select(f => new QuestionFileDto(f.Id, f.Booklet, f.FileName, f.Data.Length)).ToListAsync();
+    /// <summary>Sınav tamamlanınca ya da sıfırlanınca bellekteki soru dosyaları silinir.</summary>
+    public void ClearFiles(int examId) => _files.Clear(examId);
 
-    /// <summary>Soru dosyalarını doğrular ve kitapçık başına saklar (aynı kitapçığın eski dosyasının yerine geçer).</summary>
+    public Task<List<QuestionFileDto>> ListFilesAsync(int examId) =>
+        Task.FromResult(_files.Get(examId).Select(f => new QuestionFileDto(f.Id, f.Booklet, f.FileName, f.Data.Length)).ToList());
+
+    /// <summary>
+    /// Soru dosyalarını doğrular ve kitapçık başına yalnızca bellekte tutar (aynı kitapçığın eski dosyasının yerine geçer).
+    /// Sorular veritabanında saklanmaz.
+    /// </summary>
     public async Task StoreFilesAsync(Exam exam, IReadOnlyList<IFormFile> files, bool replaceAll)
     {
         var parsed = new List<ExamQuestionFile>();
@@ -70,19 +77,16 @@ public class AnswerKeyAiService
         if (dup != null)
             throw new ApiException(400, $"Aynı kitapçık için birden fazla soru dosyası seçildi ({dup.Key}).") { Code = "QFILE_DUPLICATE" };
 
-        var old = _db.ExamQuestionFiles.Where(f => f.ExamId == exam.Id && (replaceAll || parsed.Select(p => p.Booklet).Contains(f.Booklet)));
-        _db.ExamQuestionFiles.RemoveRange(old);
-        _db.ExamQuestionFiles.AddRange(parsed);
-        await _db.SaveChangesAsync();
+        _files.Put(exam.Id, parsed, replaceAll);
     }
 
     public async Task<AiKeyParseResultDto> ParseAsync(Exam exam, IReadOnlyList<IFormFile>? uploaded)
     {
         ExamService.RequireStep(exam, 2);
         if (uploaded is { Count: > 0 }) await StoreFilesAsync(exam, uploaded, replaceAll: false);
-        var stored = await _db.ExamQuestionFiles.Where(f => f.ExamId == exam.Id).OrderBy(f => f.Booklet).ToListAsync();
+        var stored = _files.Get(exam.Id);
         if (stored.Count == 0)
-            throw new ApiException(400, "Soru dosyası yüklenmemiş. 1. adımda ya da burada kitapçık başına bir PDF/Word dosyası ekleyin.") { Code = "NO_QUESTION_FILES" };
+            throw new ApiException(400, "Soru dosyası yok. Soru dosyaları güvenlik gereği kaydedilmez; sunucu yeniden başladıysa ya da üzerinden uzun süre geçtiyse dosyayı burada yeniden ekleyin.") { Code = "NO_QUESTION_FILES" };
 
         var mc = exam.Method == ExamMethod.MultipleChoice;
         var schema = Schema();
