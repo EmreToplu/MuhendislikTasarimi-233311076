@@ -83,4 +83,23 @@ public class AnahtarCozmeTests
         Assert.Contains(matched, p => p.RefNo == 3 && p.OtherNo == 1);
         Assert.Contains(matched, p => p.RefNo == 1 && p.OtherNo == 2);
     }
+
+    [Fact]
+    public void Otomatik_eslestirme_sonucu_saklanir_ve_aynen_okunur()
+    {
+        var exam = new SinavDegerlendirme.Api.Domain.Exam();
+        var item = new SinavDegerlendirme.Api.Dtos.AutoOutcomeItemDto(1, new() { ["A"] = 1, ["B"] = 3 }, new() { "ÖÇ1", "ÖÇ2" }, "gerekçe", new() { 4, 5 });
+        var saved = new SinavDegerlendirme.Api.Dtos.SavedAutoMatchDto(
+            new SinavDegerlendirme.Api.Dtos.AutoOutcomeResultDto(new() { item }, new(), "Gemini 3.8 Flash", new()),
+            new() { ["B"] = new() { [3] = "BA" } }, new DateTime(2026, 12, 9, 14, 0, 0, DateTimeKind.Utc), false);
+        ExamService.WriteAutoMatch(exam, saved);
+        var back = ExamService.ReadAutoMatch(exam)!;
+        Assert.False(back.Applied);
+        Assert.Equal(3, back.Result.Items[0].BookletMappings["B"]);
+        Assert.Equal(new[] { "ÖÇ1", "ÖÇ2" }, back.Result.Items[0].MatchedLoCodes);
+        Assert.Equal("BA", back.OptionMaps!["B"][3]);
+        Assert.Contains("\"booklet_mappings\"", exam.AutoMatchResultJson); // arayüzün beklediği alan adları
+        exam.AutoMatchResultJson = "bozuk";
+        Assert.Null(ExamService.ReadAutoMatch(exam));
+    }
 }

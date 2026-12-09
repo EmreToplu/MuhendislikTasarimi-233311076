@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { AutoAiPairs, AutoBooklet, AutoOutcomeItem, AutoOutcomeResult, AutoPair, AutoParseResult, Exam, MasterQuestion, Outcome } from "../../api/types";
+import type { SavedAutoMatch, AutoAiPairs, AutoBooklet, AutoOutcomeItem, AutoOutcomeResult, AutoPair, AutoParseResult, Exam, MasterQuestion, Outcome } from "../../api/types";
 import { useToast } from "../../components/feedback";
 import { Alert, ErrorDetails as ErrorBox } from "../../components/ui";
 import { AiDisclaimer } from "../../components/yz";
@@ -18,6 +18,8 @@ interface Props {
   examBooklets: string[];
   questionCount: number;
   onClose: () => void;
+  /** Son otomatik eşleştirme: varsa pencere sonuçla açılır, "Yeniden eşleştir" ile baştan başlanır */
+  saved?: SavedAutoMatch | null;
   /** optionMaps: kitapçık → (soru no → ilk kitapçıktaki şık harfleri, ör. "CADB"); şık sırası farklı kitapçıklar için */
   onApply: (items: AutoOutcomeItem[], optionMaps: Record<string, Record<number, string>>) => void;
 }
@@ -34,9 +36,9 @@ const snippet = (q: { stem: string; options: string[] } | undefined, n = 70) => 
   return t.length > n ? t.slice(0, n) + "…" : t;
 };
 
-export default function AutoMatchModal({ exam, outcomes, examBooklets, questionCount, onClose, onApply }: Props) {
+export default function AutoMatchModal({ exam, outcomes, examBooklets, questionCount, onClose, onApply, saved }: Props) {
   const toast = useToast();
-  const [stage, setStage] = useState<1 | 2 | 3>(1);
+  const [stage, setStage] = useState<1 | 2 | 3>(saved ? 3 : 1);
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -46,7 +48,10 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   const [pairs, setPairs] = useState<AutoPair[]>([]);
   const [choices, setChoices] = useState<Record<string, Choice>>({}); // `${key}:${no}` → seçim
   const [showMatched, setShowMatched] = useState(false);
-  const [result, setResult] = useState<AutoOutcomeResult | null>(null);
+  const [result, setResult] = useState<AutoOutcomeResult | null>(saved?.result ?? null);
+  const [resultAt, setResultAt] = useState<string | null>(saved?.at ?? null);
+  /** Saklanan sonucu bırakıp baştan eşleştirir (önceki sonuç yenisi gelene kadar kayıtlı kalır). */
+  const restart = () => { setResult(null); setResultAt(null); setParsed(null); setStage(1); };
 
   // ---------------------------------------------------------------- 1) dosyalar
   // 1. adımda yüklenen soru dosyaları (sunucu belleğinde): varsa yeniden istenmez
@@ -204,9 +209,10 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   }, [ref, others, pairs, choices, letters]);
 
   const outcome = useMutation({
-    mutationFn: () => api.post<AutoOutcomeResult>(`/exams/${exam.id}/auto-match/outcomes`, { questions: masters }),
+    mutationFn: () => api.post<AutoOutcomeResult>(`/exams/${exam.id}/auto-match/outcomes`, { questions: masters, optionMaps: optionMaps() }),
     onSuccess: (r) => {
       setResult(r);
+      setResultAt(new Date().toISOString());
       onApply(r.items, optionMaps());
       const n = r.items.reduce((s, it) => s + Object.keys(it.booklet_mappings).length, 0);
       toast.success(`Eşleştirme tamamlandı (${r.model}): ${r.items.length} soru öğrenme çıktılarına bağlandı (${n} kitapçık sorusu işaretlendi).`, 5000);
@@ -456,9 +462,9 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
           )}
 
           {/* ------------------------------------------------ ADIM 3 */}
-          {stage === 3 && parsed && (
+          {stage === 3 && (parsed || result) && (
             <div className="space-y-4">
-              {!result && (
+              {!result && parsed && (
                 <>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <Fact label="Benzersiz soru" value={masters.length} />
@@ -491,6 +497,12 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
 
               {result && (
                 <>
+                  {resultAt && (
+                    <p className="text-xs text-stone-500">
+                      Son eşleştirme: {new Date(resultAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}.
+                      {" "}Sonuç saklanır; yeniden yapay zekâya göndermek için <b>Yeniden eşleştir</b>.
+                    </p>
+                  )}
                   <Alert kind="success">
                     <b>Eşleştirme başarılı.</b> {result.items.length} soru öğrenme çıktılarıyla eşleştirildi
                     {result.items.some((i) => i.matched_lo_codes.length > 1) && <> ({result.items.filter((i) => i.matched_lo_codes.length > 1).length} soru birden fazla çıktıyla)</>}
@@ -556,6 +568,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                 {outcome.isPending ? "Eşleştiriliyor…" : outcome.isError ? "Tekrar Dene" : "Öğrenme Çıktılarını Eşleştir"}
               </button>
             )}
+            {stage === 3 && result && <button className="btn-outline" onClick={restart}>Yeniden eşleştir</button>}
             {stage === 3 && result && <button className="btn-primary" onClick={onClose}>Tamam</button>}
           </div>
         </div>

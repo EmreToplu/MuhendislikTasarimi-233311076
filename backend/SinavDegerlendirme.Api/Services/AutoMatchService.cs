@@ -355,7 +355,11 @@ public class AutoMatchService
             _log.LogWarning("Gemini yanıtında {Unknown} bilinmeyen, {Dup} tekrar eden soru vardı.", unknownIds, duplicates);
 
         var modelName = string.Join(", ", models.Distinct());
-        return new AutoOutcomeResultDto(items.Values.OrderBy(i => i.MasterQuestionId).ToList(), warnings, modelName, notes);
+        var result = new AutoOutcomeResultDto(items.Values.OrderBy(i => i.MasterQuestionId).ToList(), warnings, modelName, notes);
+        // Yapay zekâ bir kez çalıştı: sonuç hemen saklanır (sayfa kapansa da kaybolmasın). Soru metni yazılmaz.
+        ExamService.WriteAutoMatch(exam, new SavedAutoMatchDto(result, req.OptionMaps, DateTime.UtcNow, Applied: false));
+        await _db.SaveChangesAsync();
+        return result;
     }
 
     /// <summary>Tek istekte gönderilen en fazla soru sayısı (çok soruda istekler bölünür ve aynı anda gönderilir).</summary>

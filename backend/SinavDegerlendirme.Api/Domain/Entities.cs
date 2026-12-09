@@ -192,6 +192,13 @@ public class Exam
     /// </summary>
     public string? BookletOptionMapsJson { get; set; }
 
+    /// <summary>
+    /// [YZ] Son "Sınav ile Otomatik Eşleştir" sonucu (JSON, <c>SavedAutoMatchDto</c>): soru no → çıktı kodları, gerekçe, model, zaman.
+    /// Soru metni içermez. Yapay zekâ bir kez çalıştıysa sonuç kaybolmasın diye istek biter bitmez yazılır; 5. adım kaydedilince
+    /// Applied = true olur. Dosya yeniden yüklenince silinir.
+    /// </summary>
+    public string? AutoMatchResultJson { get; set; }
+
     public Dictionary<string, Dictionary<int, string>> GetBookletOptionMaps()
     {
         if (string.IsNullOrWhiteSpace(BookletOptionMapsJson)) return new();

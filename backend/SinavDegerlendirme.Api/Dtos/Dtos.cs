@@ -109,7 +109,11 @@ public record QuestionOutcomeMapDto(int QuestionNo, int[] OutcomeIds, string? Bo
 /// <summary>Links: kitapçıklar arası soru karşılıkları (ilk kitapçık soru no → diğer kitapçık soru no); bilinmiyorsa boş.</summary>
 public record OutcomesDto(string CourseCode, int QuestionCount, List<OutcomeDto> Outcomes, int BolognaAvailable,
     List<QuestionOutcomeMapDto> Map, List<string> Booklets, Dictionary<string, Dictionary<int, int>> Links,
-    List<RetiredLinkDto>? Retired = null); // [YZ] eski (pasif) sürümlere bağlı eşleştirmeler
+    List<RetiredLinkDto>? Retired = null, // [YZ] eski (pasif) sürümlere bağlı eşleştirmeler
+    SavedAutoMatchDto? LastAutoMatch = null); // [YZ] son otomatik eşleştirme sonucu (kaydedilmemişse 5. adımda geri yüklenir)
+
+/// <summary>[YZ] Saklanan son otomatik eşleştirme: sonuç, şık karşılıkları, zaman; Applied: 5. adım bu sonuçtan sonra kaydedildi.</summary>
+public record SavedAutoMatchDto(AutoOutcomeResultDto Result, Dictionary<string, Dictionary<int, string>>? OptionMaps, DateTime At, bool Applied);
 /// <summary>Links null ise kayıtlı karşılıklar değişmez.</summary>
 public record SaveOutcomesRequest(List<QuestionOutcomeMapDto> Map, Dictionary<string, Dictionary<int, int>>? Links = null,
     Dictionary<string, Dictionary<int, string>>? OptionMaps = null);
@@ -213,7 +217,8 @@ public record AutoParseResultDto(List<AutoBookletDto> Booklets, List<AutoPairDto
 /// <summary>Benzersiz (ana) soru: Mappings = kitapçık harfi → o kitapçıktaki soru no.</summary>
 public record MasterQuestionDto(int Id, string Text, Dictionary<string, int> Mappings);
 
-public record AutoOutcomeRequest(List<MasterQuestionDto> Questions);
+public record AutoOutcomeRequest(List<MasterQuestionDto> Questions,
+    Dictionary<string, Dictionary<int, string>>? OptionMaps = null); // şık karşılıkları sonuçla birlikte saklanır
 
 public record AutoOutcomeItemDto(
     [property: System.Text.Json.Serialization.JsonPropertyName("master_question_id")] int MasterQuestionId,

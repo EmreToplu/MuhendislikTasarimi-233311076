@@ -93,6 +93,19 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
 
   const refresh = () => qc.invalidateQueries({ queryKey: key });
 
+  // [YZ] Yapay zekâ bir kez çalıştıysa ve sonuç henüz kaydedilmediyse öneriler sayfa açılınca geri yüklenir
+  const applyRef = useRef<((items: AutoOutcomeItem[], om: Record<string, Record<number, string>>) => void) | null>(null);
+  const restoredRef = useRef(false);
+  const [restoredAt, setRestoredAt] = useState<string | null>(null);
+  useEffect(() => {
+    const am = data.data?.lastAutoMatch;
+    if (restoredRef.current || !am || am.applied || Object.keys(maps).length === 0 || !applyRef.current) return;
+    restoredRef.current = true;
+    const om = Object.fromEntries(Object.entries(am.optionMaps ?? {}).map(([b, m]) => [b, Object.fromEntries(Object.entries(m).map(([q, v]) => [Number(q), v]))]));
+    applyRef.current(am.result.items, om);
+    setRestoredAt(am.at);
+  }, [data.data, maps]);
+
   const add = useMutation({
     mutationFn: () => api.post<Outcome>(`/courses/${exam.courseId}/outcomes`, { code, description: desc }),
     onSuccess: () => {
@@ -139,8 +152,12 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const questions = qsOf(booklet);
   const mappedIn = (b: string) => qsOf(b).filter((q) => Object.keys(maps[b]?.[q] ?? {}).length).length;
   const pending = Object.values(maps).reduce((a, m) => a + Object.values(m).reduce((c, o) => c + Object.values(o).filter((l) => !l.approved).length, 0), 0);
+  /** Tüm onay bekleyen yapay zekâ önerilerini kabul eder (kaydetmek için yine "Kaydet ve Analizi Gör"). */
+  const approveAllPending = () => setMaps((all) => Object.fromEntries(Object.entries(all).map(([b, m]) =>
+    [b, Object.fromEntries(Object.entries(m).map(([q, o]) => [q, Object.fromEntries(Object.entries(o).map(([id, l]) => [id, { ...l, approved: true }]))]))])));
 
   /** Gemini sonucunu seçimlere işler: her kitapçıktaki soruya Gemini'nin seçtiği çıktılar (öncekinin yerine). */
+  applyRef.current = (items, om) => applyAuto(items, om);
   const applyAuto = (items: AutoOutcomeItem[], om: Record<string, Record<number, string>>) => {
     setOptionMaps(om);
     // Kitapçıklar arası soru karşılıklarını sakla (A'daki değişikliği diğer kitapçıklara yansıtmak ve rapordaki "Tümü" için)
@@ -322,7 +339,17 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
           {d.retired!.map((r) => `${r.code} v${r.version} (${r.booklet}: ${r.questions.join(", ")})`).join(" · ")}
         </p>
       )}
-      {pending > 0 && <p className="mt-3 text-xs text-orange-700">{pending} yapay zekâ önerisi onay bekliyor (kesikli çerçeveli sorular). Soruya tıklayarak kabul edin, düzenleyin ya da silin.</p>}
+      {restoredAt && (
+        <div className="mt-3"><Alert kind="info">
+          {new Date(restoredAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })} tarihli yapay zekâ eşleştirmesi geri yüklendi (henüz kaydedilmemişti).
+        </Alert></div>
+      )}
+      {pending > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <p className="text-xs text-orange-700">{pending} yapay zekâ önerisi onay bekliyor (kesikli çerçeveli sorular). Soruya tıklayarak kabul edin, düzenleyin ya da silin.</p>
+          <button className="btn-outline btn-sm" onClick={approveAllPending}>Tümünü kabul et</button>
+        </div>
+      )}
       {Object.values(maps).some((m) => Object.values(m).some((o) => Object.values(o).some((l) => l.source > 0))) && <AiDisclaimer className="mt-2" />}
 
       <Modal wide open={detail != null} title={detail != null ? `${detail}. soru — çıktı eşleştirmesi` : ""} onClose={() => setDetail(null)}
@@ -400,7 +427,8 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
 
       {autoOpen && (
         <AutoMatchModal exam={exam} outcomes={d.outcomes} examBooklets={booklets} questionCount={d.questionCount}
-          onClose={() => setAutoOpen(false)} onApply={applyAuto} />
+          saved={d.lastAutoMatch ?? null} onClose={() => setAutoOpen(false)}
+          onApply={(items, om) => { restoredRef.current = true; setRestoredAt(null); applyAuto(items, om); refresh(); }} />
       )}
 
       <StepFooter onBack={onBack}>

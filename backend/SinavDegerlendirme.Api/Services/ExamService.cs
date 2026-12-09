@@ -148,6 +148,7 @@ public class ExamService
         _db.ExamResults.RemoveRange(_db.ExamResults.Where(x => x.ExamId == exam.Id));
         exam.BookletLinksJson = null; // kitapçık soru karşılıkları da sıfırlanır
         exam.BookletOptionMapsJson = null;
+        exam.AutoMatchResultJson = null; // kitapçık dosyası değişti: eski otomatik eşleştirme geçersiz
         // [YZ] cevap anahtarı onayı ve önceki sınavdan kalan öneriler sıfırlanır
         exam.AnswerKeyAiSourced = false;
         exam.AnswerKeyApprovedAt = null;
@@ -910,8 +911,21 @@ public class ExamService
             .OrderBy(r => r.Code).ThenBy(r => r.Booklet).ToList();
         return new OutcomesDto(code, exam.QuestionCount,
             outcomes.Select(o => new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive)).ToList(), bologna, map, booklets,
-            ValidLinks(exam, exam.GetBookletLinks()), retired);
+            ValidLinks(exam, exam.GetBookletLinks()), retired, ReadAutoMatch(exam));
     }
+
+    private static readonly System.Text.Json.JsonSerializerOptions AutoMatchJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    /// <summary>[YZ] Saklanan son otomatik eşleştirme sonucu (yoksa ya da okunamazsa null).</summary>
+    public static SavedAutoMatchDto? ReadAutoMatch(Exam exam)
+    {
+        if (string.IsNullOrWhiteSpace(exam.AutoMatchResultJson)) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<SavedAutoMatchDto>(exam.AutoMatchResultJson, AutoMatchJson); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    public static void WriteAutoMatch(Exam exam, SavedAutoMatchDto? saved) =>
+        exam.AutoMatchResultJson = saved == null ? null : System.Text.Json.JsonSerializer.Serialize(saved, AutoMatchJson);
 
     public async Task SaveOutcomesAsync(Exam exam, SaveOutcomesRequest req, int userId = 0)
     {
@@ -1016,6 +1030,8 @@ public class ExamService
         }
         // Soru puanları eşit değilse kitapçık karşılıkları puanı etkiler: yeniden hesapla
         if (!Scoring.AllEqual(McPoints(exam))) Recalculate(exam);
+        // Son otomatik eşleştirme kaydedildi: artık 5. adımda yeniden yüklenmez (pencerede görünmeye devam eder)
+        if (ReadAutoMatch(exam) is { Applied: false } am) WriteAutoMatch(exam, am with { Applied = true });
         Touch(exam, 5);
         await _db.SaveChangesAsync();
     }

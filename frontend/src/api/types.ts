@@ -216,6 +216,8 @@ export interface OutcomesData {
   links?: Record<string, Record<string, number>>;
   /** [YZ] Eski (pasif) sürümlere bağlı eşleştirmeler (yalnızca bilgi) */
   retired?: RetiredLink[] | null;
+  /** [YZ] Son otomatik eşleştirme (applied=false: 5. adım bu sonuçtan sonra kaydedilmedi, öneriler geri yüklenir) */
+  lastAutoMatch?: SavedAutoMatch | null;
 }
 
 // ---------------------------------------------------------------- Sınav ile otomatik eşleştirme
@@ -257,6 +259,7 @@ export interface AutoOutcomeItem {
 /** model: yanıtı veren Gemini modeli; notes: kota/yoğunluk nedeniyle yapılan yeniden denemeler ve model geçişleri. */
 export interface AutoAiPairs { pairs: AutoPair[]; model: string; notes: string[] }
 export interface AutoOutcomeResult { items: AutoOutcomeItem[]; warnings: string[]; model: string; notes: string[] }
+export interface SavedAutoMatch { result: AutoOutcomeResult; optionMaps?: Record<string, Record<string, string>> | null; at: string; applied: boolean }
 
 export interface ScoreSummary { count: number; mean: number; median: number; stdDev: number; min: number; max: number }
 export interface HistogramBin { label: string; from: number; to: number; count: number }
