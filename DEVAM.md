@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: 2. adımda soru dosyası yeniden ekleme, 65. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: kitapçıklarda şık sırası serbest, 66. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -319,6 +319,7 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Yeni paket: API'ye `PdfPig 0.1.16` (testlerde zaten vardı). Docker imajı ilk `guncelle.bat`'ta paketi indirir.
    - Doğrulama: 299 birim testi (4 yeni `AnahtarCozmeTests`: satırdan soru, QuestPDF ile üretilen PDF'ten 12 soru, karışık şıkta harf, kitapçık eşleşmesi), `tsc`, kabul 9/9; sahte YZ sunucusuyla iki PDF kitapçık (B'de sorular ve şıklar karışık): YZ'ye yalnızca A'nın 10 sorusu gitti, A ve B anahtarları beklenenle birebir; ekran Playwright ile. Gerçek Gemini ile denenmedi.
 65. **2. adımda soru dosyaları yeniden eklenebilir (09.12.2026):** Soru dosyaları kural gereği veritabanına yazılmaz (sunucu belleği, 12 saat); sunucu yeniden başlayınca ya da iş yarıda kalınca silindiği için 2. adımdaki "Soruları yapay zekâya çözdür" kapalı kalıyordu. `AiKeyPanel`: kayıtlı dosya yoksa bırakma alanı açık ("1. adımdaki dosyalar silinmiş; … yeniden ekleyin"), varsa "Başka dosya ekle" ile açılır; seçilen dosyalar `POST answer-key/ai-parse` ile gönderilir (sunucu zaten `files` alıp bellekte saklıyordu), sonra dosya sayısı tazelenir. Bırakma alanı ortak bileşen `pages/exam/QuestionFilesDrop.tsx` (1. adım da kullanır). Sunucu değişmedi. Doğrulama: `tsc`; API yeniden başlatılıp (bellek boş) Playwright ile dosyasız düğmenin kapalı olduğu, iki PDF eklenince açıldığı ve çözümün geldiği denendi.
+66. **Kitapçıklarda şık sırası farklı olabilir (09.12.2026):** Kullanıcı: şık sırası farklı olabilir, önemli olan doğru şıkkın o kitapçıkta hangisi olduğu. "Sınav ile Otomatik Eşleştir" penceresindeki "Şık sırası farklı" uyarısı ve "şıklar her kitapçıkta aynı sırada olmalı" notu kaldırıldı (18. maddedeki kural artık yok). Pencere eşleşen her sorunun şıklarını metinden ilk kitapçığın harflerine bağlar ("CADB": bu kitapçığın A şıkkı ilk kitapçığın C şıkkı; bulunamayan "?") ve `onApply(items, optionMaps)` ile 5. adıma verir; kaydette `SaveOutcomesRequest.OptionMaps` gider. Sunucu `Exam.BookletOptionMapsJson` (SchemaUpgrade `text NULL`; yalnızca harfler, soru/şık metni yok) saklar, `ValidOptionMaps` denetler, gelmezse kayıtlı olan korunur, dosya yeniden yüklenince silinir. Rapor "Tümü" şık dağılımı `ReportService.RemapChoices` ile ilk kitapçığın harflerine çevrilerek toplanır (doğru oranı zaten her kitapçığın kendi anahtarıyla). 2. adımdaki YZ anahtarı zaten doğru şıkkı metinden buluyordu (64. madde). Doğrulama: 301 birim testi (2 yeni), `tsc`, kabul 9/9; şıkları karışık iki Word kitapçıkla pencerede uyarının çıkmadığı Playwright ile; API'de şık karşılığıyla kayıt, "Tümü"de B'nin C seçenlerinin A'nın D'sine sayıldığı ve karşılıksız yeniden kayıtta korunduğu.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

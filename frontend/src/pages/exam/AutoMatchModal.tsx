@@ -18,7 +18,8 @@ interface Props {
   examBooklets: string[];
   questionCount: number;
   onClose: () => void;
-  onApply: (items: AutoOutcomeItem[]) => void;
+  /** optionMaps: kitapçık → (soru no → ilk kitapçıktaki şık harfleri, ör. "CADB"); şık sırası farklı kitapçıklar için */
+  onApply: (items: AutoOutcomeItem[], optionMaps: Record<string, Record<number, string>>) => void;
 }
 
 /** Dosya adı kitapçık harfiyle bitmeli: …_A.docx, …_B.docx (tek kitapçıkta da …_A.docx). */
@@ -111,14 +112,24 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
 
   const unresolved = others.flatMap((b) => unmatchedOf(b).filter((q) => !choices[`${b.key}:${q.no}`]).map((q) => ({ key: b.key, no: q.no })));
   const totalUnmatched = others.reduce((n, b) => n + unmatchedOf(b).length, 0);
-  // Aynı soru farklı kitapçıkta farklı şık sırasıyla yazılmışsa uyar (şıkların dizilimi aynı olmalı)
+  // Kitapçıklarda şık sırası farklı olabilir: eşleşen her sorunun şıkları metinden ilk kitapçığın harflerine bağlanır.
+  // Rapordaki "Tümü" şık dağılımı bu karşılıkla toplanır. Yalnızca harfler saklanır ("CADB"; bulunamayan "?").
   const normOpt = (o: string) => o.toLocaleLowerCase("tr").replace(/\s+/g, " ").trim();
-  const orderDiffs = pairs.filter((p) => {
-    const a = ref?.questions.find((q) => q.no === p.refNo);
-    const o = booklets.find((b) => b.key === p.otherKey)?.questions.find((q) => q.no === p.otherNo);
-    if (!a || !o || a.options.length < 2 || a.options.length !== o.options.length) return false;
-    return a.options.some((x, i) => normOpt(x) !== normOpt(o.options[i]));
-  });
+  const optionMaps = () => {
+    const res: Record<string, Record<number, string>> = {};
+    for (const p of pairs) {
+      const a = ref?.questions.find((q) => q.no === p.refNo);
+      const o = booklets.find((b) => b.key === p.otherKey)?.questions.find((q) => q.no === p.otherNo);
+      if (!a || !o || o.options.length === 0 || a.options.length === 0) continue;
+      const map = o.options.map((x) => {
+        const j = a.options.findIndex((y) => normOpt(y) === normOpt(x));
+        return j >= 0 ? String.fromCharCode(65 + j) : "?";
+      }).join("");
+      if (map.includes("?") && map.replace(/\?/g, "") === "") continue;
+      (res[letterOf(p.otherKey)] ??= {})[p.otherNo] = map;
+    }
+    return res;
+  };
 
   const choose = (key: number, otherNo: number, value: Choice) => {
     if (value === "" || value === "ind") {
@@ -196,7 +207,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
     mutationFn: () => api.post<AutoOutcomeResult>(`/exams/${exam.id}/auto-match/outcomes`, { questions: masters }),
     onSuccess: (r) => {
       setResult(r);
-      onApply(r.items);
+      onApply(r.items, optionMaps());
       const n = r.items.reduce((s, it) => s + Object.keys(it.booklet_mappings).length, 0);
       toast.success(`Eşleştirme tamamlandı (${r.model}): ${r.items.length} soru öğrenme çıktılarına bağlandı (${n} kitapçık sorusu işaretlendi).`, 5000);
     },
@@ -292,7 +303,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                 {examBooklets.length === 1 && <> Bu sınavda tek kitapçık var; dosya adı yine <b className="text-stone-700">_A.docx</b> ile bitmelidir (ör. <code className="rounded bg-white px-1">Vize_A.docx</code>).</>}
                 {" "}Sorular <b className="text-stone-700">1, 2, 3 …</b> diye numaralı olmalıdır.
                 {examBooklets.length > 1 && (
-                  <> <b className="text-stone-700">Kitapçıklarda yalnızca soruların sırası değişebilir;</b> aynı sorunun şıkları (A, B, C, D, E) her kitapçıkta aynı sırada olmalıdır.</>
+                  <> Kitapçıklarda soruların ve şıkların sırası farklı olabilir; aynı soru metninden eşleştirilir.</>
                 )}
               </div>
               <ErrorBox error={parse.error} />
@@ -330,12 +341,6 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                 </div>
               </section>
 
-              {orderDiffs.length > 0 && (
-                <Alert kind="warning">
-                  <b>Şık sırası farklı:</b> {orderDiffs.map((p) => `${letterOf(0)}-${p.refNo} ↔ ${letterOf(p.otherKey)}-${p.otherNo}`).join(", ")}.
-                  {" "}Kitapçıklarda yalnızca soruların sırası değişmeli, şıkların dizilimi aynı olmalıdır. Word dosyalarını kontrol edin; eşleştirmeye yine de devam edebilirsiniz.
-                </Alert>
-              )}
               {others.length === 0 ? (
                 <Alert kind="info">Tek kitapçık yüklendi; kitapçıklar arası eşleştirme gerekmiyor. Devam edebilirsiniz.</Alert>
               ) : (

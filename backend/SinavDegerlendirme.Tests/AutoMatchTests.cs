@@ -425,6 +425,33 @@ public class CombinedStatsTests
     }
 
     [Fact]
+    public void Tumu_sik_sirasi_farkli_kitapcigi_dogru_harfe_cevirerek_toplar()
+    {
+        // A-1'in doğrusu A. B-2 aynı soru ama şıkları ters: B'nin B şıkkı A'nın A şıkkıdır ("BA")
+        var A = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 10, new() { Q(1, 80, 8, 2) });
+        var B = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("B", 30, new() { Q(1, 0, 0, 0), Q(2, 70, 9, 21) });
+        var links = new Dictionary<string, Dictionary<int, int>> { ["B"] = new() { [1] = 2 } };
+        var maps = new Dictionary<string, Dictionary<int, string>> { ["B"] = new() { [2] = "BA" } };
+        var (all, _, _) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, links, maps);
+        Assert.Equal(8 + 21, all!.Questions[0].Choices["A"]); // B'de "B" işaretleyen 21 kişi A'nın A şıkkını seçmiş
+        Assert.Equal(2 + 9, all.Questions[0].Choices["B"]);
+        // karşılık yoksa eski davranış: aynı harf
+        var (plain, _, _) = SinavDegerlendirme.Api.Services.ReportService.CombinedStats(new() { A, B }, links);
+        Assert.Equal(8 + 9, plain!.Questions[0].Choices["A"]);
+    }
+
+    [Fact]
+    public void Sik_karsiligi_bilinmeyen_harf_ve_bos_aynen_kalir()
+    {
+        var r = SinavDegerlendirme.Api.Services.ReportService.RemapChoices(
+            new Dictionary<string, int> { ["A"] = 1, ["B"] = 2, ["C"] = 3, ["Boş"] = 4 }, "C?A");
+        Assert.Equal(1, r["C"]);  // A → C
+        Assert.Equal(2, r["B"]);  // "?" → aynı harf
+        Assert.Equal(3, r["A"]);  // C → A
+        Assert.Equal(4, r["Boş"]);
+    }
+
+    [Fact]
     public void Karsiligi_bilinmeyen_kitapcik_katilmaz_ve_not_dusulur()
     {
         var A = new SinavDegerlendirme.Api.Dtos.BookletStatsDto("A", 10, new() { Q(1, 80, 8, 2) });

@@ -185,6 +185,23 @@ public class Exam
     public void SetBookletLinks(Dictionary<string, Dictionary<int, int>>? links) =>
         BookletLinksJson = links == null || links.All(l => l.Value.Count == 0) ? null : System.Text.Json.JsonSerializer.Serialize(links);
 
+    /// <summary>
+    /// Kitapçıklar arası şık karşılıkları: kitapçık → (o kitapçıktaki soru no → şık eşlemesi). Eşleme, o kitapçığın şıklarının
+    /// sırasıyla ilk kitapçıktaki harfleridir ("CADB": bu kitapçığın A şıkkı ilk kitapçığın C şıkkı …; bilinmeyen "?").
+    /// Yalnızca harf saklanır, soru ya da şık metni saklanmaz. Raporun "Tümü" şık dağılımında kullanılır.
+    /// </summary>
+    public string? BookletOptionMapsJson { get; set; }
+
+    public Dictionary<string, Dictionary<int, string>> GetBookletOptionMaps()
+    {
+        if (string.IsNullOrWhiteSpace(BookletOptionMapsJson)) return new();
+        try { return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<int, string>>>(BookletOptionMapsJson) ?? new(); }
+        catch (System.Text.Json.JsonException) { return new(); }
+    }
+
+    public void SetBookletOptionMaps(Dictionary<string, Dictionary<int, string>>? maps) =>
+        BookletOptionMapsJson = maps == null || maps.All(l => l.Value.Count == 0) ? null : System.Text.Json.JsonSerializer.Serialize(maps);
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

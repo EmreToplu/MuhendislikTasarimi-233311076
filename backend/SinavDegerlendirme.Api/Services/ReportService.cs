@@ -46,7 +46,7 @@ public class ReportService
         var outcomeBooklets = openPart == null ? booklets
             : booklets.Select(b => b with { Questions = b.Questions.Concat(openPart.Questions).ToList() }).ToList();
         var outcomeStats = OutcomeStats(exam, outcomeBooklets, outcomes);
-        var (all, allNotes, allMissing) = CombinedStats(booklets, exam.GetBookletLinks());
+        var (all, allNotes, allMissing) = CombinedStats(booklets, exam.GetBookletLinks(), exam.GetBookletOptionMaps());
 
         var students = exam.Results.OrderBy(r => r.StudentNo).Select(r => StudentDetail(exam, r, recs)).ToList();
 
@@ -102,10 +102,12 @@ public class ReportService
     /// <summary>
     /// "Tümü": ilk kitapçığın (A) soru sırasıyla tüm öğrenciler. Diğer kitapçıktaki karşılık soru, Sınav ile Otomatik
     /// Eşleştir'den kaydedilen karşılıklardan bulunur; oranlar kitapçıkların öğrenci sayısıyla ağırlıklandırılır,
-    /// şık sayıları toplanır (kitapçıklarda şıkların dizilimi aynıdır). Karşılığı hiç bilinmeyen kitapçık katılmaz.
+    /// şık sayıları toplanır. Kitapçıklarda şık sırası farklı olabilir: diğer kitapçığın şıkları kaydedilen şık karşılıklarıyla
+    /// ilk kitapçığın harflerine çevrilir (karşılık yoksa aynı harf). Karşılığı hiç bilinmeyen kitapçık katılmaz.
     /// </summary>
     public static (BookletStatsDto? All, List<string> Notes, List<int> Missing) CombinedStats(
-        List<BookletStatsDto> booklets, Dictionary<string, Dictionary<int, int>> links)
+        List<BookletStatsDto> booklets, Dictionary<string, Dictionary<int, int>> links,
+        Dictionary<string, Dictionary<int, string>>? optionMaps = null)
     {
         if (booklets.Count < 2) return (null, new(), new());
         var first = booklets[0];
@@ -127,7 +129,10 @@ public class ReportService
             var parts = new List<(QuestionStatDto St, int N)> { (q, first.StudentCount) };
             foreach (var b in included)
                 if (b.Questions.FirstOrDefault(x => x.QuestionNo == links[b.Booklet][q.QuestionNo]) is { } st)
-                    parts.Add((st, b.StudentCount));
+                {
+                    string? map = optionMaps != null && optionMaps.TryGetValue(b.Booklet, out var om) && om.TryGetValue(st.QuestionNo, out var m) ? m : null;
+                    parts.Add((map == null ? st : st with { Choices = RemapChoices(st.Choices, map) }, b.StudentCount));
+                }
 
             int n = parts.Sum(p => p.N);
             double W(Func<QuestionStatDto, double> f) => n > 0 ? parts.Sum(p => f(p.St) * p.N) / n : parts.Average(p => f(p.St));
@@ -144,6 +149,20 @@ public class ReportService
             notes.Add($"{string.Join(", ", excluded)} kitapçığının soru karşılıkları kayıtlı olmadığı için bu grafiğe katılmadı. " +
                       "5. adımda \"Sınav ile Otomatik Eşleştir\" ile kitapçıkları eşleştirip \"Kaydet ve Analizi Gör\" ile kaydedin.");
         return (new BookletStatsDto("Tümü", first.StudentCount + included.Sum(b => b.StudentCount), questions), notes, missing);
+    }
+
+    /// <summary>Diğer kitapçığın şık sayılarını ilk kitapçığın harflerine çevirir ("CADB": A→C, B→A …; "?" ya da eksikse aynı harf).</summary>
+    public static Dictionary<string, int> RemapChoices(Dictionary<string, int> choices, string map)
+    {
+        var res = new Dictionary<string, int>();
+        foreach (var (k, v) in choices)
+        {
+            var key = k;
+            if (k.Length == 1 && k[0] is >= 'A' and <= 'H' && k[0] - 'A' < map.Length && map[k[0] - 'A'] != '?')
+                key = map[k[0] - 'A'].ToString();
+            res[key] = res.GetValueOrDefault(key) + v;
+        }
+        return res;
     }
 
     /// <summary>Ardışık numaraları aralık olarak yazar: [3, 61, 62, …, 80] → "3. ve 61–80.".</summary>

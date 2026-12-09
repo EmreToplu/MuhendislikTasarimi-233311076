@@ -147,6 +147,7 @@ public class ExamService
         _db.OpticalRecords.RemoveRange(_db.OpticalRecords.Where(x => x.ExamId == exam.Id));
         _db.ExamResults.RemoveRange(_db.ExamResults.Where(x => x.ExamId == exam.Id));
         exam.BookletLinksJson = null; // kitapçık soru karşılıkları da sıfırlanır
+        exam.BookletOptionMapsJson = null;
         // [YZ] cevap anahtarı onayı ve önceki sınavdan kalan öneriler sıfırlanır
         exam.AnswerKeyAiSourced = false;
         exam.AnswerKeyApprovedAt = null;
@@ -841,6 +842,23 @@ public class ExamService
     }
 
     /// <summary>Geçerli kitapçık ve soru aralığındaki karşılıkları bırakır (ilk kitapçık anahtar olarak yer almaz, her soru bir kez).</summary>
+    /// <summary>Şık karşılıkları: yalnızca sınavın kitapçıkları, geçerli soru numaraları, A–H ya da "?" harfleri.</summary>
+    public static Dictionary<string, Dictionary<int, string>> ValidOptionMaps(Exam exam, Dictionary<string, Dictionary<int, string>>? maps)
+    {
+        var res = new Dictionary<string, Dictionary<int, string>>();
+        if (maps == null) return res;
+        var booklets = BookletsOf(exam);
+        foreach (var (b, m) in maps)
+        {
+            if (!booklets.Contains(b) || b == booklets.FirstOrDefault()) continue;
+            var ok = m.Where(x => x.Key >= 1 && x.Key <= Math.Max(exam.QuestionCount, 1) && x.Value is { Length: > 0 and <= 8 }
+                                  && x.Value.All(c => c == '?' || Scoring.ValidChoices.Contains(c)))
+                      .ToDictionary(x => x.Key, x => x.Value);
+            if (ok.Count > 0) res[b] = ok;
+        }
+        return res;
+    }
+
     public static Dictionary<string, Dictionary<int, int>> ValidLinks(Exam exam, Dictionary<string, Dictionary<int, int>> links)
     {
         var booklets = BookletsOf(exam);
@@ -928,7 +946,12 @@ public class ExamService
             }
         }
 
-        if (req.Links != null) exam.SetBookletLinks(ValidLinks(exam, req.Links));
+        if (req.Links != null)
+        {
+            exam.SetBookletLinks(ValidLinks(exam, req.Links));
+            // Şık karşılıkları yalnızca otomatik eşleştirme yapıldıysa gelir; gelmezse kayıtlı olanlar korunur
+            if (req.OptionMaps != null) exam.SetBookletOptionMaps(ValidOptionMaps(exam, req.OptionMaps));
+        }
 
         var existing = exam.QuestionOutcomes.ToList();
         var now = DateTime.UtcNow;

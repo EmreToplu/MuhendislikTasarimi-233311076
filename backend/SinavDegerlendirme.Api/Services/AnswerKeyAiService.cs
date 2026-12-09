@@ -344,7 +344,7 @@ public class AnswerKeyAiService
 
     /// <summary>
     /// İlk kitapçıktaki doğru şıkkın karşılığını diğer kitapçıkta bulur: şık metinleri karşılaştırılır (sıra değişmiş olabilir);
-    /// şıklar okunamadıysa ya da bulunamazsa aynı harf kullanılır (kitapçıklarda şık sırası aynı kuralı).
+    /// şıklar okunamadıysa ya da bulunamazsa aynı harf kullanılır.
     /// </summary>
     public static string MapLetter(string refAnswer, ParsedQuestion refQ, ParsedQuestion other)
     {

@@ -24,6 +24,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const [booklet, setBooklet] = useState("A");
   // Kitapçıklar arası soru karşılıkları (Sınav ile Otomatik Eşleştir'den): kitapçık → (ilk kitapçık soru → o kitapçık soru)
   const [links, setLinks] = useState<Record<string, Record<number, number>> | null>(null);
+  const [optionMaps, setOptionMaps] = useState<Record<string, Record<number, string>> | null>(null);
   const [autoOpen, setAutoOpen] = useState(false);
   const map = maps[booklet] ?? {};
   const firstBooklet = data.data?.booklets?.[0] ?? "A";
@@ -116,6 +117,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
           links: Object.entries(s).map(([id, l]) => toDto(Number(id), approveAll ? { ...l, approved: true } : l)),
         }))),
       links: links ?? undefined,
+      optionMaps: optionMaps ?? undefined,
     }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["exam", String(exam.id)] });
@@ -139,7 +141,8 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   const pending = Object.values(maps).reduce((a, m) => a + Object.values(m).reduce((c, o) => c + Object.values(o).filter((l) => !l.approved).length, 0), 0);
 
   /** Gemini sonucunu seçimlere işler: her kitapçıktaki soruya Gemini'nin seçtiği çıktılar (öncekinin yerine). */
-  const applyAuto = (items: AutoOutcomeItem[]) => {
+  const applyAuto = (items: AutoOutcomeItem[], om: Record<string, Record<number, string>>) => {
+    setOptionMaps(om);
     // Kitapçıklar arası soru karşılıklarını sakla (A'daki değişikliği diğer kitapçıklara yansıtmak ve rapordaki "Tümü" için)
     const first = booklets[0];
     const l: Record<string, Record<number, number>> = {};

@@ -111,7 +111,8 @@ public record OutcomesDto(string CourseCode, int QuestionCount, List<OutcomeDto>
     List<QuestionOutcomeMapDto> Map, List<string> Booklets, Dictionary<string, Dictionary<int, int>> Links,
     List<RetiredLinkDto>? Retired = null); // [YZ] eski (pasif) sürümlere bağlı eşleştirmeler
 /// <summary>Links null ise kayıtlı karşılıklar değişmez.</summary>
-public record SaveOutcomesRequest(List<QuestionOutcomeMapDto> Map, Dictionary<string, Dictionary<int, int>>? Links = null);
+public record SaveOutcomesRequest(List<QuestionOutcomeMapDto> Map, Dictionary<string, Dictionary<int, int>>? Links = null,
+    Dictionary<string, Dictionary<int, string>>? OptionMaps = null);
 
 // ---------------------------------------------------------------- Rapor
 public record QuestionStatDto(int QuestionNo, string CorrectAnswer, double CorrectRate,
