@@ -51,7 +51,10 @@ public record SetTermStatusRequest(TermStatus Status, string? Reason);
 
 // ---------------------------------------------------------------- Denetim kaydı
 public record AuditLogDto(long Id, DateTime At, int? UserId, string UserName, string Action, string Entity, string? EntityId,
-    string? OldValue, string? NewValue, string? Reason, string? Ip, int? DepartmentId);
+    string? OldValue, string? NewValue, string? Reason, string? Ip, int? DepartmentId,
+    string? EntityName = null, List<AuditDetailDto>? Details = null);
+/// <summary>İşlem kaydı ayrıntısının okunur satırı: alan adı, önceki ve yeni değer (yoksa null).</summary>
+public record AuditDetailDto(string Label, string? Old, string? New);
 public record PagedDto<T>(List<T> Items, int Total, int Page, int PageSize);
 
 // ---------------------------------------------------------------- Bölüm paneli (/bolum)

@@ -7,15 +7,6 @@ import { auditActionLabel, auditEntityLabel } from "../../lib/labels";
 
 const dt = (s: string) => new Date(s).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "medium" });
 
-/** JSON metnini okunur kısa özete çevirir. */
-function pretty(v: string | null): string {
-  if (!v) return "—";
-  try {
-    return JSON.stringify(JSON.parse(v), null, 2);
-  } catch {
-    return v;
-  }
-}
 
 /** [ROLLER] İşlem kayıtları: tarih, kullanıcı, işlem, varlık filtresi ve sayfalama. Bölüm başkanı yalnızca kendi bölümünün kayıtlarını görür. */
 export default function AuditTab() {
@@ -103,10 +94,13 @@ export default function AuditTab() {
                           {auditActionLabel[l.action] ?? l.action}
                         </span>
                       </td>
-                      <td className="text-xs">{auditEntityLabel[l.entity] ?? l.entity}{l.entityId ? <span className="ml-1 font-mono text-stone-500">#{l.entityId}</span> : null}</td>
+                      <td className="max-w-sm text-sm">
+                        <div className="text-[11px] font-medium uppercase tracking-wide text-stone-400">{auditEntityLabel[l.entity] ?? l.entity}</div>
+                        {l.entityName && <div className="break-words text-stone-800">{l.entityName}</div>}
+                      </td>
                       <td className="max-w-xs truncate text-xs text-stone-600" title={l.reason ?? ""}>{l.reason ?? "—"}</td>
                       <td className="text-right">
-                        {(l.oldValue || l.newValue) && (
+                        {((l.details?.length ?? 0) > 0 || l.ip) && (
                           <button className="btn-outline btn-sm" onClick={() => setOpenId(openId === l.id ? null : l.id)}>
                             {openId === l.id ? "Gizle" : "Göster"}
                           </button>
@@ -116,11 +110,8 @@ export default function AuditTab() {
                     {openId === l.id && (
                       <tr>
                         <td colSpan={6} className="bg-stone-50">
-                          <div className="grid gap-3 text-xs md:grid-cols-2">
-                            <div><div className="mb-1 font-medium text-stone-500">Eski değer</div><pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-white p-2 ring-1 ring-stone-200">{pretty(l.oldValue)}</pre></div>
-                            <div><div className="mb-1 font-medium text-stone-500">Yeni değer</div><pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-white p-2 ring-1 ring-stone-200">{pretty(l.newValue)}</pre></div>
-                          </div>
-                          {l.ip && <p className="mt-2 text-xs text-stone-500">IP: {l.ip}</p>}
+                          <Details rows={l.details ?? []} />
+                          {l.ip && <p className="mt-2 text-xs text-stone-500">İşlemin yapıldığı bilgisayarın IP adresi: {l.ip}</p>}
                         </td>
                       </tr>
                     )}
@@ -140,6 +131,43 @@ export default function AuditTab() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** Ayrıntı: alan, önceki ve yeni değer. Yalnızca bir taraf varsa tek değer sütunu; değişen satırlar vurgulanır. */
+function Details({ rows }: { rows: { label: string; old: string | null; new: string | null }[] }) {
+  if (rows.length === 0) return null;
+  const hasOld = rows.some((r) => r.old !== null);
+  const hasNew = rows.some((r) => r.new !== null);
+  const both = hasOld && hasNew;
+  return (
+    <div className="overflow-hidden rounded-lg bg-white text-sm ring-1 ring-stone-200">
+      <table className="w-full">
+        {both && (
+          <thead className="bg-stone-50 text-left text-xs text-stone-500">
+            <tr><th className="w-56 px-3 py-1.5 font-medium" /><th className="px-3 py-1.5 font-medium">Önceki</th><th className="px-3 py-1.5 font-medium">Yeni</th></tr>
+          </thead>
+        )}
+        <tbody className="divide-y divide-stone-100">
+          {rows.map((r, i) => {
+            const changed = both && r.old !== r.new;
+            return (
+              <tr key={i} className={changed ? "bg-orange-50/60" : ""}>
+                <td className="w-56 px-3 py-1.5 align-top text-stone-500">{r.label}</td>
+                {both ? (
+                  <>
+                    <td className="whitespace-pre-line break-words px-3 py-1.5 align-top text-stone-600">{r.old ?? "—"}</td>
+                    <td className={`whitespace-pre-line break-words px-3 py-1.5 align-top ${changed ? "font-medium text-stone-900" : "text-stone-600"}`}>{r.new ?? "—"}</td>
+                  </>
+                ) : (
+                  <td className="whitespace-pre-line break-words px-3 py-1.5 align-top text-stone-800">{(hasNew ? r.new : r.old) ?? "—"}</td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

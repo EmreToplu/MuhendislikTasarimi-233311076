@@ -1,7 +1,7 @@
 # Sınav Değerlendirme Sistemi — Devir Notu
 
 Selçuk Üniversitesi bitirme projesi. Öğretim üyelerinin sınav sonrası değerlendirme işini otomatikleştiren web platformu.
-Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: bileşenler proje notu biçiminde, 59. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
+Bu not yeni sohbete geçiş için hazırlandı (son güncelleme 09.12.2026: işlem kayıtları okunur, 60. madde). Ayrıntılı tasarım: `PLAN.md`, kurulum: `README.md`.
 Son commit: bkz. `git log` (main). Önce **§4 Çalışma düzeni**'ni oku.
 
 ---
@@ -288,6 +288,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - 4. adımdaki ekleme formuna da tür seçimi geldi, ad boşsa ekle düğmesi kapalı; satırlarda tür etiketi görünür.
    - Önceki sürümle eklenmiş ayrı bileşen sınavları (`ParentType`) kartlarda eskisi gibi görünür ve dönem notunda hesaplanır; yeni ekleme bu yoldan yapılmaz.
    - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; API ile boş ad, yanlış tür, sınıf listesi olmayan sınav, eşleşmeyen öğrenci satırı; arayüzden Final'e "Laboratuvar" (Uygulama, ek, 20) eklendi, ortalama 63,82'den 75,89'a çıktı; ekranlar Playwright ile.
+60. **İşlem kayıtları okunur hâle geldi (09.12.2026):** Kullanıcı Dekanlık > İşlem kayıtlarında "Sınav#5", "Ders#1", "Akademik dönem#24" gibi numaraları ve ayrıntıdaki ham JSON'u anlaşılmaz buldu.
+   - Sunucu: `Services/AuditPresenter.cs` (`AuditController.List` sayfadaki kayıtları buradan geçirir). Varlık adı: sınav "BIL101 Bilgisayar Mühendisliğine Giriş · Vize, 2026-2027 Güz", ders "kod ad, yıl dönem", kullanıcı unvan + ad, bölüm/fakülte adı, dönem "2025-2026 Güz · bölüm", derse atama "ders · kişi", katalog dersi, öğrenme çıktısı. Silinmiş kayıtta ad kaydın kendi içeriğinden (Ad, Kod, E-posta), yoksa "silinmiş kayıt". Adlar sayfa başına türe göre tek sorguyla yüklenir.
+   - Ayrıntı: eski/yeni JSON yerine `AuditDetailDto(Label, Old, New)` satırları. Alan adları Türkçe (Akademik yıl, Dönem, Bölüm başkanı…); kişi/ders/sınav/bölüm numaraları adıyla; Guz→Güz, rol, durum (Açık/Kapalı/Arşivlendi, Aktif/Pasif), bütünleme kuralı, evet/hayır; not değişiklikleri "251100003 · öğrenciye özel bonus: 5 → 9"; cevap anahtarı "A kitapçığı: A,B,C" (* Tümü, - İptal); `Id`, `UndoneBatchId` gizli. `AuditLogDto`'ya `EntityName` ve `Details` eklendi; `OldValue/NewValue` duruyor (kabul testi okuyor).
+   - Arayüz (`AuditTab.tsx`): Varlık sütununda küçük gri tür etiketi ve altında ad; "Göster" Alan · Önceki · Yeni tablosu açar, değişen satır turuncu zeminli; yalnızca bir taraf varsa tek değer sütunu; IP "İşlemin yapıldığı bilgisayarın IP adresi". Eksik işlem adları eklendi: TermFinalized, TermRefinalized, ComponentWeightChanged; "Proje notları değiştirildi" → "Bileşen notları değiştirildi", "Ders yetkisi" → "Derse atama".
+   - Bileşen notu kayıtları artık bileşenin adını ve türünü yazar ("Laboratuvar: Uygulama eklendi (20 öğrenci notu, sınava ek, etki 20)"); eski kayıtlardaki AddOnTop/Include gösterirken "sınava ek/dahil" olur. Bu metin 4. adımdaki not geçmişinde de Türkçe.
+   - Doğrulama: build, 295 birim testi, `tsc`, kabul 9/9; kabul veritabanındaki tüm işlem türleri API'den okunup kontrol edildi; ekranlar Playwright ile.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

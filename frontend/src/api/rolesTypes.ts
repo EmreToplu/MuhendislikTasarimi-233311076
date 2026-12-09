@@ -75,6 +75,10 @@ export interface AuditLog {
   reason: string | null;
   ip: string | null;
   departmentId: number | null;
+  /** Varlığın okunur adı ("BIL101 … · Vize, 2026-2027 Güz"); bilinmiyorsa null */
+  entityName?: string | null;
+  /** Eski/yeni değerin Türkçe etiketli satırları */
+  details?: { label: string; old: string | null; new: string | null }[];
 }
 export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }
 

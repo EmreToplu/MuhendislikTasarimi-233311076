@@ -493,6 +493,9 @@ public class ExamService
     // =====================================================================
     // 4) Not düzenleme
     // =====================================================================
+    private static string ModeName(ProjectMode m) => m == ProjectMode.Include ? "sınava dahil" : "sınava ek";
+    private static string KindName(ExamType k) => k switch { ExamType.Odev => "Ödev", ExamType.Uygulama => "Uygulama", ExamType.KisaSinav => "Kısa sınav", _ => "Proje" };
+
     public static ExamProjectDto ToProjectDto(ExamProject p) => new(p.Id, p.Name, p.Mode, p.Weight, p.IsActive, p.GetScores().Count, p.Kind);
 
     /// <summary>
@@ -623,7 +626,8 @@ public class ExamService
         if (GradeChangeLogic.ReasonRequired(exam.CompletedStep) && reason == null)
             throw new ApiException(400, "Sınav tamamlandıktan sonra yapılan not değişikliği için gerekçe yazmalısınız.") { Code = "REASON_REQUIRED" };
         if (_audit != null)
-            await _audit.LogAsync("ProjectScoresChanged", "Exam", exam.Id.ToString(), oldValue, newValue, reason, exam.Course?.DepartmentId);
+            await _audit.LogAsync("ProjectScoresChanged", "Exam", exam.Id.ToString(),
+                oldValue == null ? null : $"{projectName}: {oldValue}", newValue == null ? null : $"{projectName}: {newValue}", reason, exam.Course?.DepartmentId);
         if (!GradeChangeLogic.ShouldRecord(exam.CompletedStep)) return;
         await WriteChangesAsync(exam, new() { (null, new FieldChange($"Project:{projectName}", oldValue, newValue)) }, reason, user);
     }
@@ -773,7 +777,7 @@ public class ExamService
         exam.Projects.Add(project);
         Recalculate(exam);
         exam.UpdatedAt = DateTime.UtcNow;
-        await RecordProjectAsync(exam, project.Name, null, $"eklendi ({scores.Count} öğrenci notu, {project.Mode}, etki {GradeChangeLogic.Num(weight)})", reason, user);
+        await RecordProjectAsync(exam, project.Name, null, $"{KindName(project.Kind)} eklendi ({scores.Count} öğrenci notu, {ModeName(project.Mode)}, etki {GradeChangeLogic.Num(weight)})", reason, user);
         await _db.SaveChangesAsync();
         return new ProjectImportResultDto(scores.Count, unmatched, ToProjectDto(project));
     }
@@ -783,7 +787,7 @@ public class ExamService
         RequireClassList(exam);
         var p = exam.Projects.FirstOrDefault(x => x.Id == projectId) ?? throw ApiException.NotFound("Proje bulunamadı.");
         ValidateProject(exam, projectId, req.Mode, req.Weight, req.IsActive);
-        var before = $"{p.Mode}, etki {GradeChangeLogic.Num(p.Weight)}, {(p.IsActive ? "etkin" : "devre dışı")}";
+        var before = $"{ModeName(p.Mode)}, etki {GradeChangeLogic.Num(p.Weight)}, {(p.IsActive ? "etkin" : "devre dışı")}";
         var oldName = p.Name;
         p.Name = string.IsNullOrWhiteSpace(req.Name) ? p.Name : req.Name.Trim();
         p.Mode = req.Mode;
@@ -791,7 +795,7 @@ public class ExamService
         p.IsActive = req.IsActive;
         Recalculate(exam);
         exam.UpdatedAt = DateTime.UtcNow;
-        var after = $"{p.Mode}, etki {GradeChangeLogic.Num(p.Weight)}, {(p.IsActive ? "etkin" : "devre dışı")}";
+        var after = $"{ModeName(p.Mode)}, etki {GradeChangeLogic.Num(p.Weight)}, {(p.IsActive ? "etkin" : "devre dışı")}";
         if (before != after || oldName != p.Name) await RecordProjectAsync(exam, p.Name, $"{oldName}: {before}", after, req.Reason, user);
         await _db.SaveChangesAsync();
         return ToProjectDto(p);
@@ -801,7 +805,7 @@ public class ExamService
     {
         RequireClassList(exam);
         var p = exam.Projects.FirstOrDefault(x => x.Id == projectId) ?? throw ApiException.NotFound("Proje bulunamadı.");
-        await RecordProjectAsync(exam, p.Name, $"{p.Mode}, etki {GradeChangeLogic.Num(p.Weight)}", "silindi", reason, user);
+        await RecordProjectAsync(exam, p.Name, $"{ModeName(p.Mode)}, etki {GradeChangeLogic.Num(p.Weight)}", "silindi", reason, user);
         _db.ExamProjects.Remove(p);
         exam.Projects.Remove(p);
         Recalculate(exam);

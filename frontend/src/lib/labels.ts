@@ -79,6 +79,9 @@ export const termStatusLabel: Record<TermStatus, string> = { Open: "Açık", Clo
 /** İşlem kayıtlarındaki işlem adları. */
 export const auditActionLabel: Record<string, string> = {
   GradesUndone: "Not değişikliği geri alındı", // [KABUL]
+  TermFinalized: "Dönem notları kesinleştirildi",
+  TermRefinalized: "Dönem notları yeniden kesinleştirildi",
+  ComponentWeightChanged: "Bileşenin payı değiştirildi",
   UserCreated: "Kullanıcı eklendi",
   TempPasswordViewed: "Geçici şifre görüntülendi",
   UserUpdated: "Kullanıcı düzenlendi",
@@ -111,7 +114,7 @@ export const auditActionLabel: Record<string, string> = {
   BackupScheduleChanged: "Otomatik yedek ayarı değişti",
   AnswerKeySaved: "Cevap anahtarı kaydedildi",
   GradesChanged: "Not değiştirildi",
-  ProjectScoresChanged: "Proje notları değiştirildi",
+  ProjectScoresChanged: "Bileşen notları değiştirildi",
   OutcomeMappingSaved: "Soru–çıktı eşleştirmesi kaydedildi",
   OutcomeVersioned: "Öğrenme çıktısı güncellendi",
   EvaluationPlanChanged: "Değerlendirme planı değiştirildi",
@@ -129,7 +132,7 @@ export const auditActionLabel: Record<string, string> = {
 export const auditEntityLabel: Record<string, string> = {
   User: "Kullanıcı",
   Course: "Ders",
-  CourseInstructor: "Ders yetkisi",
+  CourseInstructor: "Derse atama",
   Department: "Bölüm",
   Faculty: "Fakülte",
   Backup: "Yedek",

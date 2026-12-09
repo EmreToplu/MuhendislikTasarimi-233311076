@@ -17,11 +17,13 @@ public class AuditController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly CourseAccessService _access;
+    private readonly AuditPresenter _presenter;
 
-    public AuditController(AppDbContext db, CourseAccessService access)
+    public AuditController(AppDbContext db, CourseAccessService access, AuditPresenter presenter)
     {
         _db = db;
         _access = access;
+        _presenter = presenter;
     }
 
     /// <summary>from/to: tarih (dahil), user: ad içinde arama, action/entity: tam eşleşme. Yeniden eskiye sıralı.</summary>
@@ -52,10 +54,9 @@ public class AuditController : ControllerBase
         if (!string.IsNullOrWhiteSpace(entity)) q = q.Where(a => a.Entity == entity);
 
         var total = await q.CountAsync();
-        var items = await q.OrderByDescending(a => a.At).ThenByDescending(a => a.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(a => new AuditLogDto(a.Id, a.At, a.UserId, a.UserName, a.Action, a.Entity, a.EntityId, a.OldValue, a.NewValue, a.Reason, a.Ip, a.DepartmentId))
-            .ToListAsync();
+        var rows = await q.OrderByDescending(a => a.At).ThenByDescending(a => a.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = await _presenter.PresentAsync(rows); // numaralar yerine adlar, JSON yerine Türkçe satırlar
         return new PagedDto<AuditLogDto>(items, total, page, pageSize);
     }
 }

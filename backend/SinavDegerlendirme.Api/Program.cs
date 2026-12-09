@@ -74,6 +74,7 @@ builder.Services.AddScoped<ExamAnalysisService>();
 // [ROLLER]
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<AuditPresenter>();
 builder.Services.AddScoped<TermGuard>();
 builder.Services.AddScoped<OrganizationService>();
 // [YZ] Bologna aktarımı (kaynak soyutlaması: şimdilik CSV), YZ cevap anahtarı, YZ kaydı/denetimi
