@@ -28,7 +28,17 @@ exit /b 1
 :ready
 rem --- Guncel kodu derle ve arka planda calistir (veriler korunur)
 docker compose up -d --build
+if not errorlevel 1 goto started
+
+rem --- Eski ag ayarinda kalan konteyner varsa (ag adi degisince olur) konteynerleri
+rem     kaldirip yeniden kur. "down" veritabani verilerine (pgdata) dokunmaz.
+echo.
+echo  Konteynerler yeniden kuruluyor (veriler korunur)...
+docker compose down
+docker compose up -d --build
 if errorlevel 1 goto fail
+
+:started
 
 echo.
 echo  Hazir! Tarayici aciliyor: http://localhost:8080
