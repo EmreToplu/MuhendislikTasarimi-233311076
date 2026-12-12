@@ -14,7 +14,7 @@ public interface IAiModelSource
     Task<int?> GetRetryDelayAsync();
 }
 
-/// <summary>[YZ] Dekanlık panelinden ayarlanan model sırası (AiModelSettings) ve bekleme süresi (SystemSettings.AiRetryDelaySeconds).</summary>
+/// <summary>[YZ] Yönetim panelinden ayarlanan model sırası (AiModelSettings) ve bekleme süresi (SystemSettings.AiRetryDelaySeconds).</summary>
 public class AiModelStore : IAiModelSource
 {
     private readonly AppDbContext _db;

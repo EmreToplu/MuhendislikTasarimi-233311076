@@ -1,11 +1,13 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Logo } from "./ui";
+import { useSystemStatus } from "./SystemBanner"; // [YONETIM]
 
 /**
  * Giriş ve şifre ekranlarının ortak düzeni:
  * solda beyaz zeminde sade form, sağda (geniş ekranda) marka paneli.
  */
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+  const status = useSystemStatus().data;   // [YONETIM] bakım ve duyuru giriş ekranında da görünür
   return (
     <div className="flex min-h-screen bg-white">
       {/* Form */}
@@ -21,6 +23,14 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
           <h1 className="text-[28px] font-semibold tracking-tight text-stone-900">{title}</h1>
           {subtitle && <p className="mt-2 text-[15px] leading-relaxed text-stone-500">{subtitle}</p>}
+          {status?.maintenance && (
+            <div role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              {status.maintenanceMessage || "Sistem bakımda. Kısa süre sonra yeniden deneyin."}
+            </div>
+          )}
+          {status?.announcement && (
+            <div className="mt-6 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">{status.announcement}</div>
+          )}
           <div className="mt-8">{children}</div>
         </div>
 

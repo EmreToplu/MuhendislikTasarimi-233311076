@@ -12,6 +12,10 @@ public class Faculty
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public string Code { get; set; } = "";
+    /// <summary>[YONETIM] Pasif fakültede yeni bölüm açılmaz; veriler korunur.</summary>
+    public bool IsActive { get; set; } = true;
+    /// <summary>[YONETIM] Yapay zekâ bu fakültede açık mı (sistem genelinde kapalıysa yine kapalıdır).</summary>
+    public bool AiEnabled { get; set; } = true;
     public List<Department> Departments { get; set; } = new();
 }
 
@@ -28,6 +32,8 @@ public class Department
     public string? BolognaUrl { get; set; }
     /// <summary>Pasif bölümde yeni ders açılamaz; mevcut dersler, raporlar ve kullanıcılar korunur.</summary>
     public bool IsActive { get; set; } = true;
+    /// <summary>[YONETIM] Yapay zekâ bu bölümde açık mı.</summary>
+    public bool AiEnabled { get; set; } = true;
 }
 
 /// <summary>[ROLLER] Bologna sayfasından çekilen bölüm ders kataloğu (kod, ad, dönem, AKTS, tür, koordinatör).</summary>

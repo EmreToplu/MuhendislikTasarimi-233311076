@@ -1,5 +1,7 @@
 # Tek komutla çalıştırma:  docker compose up --build
 # Ardından tarayıcıda:      http://localhost:8080
+# Sistem yönetim paneli ayrı depodadır (MuhendislikTasarimiYonetimPaneli); bu sistemin ağına katılır ve
+# http://localhost:8081 adresinden çalışır. Paneli kullanmak için önce bu sistem çalışıyor olmalıdır.
 services:
   db:
     image: postgres:16-alpine
@@ -34,15 +36,15 @@ services:
       Gemini__Model: ${GEMINI_MODEL:-gemini-3.8-flash}
       # Ana model kotası dolar / yanıt veremezse sırayla denenen yedek modeller
       Gemini__FallbackModels: ${GEMINI_FALLBACK_MODELS:-gemini-3.6-flash,gemini-3.5-flash-lite}
-      # Yönetim panelindeki "Yedekler" sekmesi için yedek klasörü (salt okunur)
+      # Yönetim paneli > Yedekleme > Sistem yedeği için yedek klasörü
       Backup__Directory: /backups
-      # Yapay Zekâ sekmesinden eklenen API anahtarlarını şifreleyen anahtar halkası (kalıcı klasör)
+      # Yönetim paneli > Yapay zekâ sayfasından eklenen API anahtarlarını şifreleyen anahtar halkası (kalıcı klasör)
       DataProtection__KeysDirectory: /app/dpkeys
     volumes:
       - ./yedekler:/backups
       - ./dpkeys:/app/dpkeys
 
-  # Otomatik yedekleri API alır (aralık ve saat Dekanlık Yönetimi > Yedekler'den değiştirilir).
+  # Otomatik yedekleri API alır (aralık ve saat yönetim panelindeki Yedekleme > Sistem yedeği sayfasından değiştirilir).
   # Bu hizmet yalnızca yedekle.bat için PostgreSQL araçlarını hazır tutar.
   backup:
     image: postgres:16
@@ -71,3 +73,8 @@ services:
 
 volumes:
   pgdata:
+
+# [YONETIM] Ağ adı sabit: yönetim paneli bu ağa dışarıdan katılır (klasör adı ne olursa olsun aynı kalır).
+networks:
+  default:
+    name: sinav-degerlendirme-ag

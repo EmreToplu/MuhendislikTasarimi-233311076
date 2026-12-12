@@ -76,5 +76,5 @@ public static class BackupLogic
         return (false, hours, null);
     }
 
-    public const string RestoreHelp = "Geri yükleme Dekanlık Yönetimi > Yedekler'den ya da geri-yukle.bat ile yapılır.";
+    public const string RestoreHelp = "Geri yükleme yönetim panelindeki Yedekleme > Sistem yedeği sayfasından ya da geri-yukle.bat ile yapılır.";
 }

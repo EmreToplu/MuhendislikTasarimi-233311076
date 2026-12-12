@@ -136,6 +136,7 @@ public class OrganizationController : ControllerBase
     {
         var s = await EnsureDeanAsync();
         var f = await FacultyOfAsync(s);
+        if (!f.IsActive) throw new ApiException(409, "Fakülte sistem yöneticisi tarafından pasife alınmış; yeni bölüm açılamaz.");   // [YONETIM]
         var name = (req.Name ?? "").Trim();
         if (name.Length == 0) throw ApiException.BadRequest("Bölüm adı zorunludur.");
         var all = await _db.Departments.Where(d => d.FacultyId == f.Id).ToListAsync();

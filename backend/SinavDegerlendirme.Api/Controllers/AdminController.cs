@@ -513,95 +513,38 @@ public class AdminController : ControllerBase
     }
 
     // =================================================================== 4) Optik form ayarları
+    // [YONETIM] Dekan yalnızca kendi fakültesinin düzenlerini görür ve düzenler (sistem yöneticisi panelden hepsini).
+
+    private async Task<int> DeanFacultyAsync()
+    {
+        var s = await _access.EnsureDeanAsync(User, "Bu ayarlara yalnızca dekanlık yönetimi erişebilir.");
+        if (s.FacultyId != null) return s.FacultyId.Value;
+        return await _db.Faculties.OrderBy(f => f.Id).Select(f => f.Id).FirstOrDefaultAsync();
+    }
 
     [HttpGet("optical-layouts")]
     public async Task<List<OpticalLayout>> Layouts()
-    {
-        await EnsureAdminAsync();
-        return await _db.OpticalLayouts.OrderBy(l => l.Id).ToListAsync();
-    }
-
-    private static void ValidateLayout(OpticalLayout l)
-    {
-        if (string.IsNullOrWhiteSpace(l.Name)) throw ApiException.BadRequest("Ayar adı zorunludur.");
-        var ranges = new (string name, int s, int e)[]
-        {
-            ("Öğrenci No", l.StudentNoStart, l.StudentNoEnd),
-            ("Sınav Türü", l.ExamTypePos, l.ExamTypePos),
-            ("Ad Soyad", l.NameStart, l.NameEnd),
-            ("Kitapçık", l.BookletPos, l.BookletPos),
-        };
-        foreach (var (name, s, e) in ranges)
-            if (s < 1 || e < s) throw ApiException.BadRequest($"{name} alanının başlangıç/bitiş sütunu geçersiz.");
-        if (l.AnswersStart < 1) throw ApiException.BadRequest("Cevaplar başlangıç sütunu geçersiz.");
-        for (int i = 0; i < ranges.Length; i++)
-            for (int j = i + 1; j < ranges.Length; j++)
-                if (ranges[i].s <= ranges[j].e && ranges[j].s <= ranges[i].e)
-                    throw ApiException.BadRequest($"{ranges[i].name} ve {ranges[j].name} alanları çakışıyor.");
-        if (ranges.Any(r => r.e >= l.AnswersStart))
-            throw ApiException.BadRequest("Cevaplar, diğer tüm alanlardan sonra başlamalıdır.");
-    }
-
-    private static void Copy(OpticalLayout from, OpticalLayout to)
-    {
-        to.Name = from.Name.Trim();
-        to.StudentNoStart = from.StudentNoStart; to.StudentNoEnd = from.StudentNoEnd;
-        to.ExamTypePos = from.ExamTypePos;
-        to.NameStart = from.NameStart; to.NameEnd = from.NameEnd;
-        to.BookletPos = from.BookletPos;
-        to.AnswersStart = from.AnswersStart;
-        to.AnswerKeyMarker = (from.AnswerKeyMarker ?? "").Trim().ToUpperInvariant();
-        to.MidtermCode = (from.MidtermCode ?? "").Trim().ToUpperInvariant();
-        to.FinalCode = (from.FinalCode ?? "").Trim().ToUpperInvariant();
-        to.MakeupCode = (from.MakeupCode ?? "").Trim().ToUpperInvariant();
-        // Önizleme satırı olduğu gibi saklanır (sondaki boşluklar silinir); en çok 2000 karakter
-        var sample = from.SampleLine?.TrimEnd('\r', '\n');
-        to.SampleLine = string.IsNullOrWhiteSpace(sample) ? null : sample.Length > 2000 ? sample[..2000] : sample;
-    }
+        => await HttpContext.RequestServices.GetRequiredService<OpticalLayoutService>().ListAsync(await DeanFacultyAsync());
 
     [HttpPost("optical-layouts")]
     public async Task<OpticalLayout> CreateLayout(OpticalLayout req)
-    {
-        await EnsureAdminAsync();
-        ValidateLayout(req);
-        var l = new OpticalLayout();
-        Copy(req, l);
-        l.IsActive = !await _db.OpticalLayouts.AnyAsync();
-        _db.OpticalLayouts.Add(l);
-        await _db.SaveChangesAsync();
-        return l;
-    }
+        => await HttpContext.RequestServices.GetRequiredService<OpticalLayoutService>().CreateAsync(await DeanFacultyAsync(), req);
 
     [HttpPut("optical-layouts/{id:int}")]
     public async Task<OpticalLayout> UpdateLayout(int id, OpticalLayout req)
-    {
-        await EnsureAdminAsync();
-        ValidateLayout(req);
-        var l = await _db.OpticalLayouts.FindAsync(id) ?? throw ApiException.NotFound("Ayar bulunamadı.");
-        Copy(req, l);
-        await _db.SaveChangesAsync();
-        return l;
-    }
+        => await HttpContext.RequestServices.GetRequiredService<OpticalLayoutService>().UpdateAsync(id, req, await DeanFacultyAsync());
 
     [HttpPost("optical-layouts/{id:int}/activate")]
     public async Task<IActionResult> ActivateLayout(int id)
     {
-        await EnsureAdminAsync();
-        var all = await _db.OpticalLayouts.ToListAsync();
-        if (all.All(l => l.Id != id)) throw ApiException.NotFound("Ayar bulunamadı.");
-        foreach (var l in all) l.IsActive = l.Id == id;
-        await _db.SaveChangesAsync();
+        await HttpContext.RequestServices.GetRequiredService<OpticalLayoutService>().ActivateAsync(id, await DeanFacultyAsync());
         return NoContent();
     }
 
     [HttpDelete("optical-layouts/{id:int}")]
     public async Task<IActionResult> DeleteLayout(int id)
     {
-        await EnsureAdminAsync();
-        var l = await _db.OpticalLayouts.FindAsync(id) ?? throw ApiException.NotFound("Ayar bulunamadı.");
-        if (l.IsActive) throw ApiException.BadRequest("Aktif ayar silinemez.");
-        _db.OpticalLayouts.Remove(l);
-        await _db.SaveChangesAsync();
+        await HttpContext.RequestServices.GetRequiredService<OpticalLayoutService>().DeleteAsync(id, await DeanFacultyAsync());
         return NoContent();
     }
 }

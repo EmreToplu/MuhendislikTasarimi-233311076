@@ -389,6 +389,65 @@ public static class SchemaUpgrade
             END IF;
         END $$
         """,
+        // [YONETIM] Sistem yönetim paneli
+        """
+        CREATE TABLE IF NOT EXISTS "SystemAdmins" (
+            "Id" serial PRIMARY KEY,
+            "Username" varchar(100) NOT NULL,
+            "FullName" text NOT NULL DEFAULT '',
+            "PasswordHash" text NOT NULL DEFAULT '',
+            "MustChangePassword" boolean NOT NULL DEFAULT true,
+            "IsActive" boolean NOT NULL DEFAULT true,
+            "CreatedAt" timestamp with time zone NOT NULL DEFAULT now(),
+            "LastLoginAt" timestamp with time zone NULL,
+            "SessionsValidAfter" timestamp with time zone NULL
+        )
+        """,
+        """CREATE UNIQUE INDEX IF NOT EXISTS "IX_SystemAdmins_Username" ON "SystemAdmins" ("Username")""",
+        """
+        CREATE TABLE IF NOT EXISTS "ErrorLogs" (
+            "Id" bigserial PRIMARY KEY,
+            "ErrorNo" text NOT NULL DEFAULT '',
+            "At" timestamp with time zone NOT NULL DEFAULT now(),
+            "Status" integer NOT NULL DEFAULT 500,
+            "Code" text NOT NULL DEFAULT '',
+            "Method" text NOT NULL DEFAULT '',
+            "Path" text NOT NULL DEFAULT '',
+            "UserId" integer NULL,
+            "Message" text NOT NULL DEFAULT '',
+            "Detail" text NOT NULL DEFAULT ''
+        )
+        """,
+        """CREATE INDEX IF NOT EXISTS "IX_ErrorLogs_ErrorNo" ON "ErrorLogs" ("ErrorNo")""",
+        """CREATE INDEX IF NOT EXISTS "IX_ErrorLogs_At" ON "ErrorLogs" ("At")""",
+        """
+        CREATE TABLE IF NOT EXISTS "SecurityEvents" (
+            "Id" bigserial PRIMARY KEY,
+            "At" timestamp with time zone NOT NULL DEFAULT now(),
+            "Type" integer NOT NULL DEFAULT 0,
+            "Account" text NOT NULL DEFAULT '',
+            "UserId" integer NULL,
+            "Ip" text NOT NULL DEFAULT '',
+            "Path" text NOT NULL DEFAULT '',
+            "Detail" text NOT NULL DEFAULT ''
+        )
+        """,
+        """CREATE INDEX IF NOT EXISTS "IX_SecurityEvents_At" ON "SecurityEvents" ("At")""",
+        """ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "FailedLoginCount" integer NOT NULL DEFAULT 0""",
+        """ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "LockedAt" timestamp with time zone NULL""",
+        """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "PasswordMinLength" integer NOT NULL DEFAULT 8""",
+        """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "TempPasswordHours" integer NOT NULL DEFAULT 72""",
+        """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "LockoutThreshold" integer NOT NULL DEFAULT 5""",
+        """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "ExtraCommonPasswords" text NOT NULL DEFAULT ''""",
+        """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "MaintenanceMode" boolean NOT NULL DEFAULT false""",
+        """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "MaintenanceMessage" text NOT NULL DEFAULT ''""",
+        """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "Announcement" text NOT NULL DEFAULT ''""",
+        """ALTER TABLE "Faculties" ADD COLUMN IF NOT EXISTS "IsActive" boolean NOT NULL DEFAULT true""",
+        """ALTER TABLE "Faculties" ADD COLUMN IF NOT EXISTS "AiEnabled" boolean NOT NULL DEFAULT true""",
+        """ALTER TABLE "Departments" ADD COLUMN IF NOT EXISTS "AiEnabled" boolean NOT NULL DEFAULT true""",
+        """ALTER TABLE "OpticalLayouts" ADD COLUMN IF NOT EXISTS "FacultyId" integer NULL""",
+        // Eski genel optik düzenleri ilk fakülteye bağlanır (diğer fakülteler için Seed kopyalar)
+        """UPDATE "OpticalLayouts" SET "FacultyId" = (SELECT min("Id") FROM "Faculties") WHERE "FacultyId" IS NULL AND EXISTS (SELECT 1 FROM "Faculties")""",
     };
 
     /// <summary>

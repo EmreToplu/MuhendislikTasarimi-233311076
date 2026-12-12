@@ -487,7 +487,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                   </div>
                   {!parsed.geminiConfigured && (
                     <Alert kind="warning">
-                      Gemini API anahtarı henüz tanımlı değil. Proje klasöründeki <code>.env</code> dosyasına <code>GEMINI_API_KEY=…</code> satırını ekleyip sistemi <code>guncelle.bat</code> ile yeniden başlatın.
+                      Gemini API anahtarı henüz tanımlı değil. Anahtarı sistem yöneticisi yönetim panelindeki Yapay zekâ sayfasından ekler.
                     </Alert>
                   )}
                   <AiWaiting active={outcome.isPending}>

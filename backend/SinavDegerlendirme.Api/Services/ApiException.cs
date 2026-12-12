@@ -45,6 +45,10 @@ public class ErrorHandlingMiddleware
         {
             if (ex.Code != null || ex.Detail != null)
                 _logger.LogWarning("API hatası {Status} {Code}: {Message} | {Detail}", ex.StatusCode, ex.Code, ex.Message, ex.Detail);
+            // [YONETIM] yetkisiz istek denemesi güvenlik olaylarına yazılır
+            if (ex.StatusCode == 403)
+                await SecurityLog.WriteIsolatedAsync(ctx, SinavDegerlendirme.Api.Domain.SecurityEventType.Forbidden,
+                    ctx.User.Identity?.Name ?? "(oturum yok)", ParseUserId(ctx), $"{ctx.Request.Method} {ctx.Request.Path}: {ex.Message}");
             ctx.Response.StatusCode = ex.StatusCode;
             await ctx.Response.WriteAsJsonAsync(new { message = ex.Message, code = ex.Code, detail = ex.Detail });
         }
@@ -57,6 +61,7 @@ public class ErrorHandlingMiddleware
             var id = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
             _logger.LogError(ex, "Beklenmeyen hata [{ErrorId}] {Method} {Path}", id, ctx.Request.Method, ctx.Request.Path);
             var (status, code, message) = await DescribeAsync(ex, ctx);
+            await PersistErrorAsync(ctx, id, status, code, message, ex);   // [YONETIM] panelde hata numarasıyla aranır
             if (ctx.Response.HasStarted) return;
             ctx.Response.StatusCode = status;
             await ctx.Response.WriteAsJsonAsync(new
@@ -66,6 +71,29 @@ public class ErrorHandlingMiddleware
                 detail = $"{ex.GetType().Name}: {ex.Message}{(ex.InnerException != null ? $" → {ex.InnerException.GetType().Name}: {ex.InnerException.Message}" : "")}",
             });
         }
+    }
+
+    private static int? ParseUserId(HttpContext ctx)
+        => int.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+
+    /// <summary>[YONETIM] Beklenmeyen hatayı ErrorLogs tablosuna yazar (veritabanı yoksa sessizce geçer).</summary>
+    private async Task PersistErrorAsync(HttpContext ctx, string id, int status, string code, string message, Exception ex)
+    {
+        if (code == "DB_UNAVAILABLE") return;
+        try
+        {
+            using var scope = ctx.RequestServices.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<SinavDegerlendirme.Api.Data.AppDbContext>();
+            var detail = ex.ToString();
+            db.ErrorLogs.Add(new SinavDegerlendirme.Api.Domain.ErrorLog
+            {
+                ErrorNo = id, At = DateTime.UtcNow, Status = status, Code = code,
+                Method = ctx.Request.Method, Path = ctx.Request.Path.Value ?? "", UserId = ParseUserId(ctx),
+                Message = message, Detail = detail.Length > 8000 ? detail[..8000] : detail,
+            });
+            await db.SaveChangesAsync();
+        }
+        catch (Exception logEx) { _logger.LogWarning("Hata kaydı veritabanına yazılamadı: {Message}", logEx.Message); }
     }
 
     /// <summary>Beklenmeyen hatayı kullanıcının anlayacağı bir açıklamaya çevirir.</summary>

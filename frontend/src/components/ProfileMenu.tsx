@@ -1,4 +1,5 @@
 // [ROLLER] Sağ üstteki profil kartı (tasarım A): ad, e-posta, rol ve bölüm; Hesap bilgilerim (e-posta), Şifre değiştir, Çıkış.
+import { useSystemStatus } from "./SystemBanner"; // [YONETIM]
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "../auth/AuthContext";
@@ -124,6 +125,7 @@ function EmailDialog({ onClose }: { onClose: () => void }) {
 function PasswordDialog({ onClose }: { onClose: () => void }) {
   const { changePassword } = useAuth();
   const toast = useToast();
+  const minLen = useSystemStatus().data?.passwordMinLength ?? 8;
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -144,7 +146,7 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
       <div className="space-y-4">
         <div><label className="label">Mevcut şifre</label><input className="input" type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" /></div>
         <div><label className="label">Yeni şifre</label><input className="input" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
-          <p className="mt-1 text-xs text-stone-500">En az 8 karakter; harf ve rakam içermeli.</p></div>
+          <p className="mt-1 text-xs text-stone-500">En az {minLen} karakter; harf ve rakam içermeli.</p></div>
         <div><label className="label">Yeni şifre (tekrar)</label><input className="input" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
           {mismatch && <p className="mt-1 text-xs text-red-600">Şifreler aynı değil.</p>}</div>
         <ErrorText error={error} />

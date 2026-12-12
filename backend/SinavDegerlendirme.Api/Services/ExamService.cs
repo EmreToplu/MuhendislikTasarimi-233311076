@@ -129,7 +129,7 @@ public class ExamService
 
         OpticalParseResult? parsed = null;
         byte[]? opticalBytes = null;
-        var layout = await _db.OpticalLayouts.FirstOrDefaultAsync(l => l.IsActive)
+        var layout = await new OpticalLayoutService(_db).ActiveForCourseAsync(exam.CourseId)   // [YONETIM] dersin fakültesinin aktif düzeni
                      ?? throw ApiException.BadRequest("Aktif optik form ayarı bulunamadı. Yöneticinize başvurun.");
 
         if (UsesOptical(exam))
@@ -1144,7 +1144,7 @@ public class ExamService
     public async Task<int> ReparseOpticalAsync(Exam exam)
     {
         if (!UsesOptical(exam) || exam.OpticalFile == null) throw ApiException.BadRequest("Bu sınavda yeniden ayrıştırılacak bir optik dosya yok.");
-        var active = await _db.OpticalLayouts.FirstOrDefaultAsync(l => l.IsActive)
+        var active = await new OpticalLayoutService(_db).ActiveForCourseAsync(exam.CourseId)
                      ?? throw ApiException.BadRequest("Aktif optik form ayarı bulunamadı.");
         var layout = LayoutFor(exam, active);
         var parsed = OpticalParser.Parse(exam.OpticalFile, layout);

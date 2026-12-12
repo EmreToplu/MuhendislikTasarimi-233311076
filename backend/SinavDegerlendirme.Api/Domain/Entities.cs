@@ -35,6 +35,10 @@ public class User
     /// <summary>[SIFRE] Bu zamandan önce açılmış oturumlar geçersizdir (şifre sıfırlama/değiştirme). Null: kısıt yok.</summary>
     public DateTime? SessionsValidAfter { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>[YONETIM] Art arda hatalı giriş sayısı; şifre politikasındaki eşiğe ulaşınca hesap kilitlenir.</summary>
+    public int FailedLoginCount { get; set; }
+    /// <summary>[YONETIM] Hesabın kilitlendiği an (null: kilitli değil). Kilidi yalnızca sistem yöneticisi açar.</summary>
+    public DateTime? LockedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     /// <summary>[ROLLER] Kullanıcının bölümü / fakültesi (Bölüm Başkanı ve fakülte kapsamı için).</summary>
     public int? DepartmentId { get; set; }
@@ -412,12 +416,25 @@ public class SystemSettings
     public int BackupIntervalHours { get; set; } = 24;
     public string BackupTime { get; set; } = "02:30";
     public int BackupRetentionDays { get; set; } = 14;
+    // [YONETIM] Şifre politikası (yönetim panelinden değişir)
+    public int PasswordMinLength { get; set; } = 8;
+    public int TempPasswordHours { get; set; } = 72;
+    /// <summary>Art arda bu kadar hatalı girişte hesap kilitlenir (0: kilitleme kapalı).</summary>
+    public int LockoutThreshold { get; set; } = 5;
+    /// <summary>Yerleşik listeye ek yaygın şifreler (satır başına bir şifre).</summary>
+    public string ExtraCommonPasswords { get; set; } = "";
+    // [YONETIM] Bakım modu ve duyuru
+    public bool MaintenanceMode { get; set; }
+    public string MaintenanceMessage { get; set; } = "";
+    public string Announcement { get; set; } = "";
 }
 
 /// <summary>Optik dosyasındaki alanların yerleri (1 tabanlı, başlangıç ve bitiş dahil).</summary>
 public class OpticalLayout
 {
     public int Id { get; set; }
+    /// <summary>[YONETIM] Düzenin ait olduğu fakülte (null: eski genel kayıt; ilk açılışta varsayılan fakülteye bağlanır).</summary>
+    public int? FacultyId { get; set; }
     public string Name { get; set; } = "";
     public bool IsActive { get; set; }
 

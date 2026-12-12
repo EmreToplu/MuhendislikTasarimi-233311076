@@ -55,8 +55,16 @@ public class AppDbContext : DbContext
     public DbSet<ProgramOutcome> ProgramOutcomes => Set<ProgramOutcome>();
     public DbSet<OutcomeProgramMap> OutcomeProgramMaps => Set<OutcomeProgramMap>();
 
+    // [YONETIM]
+    public DbSet<SystemAdmin> SystemAdmins => Set<SystemAdmin>();
+    public DbSet<ErrorLog> ErrorLogs => Set<ErrorLog>();
+    public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<SystemAdmin>(e => { e.HasIndex(x => x.Username).IsUnique(); e.Property(x => x.Username).HasMaxLength(100); });
+        b.Entity<ErrorLog>(e => { e.HasIndex(x => x.ErrorNo); e.HasIndex(x => x.At); });
+        b.Entity<SecurityEvent>(e => e.HasIndex(x => x.At));
         b.Entity<User>(e =>
         {
             e.HasIndex(x => x.Email).IsUnique();

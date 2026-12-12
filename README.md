@@ -65,7 +65,9 @@ Tarayıcıda **http://localhost:5173** adresini açın. `/api` istekleri otomati
 
 İlk kurulumda (veritabanında hiç kullanıcı yokken) iki hesap oluşturulur: `admin@selcuk.edu.tr` (Dekanlık Yönetimi) ve `ogretim@selcuk.edu.tr` (örnek Öğretim Elemanı). Tahmin edilebilir varsayılan şifre kullanılmaz: şifreler **rastgele üretilir ve API günlüğüne yalnızca bir kez yazılır** (`docker compose logs api` ya da API'nin çalıştığı terminal). İlk girişte yeni şifre belirlemeniz istenir.
 
-Yeni kullanıcı eklendiğinde ve şifre sıfırlama talebi onaylandığında da 12 karakterlik rastgele geçici şifre üretilir; yönetici ya da bölüm başkanı bu şifreyi yalnızca bir kez görür ve kullanıcıya iletir. Yeni şifre en az 8 karakter olmalı, en az bir harf ve bir rakam içermelidir. Günlükteki şifre kaybolursa `sifre-sifirla.sql` dosyasındaki yönergeyi izleyin.
+Yeni kullanıcı eklendiğinde ve şifre sıfırlama talebi onaylandığında da rastgele geçici şifre üretilir; onaylayan kişi bu şifreyi kullanıcıya iletir. Şifre kuralları (en kısa uzunluk, geçici şifre süresi, hesap kilitleme eşiği, kuruma özgü yaygın şifre listesi) sistem yönetim panelinden ayarlanır; varsayılanlar: en az 8 karakter, harf ve rakam, geçici şifre 72 saat, 5 hatalı denemede kilit. Öğretim elemanı ve yardımcı taleplerini bölüm başkanı, dekanlık ve bölüm başkanı taleplerini sistem yöneticisi onaylar. Günlükteki şifre kaybolursa `sifre-sifirla.sql` dosyasındaki yönergeyi izleyin.
+
+İlk kurulumda ayrıca yönetim paneli için `yonetici` adlı sistem yöneticisi hesabı oluşturulur; geçici şifresi aynı şekilde API günlüğüne bir kez yazılır (bkz. 12. bölüm).
 
 **Roller:** Dekanlık Yönetimi (Admin; yalnızca yönetim paneli), Admin + Öğretim Elemanı, Öğretim Elemanı, Bölüm Başkanı (kendi bölümünü salt-okuma görür, öğretim elemanı atar) ve ders bazında Yardımcı Öğretim Elemanı (yetkisi atanan derste sınav işlemi yapar). Bir derse yalnızca o dersin eğitmeni ya da atanmış yardımcısı erişir; yetki arka uçta denetlenir.
 
@@ -200,13 +202,13 @@ Her madde için GEÇTİ/KALDI ve kısa açıklama yazar; biri kalırsa çıkış
 
 - Elle yedek: `yedekle.bat`
 - Geri yükleme: `geri-yukle.bat yedekler\sinav_20261118_0230.dump` (onay ister, güvenlik yedeği alır, API'yi durdurur, `pg_restore --clean --if-exists` çalıştırır, API'yi başlatır)
-- Yönetim paneli > **Yedekler** sekmesi son yedekleri listeler; en yeni yedek 36 saatten eskiyse uyarır. Geri yükleme panelden değil betikle yapılır.
+- Sistem yönetim paneli > **Yedekleme > Sistem yedeği** sayfası yedekleri listeler, elle yedek alır, otomatik yedek aralığını ayarlar ve geri yükler; en yeni yedek gecikmişse uyarır. Aynı bölümde fakülte bazında ZIP dışa aktarma vardır.
 
 ## 9b. Yeni özellikler (kısa)
 
 - Not değişikliklerini **geri alma**: not geçmişinde "Geri al", gerekçe zorunlu; alan sonradan değiştiyse 409; proje notu değişiklikleri geri alınamaz.
 - Eski sürümün onaysız uyguladığı **bulanık (Fuzzy) eşleşmeler**, bitmemiş sınavlarda 3. adımda öneri olarak onay bekler (açılışta bir kez dönüştürülür).
-- Otomatik yedekleme, `yedekle.bat` / `geri-yukle.bat`, Yedekler sekmesi.
+- Otomatik yedekleme, `yedekle.bat` / `geri-yukle.bat`, yönetim panelinde Sistem yedeği sayfası.
 - Kabul testi betiği ve CI `acceptance` işi.
 - Çıktı raporunda ağırlıklı (birincil/ikincil) toplam puan düzeltmesi.
 
@@ -228,10 +230,22 @@ Her madde için GEÇTİ/KALDI ve kısa açıklama yazar; biri kalırsa çıkış
 
 Çok kitapçıklı sınavlarda çıktı eşleştirmesi her kitapçık için ayrı tutulur (5. adımdaki **Kitapçık** sekmeleri). Rapordaki çıktı başarısı her öğrencinin kendi kitapçığındaki eşleştirmeyle hesaplanır.
 
-**API anahtarı:** proje klasöründe `.env` dosyası oluşturup içine şu satırı yazın, sonra `guncelle.bat` ile yeniden başlatın:
+**API anahtarı:** sistem yöneticisi anahtarı yönetim panelindeki **Yapay zekâ > Anahtarlar ve model sırası** sayfasından ekler (şifreli saklanır). Panel kullanılmıyorsa proje klasöründe `.env` dosyası oluşturup içine şu satırı yazın, sonra `guncelle.bat` ile yeniden başlatın:
 
 ```
 GEMINI_API_KEY=buraya-anahtarınız
 ```
 
 Anahtar `.gitignore` sayesinde depoya girmez. Docker olmadan çalıştırırken `appsettings.json → Gemini:ApiKey` ya da `Gemini__ApiKey` ortam değişkeni kullanılır. **Model sırası:** bir modelin kotası dolarsa (429) beklemeden sıradakine geçilir; yoğunluk (5xx) ya da zaman aşımında 8 sn sonra aynı model bir kez daha denenir, yine olmazsa yedek modele geçilir. Geçersiz anahtarda diğer modeller denenmez. İşlem bitince hangi modelin kullanıldığı ve yapılan denemeler arayüzde gösterilir; bekleme sırasında geçen süre sayacı görünür. Hiçbir model yanıt veremezse hatalar (anahtar yok/geçersiz, kota — tüm modellerin hakkı dolduysa yenilenme saatiyle —, zaman aşımı, yarım yanıt…) pencerede kodu ve teknik ayrıntısıyla gösterilir ve API günlüğüne yazılır.
+
+---
+
+## 12. Sistem yönetim paneli
+
+Teknik sistem yönetimi ayrı bir uygulamadır: https://github.com/EmreToplu/MuhendislikTasarimiYonetimPaneli-233311076 (kurulum o deponun README'sinde). Panel kendi adresinden (varsayılan http://localhost:8081) çalışır ve bu sistemin ağına (`sinav-degerlendirme-ag`) katılır; arka uç uçları bu API'de `/api/sysadmin/*` altındadır. Bu sitenin nginx'i `/api/sysadmin` yolunu 404 ile kapatır.
+
+- Ayrı hesaplar: `SystemAdmins` tablosu, ayrı JWT şeması (`SysAdmin`); ana sitenin belirteci panelde, panelin belirteci ana sitede geçmez. İlk yönetici `yonetici`; şifre kurtarma için panel deposundaki `yonetici-sifirla.sql`.
+- Panelin yaptıkları: bütün rollerin hesapları (bölüm başkanı ataması hariç, o dekanda kalır), dekan/başkan şifre talepleri, hesap kilitleme/açma, fakülte açma/pasife alma, bütün bölümlerin listesi, şifre politikası, bütün fakültelerin optik formları, bakım modu ve duyuru, YZ anahtarları ve model sırası, YZ kullanım/hata kayıtları, fakülte ve bölüm bazında YZ açma/kapama, sistem yedeği ve fakülte yedeği, sistem sağlığı, 8 haneli numarayla aranan hata kayıtları, güvenlik olayları, arka plan işleri, bütün işlem kayıtları (salt okunur).
+- Panelin sınav, not, rapor ve ders ataması üzerinde yetkisi yoktur.
+- Ana sitede: Dekanlık Yönetimi'ndeki Yapay zekâ ve Yedekler sekmeleri panele taşındı (çıktı başarı eşiği dekanlıkta kaldı); optik formlar fakülte bazındadır (dekan kendi fakültesininkini düzenler); bakım uyarısı ve duyuru bandı `GET /api/system/status` ile gösterilir; kilitli hesap girişte `ACCOUNT_LOCKED` alır.
+- Test: `python3 tests/yonetim/yonetim_testi.py --base http://localhost:5492 --api-log api.log` (boş veritabanı; 38 madde).

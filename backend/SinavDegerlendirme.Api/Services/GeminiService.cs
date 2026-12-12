@@ -49,7 +49,7 @@ public class GeminiService
     private readonly ILogger<GeminiService> _log;
     private readonly AiSupport? _support;   // [YZ] yapay zekâ açık/kapalı denetimi ve istek kaydı (testlerde null)
     private readonly AiKeyStore? _keys;     // [YZ] veritabanındaki anahtarlar (testlerde null: yalnızca .env/appsettings anahtarı)
-    private readonly IAiModelSource? _models;  // [YZ] Dekanlık panelindeki model sırası (testlerde null: options sırası)
+    private readonly IAiModelSource? _models;  // [YZ] Yönetim panelindeki model sırası (testlerde null: options sırası)
     private string? _activeKey;             // bu istek için çözülmüş anahtar
     private static readonly TimeZoneInfo Istanbul = FindTz("Europe/Istanbul", "Turkey Standard Time");
 
@@ -144,7 +144,7 @@ public class GeminiService
         var retryDelay = Math.Clamp((_models == null ? null : await _models.GetRetryDelayAsync()) ?? _opt.RetryDelaySeconds, 0, 60);
         if (models.Count == 0)
             throw Fail(503, "GEMINI_NO_MODEL",
-                "Etkin yapay zekâ modeli yok. Dekanlık > Yapay Zekâ > Model sırası bölümünden en az bir model açın.");
+                "Etkin yapay zekâ modeli yok. Sistem yöneticisi yönetim panelindeki Yapay zekâ > Anahtarlar ve model sırası sayfasından en az bir model açmalıdır.");
         var started = DateTime.UtcNow;
         var notes = new List<string>();
         var failures = new List<(string Model, ApiException Ex)>();
@@ -470,7 +470,7 @@ public class GeminiService
             401 or 403 => Fail(403, "GEMINI_FORBIDDEN",
                 "Gemini erişimi reddedildi. Anahtarın Generative Language API için yetkili olduğundan emin olun.", detail),
             404 => Fail(502, "GEMINI_MODEL_NOT_FOUND",
-                $"Gemini modeli bulunamadı ya da artık kullanılamıyor ({model}). Dekanlık > Yapay Zekâ > Model sırası bölümünden modeli kapatın ya da kaldırın.", detail),
+                $"Gemini modeli bulunamadı ya da artık kullanılamıyor ({model}). Sistem yöneticisi yönetim panelindeki Yapay zekâ > Anahtarlar ve model sırası sayfasından modeli kapatmalı ya da kaldırmalıdır.", detail),
             429 => Fail(429, "GEMINI_QUOTA", "Gemini kotası doldu ya da çok sık istek gönderildi. Bir süre bekleyip tekrar deneyin.", detail, retryAfter),
             >= 500 => Fail(502, "GEMINI_SERVER", "Gemini sunucusunda geçici bir hata oluştu (yoğunluk). Biraz sonra tekrar deneyin.", detail),
             _ => Fail(502, "GEMINI_ERROR", $"Gemini isteği başarısız oldu (HTTP {(int)status}).", detail),

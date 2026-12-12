@@ -347,14 +347,20 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - **Güncellenen yerler:** `OutcomeCalculator`, `ReportService.OutcomeStats` (`BookletPriorities`), `ReportAnalytics` (öğrenci çıktı puanı artık öncelik ağırlıklı; önceden her soru tam sayılıyordu), Excel soru–çıktı matrisi (hücrede 1/2/3 + açık renk zemin + lejant satırı), PDF/Word ve Excel "Sorular" biçimi "1(1), 5(2), 9(3)" + lejant, genel değerlendirme istemi (çıktı kodları [1]/[2]/[3] etiketli, zorlanılan konular 1. öncelikli çıktıdan), otomatik eşleştirme (`matched_lo_codes` sırası: ilk 1, ikinci 2, kalanlar 3; sonuç tablosunda renkli rozetler), rapor sayfası (öncelik çipli soru listesi, "Nasıl hesaplandı?" tablosunda Öncelik sütunu), Öğrenim çıktıları penceresi ve dönem çıktı kartı (açıklama satırı). Dönem/bölüm raporları OutcomeStats'tan geldiği için kendiliğinden yeni ağırlıkları kullanır.
    - Doğrulama: 435 birim testi, `tsc`, kabul 9/9 (madde 6 öncelikleri de denetliyor); ekran Playwright ile (gerçek veri, 60 soru, dar ekran). Bilinen: sayaç onaylanmamış YZ önerilerini de sayıyor.
 
+70. **Sistem yönetim paneli (12.12.2026):** Ayrı depo https://github.com/EmreToplu/MuhendislikTasarimiYonetimPaneli-233311076 (kullanıcının klasörü `C:\Users\Emre\Desktop\proje_yonetim`; panelin kendi `DEVAM.md`'si var). Kullanıcı 3 taslaktan A'yı (sol menü, Dekanlık gibi açılıp kapanan) seçti; alt ajan kullanılmadı. Panelin akademik değerlendirme yetkisi yok.
+   - **Arka uç (bu depo):** `Controllers/SysAdminControllers.cs` (`api/sysadmin/...`: auth, admins, overview, users, password-requests, faculties, departments, password-policy, maintenance, optical-layouts, ai/*, backups/faculty/{id}, errors, security-events, jobs, audit + `GET api/system/status` herkese açık), `Services/YonetimSupport.cs` (SystemSettingsCache, MaintenanceMiddleware, SysAdminAuthAttribute, SecurityLog), `Domain/YonetimEntities.cs` (SystemAdmin, ErrorLog, SecurityEvent), `Dtos/YonetimDtos.cs`, `Logic/PasswordPolicy.cs`, `Services/OpticalLayoutService.cs`. İkinci JWT şeması `SysAdmin` (ayrı audience ve türetilmiş anahtar, `sa_id` talebi; ana sitenin belirteci panelde, panelinki ana sitede geçmez). İlk yönetici `yonetici`, geçici şifresi API günlüğüne bir kez yazılır; kurtarma `yonetici-sifirla.sql` (panel deposunda).
+   - **Ana sistemde değişenler:** şifre kuralları artık `SystemSettings`'ten (PasswordMinLength, TempPasswordHours, LockoutThreshold, ExtraCommonPasswords; `PasswordRules` bunları kullanır, geçici şifre en az politika uzunluğunda); hatalı girişte `FailedLoginCount`, eşikte hesap kilidi (`LockedAt`, giriş 401 `ACCOUNT_LOCKED`); bakım modu (`/api/*` 503 `MAINTENANCE`, panel ve `system/status` hariç) ve duyuru bandı (Layout + giriş ekranı, `components/SystemBanner.tsx`); şifre ekranlarındaki "en az 8 karakter" metni politikadan geliyor; optik düzenler fakülte bazında (`OpticalLayout.FacultyId`, sınavda dersin fakültesinin aktif düzeni); `Faculty.IsActive/AiEnabled`, `Department.AiEnabled` (YZ birim bazında kapatılınca 409 `AI_DISABLED` birim iletisiyle; pasif fakültede dekan bölüm açamaz); beklenmeyen hatalar `ErrorLogs`'a 8 haneli numarayla, 403/hatalı giriş/kilit `SecurityEvents`'e yazılır. Dekanlık'tan Yapay zekâ (anahtar, model sırası, aç/kapa, günlük) ve Yedekler sekmeleri kaldırıldı (`/api/admin/ai-*` uçları silindi, `BackupController` artık `api/sysadmin/backups`); dekanlıkta yalnızca "Çıktı başarı eşiği" sekmesi kaldı (`ThresholdTab.tsx`). Dekan/başkan şifre talepleri panelde onaylanır (Ertelenenler'deki HATIRLAT maddesi kapandı). `frontend/nginx.conf` `/api/sysadmin` için 404 döner; `docker-compose.yml` ağı `sinav-degerlendirme-ag` adıyla sabitlendi (panel bu ağa dışarıdan katılır). YZ/yedek metinlerindeki "Dekanlık > ..." yönlendirmeleri panele çevrildi.
+   - **Panel (ayrı depo):** React/Vite/Tailwind, ana uygulamanın `index.css`, `ui.tsx`, `feedback.tsx`, `TempPasswordModal`, optik form ve yedek ekranları uyarlanarak kullanıldı. Menü: Genel bakış; Kullanıcılar (Hesaplar, Şifre talepleri, Kilitli hesaplar, Bologna'dan aktarma boş sayfa, Rol ve yetki tablosu, Yönetici hesapları); Kurum yapısı (Fakülteler, Bölümler); Sistem ayarları (Şifre politikası, Optik formlar, Bakım ve duyuru); Yapay zekâ (Anahtarlar ve model sırası, Kullanım ve hatalar, Birim bazında); Yedekleme (Sistem yedeği, Fakülte yedeği ZIP/JSON şifresiz); İzleme (Hata kayıtları, Güvenlik olayları, Arka plan işleri + Bologna yeniden başlatma, İşlem kayıtları salt okunur + CSV). Docker: nginx yalnızca `/api/sysadmin/` iletir, port 127.0.0.1:8081, `baslat.bat`/`durdur.bat`.
+   - Doğrulama: 441 birim testi (`YonetimTests` yeni; politika testleri paralel çalışmaz), `tsc` (iki uygulama), kabul 9/9, yetki testi (`tests/yetki/yetki_testi.py` panel uçlarını her rolle deniyor; parmak izi SecurityEvents/ErrorLogs'u saymaz), yeni `tests/yonetim/yonetim_testi.py` 38/38, `yonetici-sifirla.sql` gerçek veritabanında, iki uygulamanın ekranları Playwright ile.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
-- **HATIRLAT (idari yönetim paneli yapılırken):** bölüm başkanı ve dekanlık hesaplarının "Şifremi unuttum" taleplerini şu an kimse onaylayamıyor (yalnızca `sifre-sifirla.sql`). Kullanıcı kararı idari yönetim panelinde verecek; o panel işine başlarken kullanıcıya hatırlat.
+- Yönetim panelinde Bologna'dan kullanıcı aktarma sayfası (şimdilik boş).
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.
 - Gerçek sınav tarihi alanı (Excel'de şimdilik "Sonra eklenecek").
 - Doküman No / Revizyon No değerleri (Excel'de "Sonra eklenecek").
 - Bilinen kısıt: çok kitapçıklı sınavlarda Excel'deki soru istatistikleri ve soru–çıktı matrisi A kitapçığı numaralamasına göre (rapor sayfasındaki çıktı başarısı artık kitapçık bazında).
-- Gemini API anahtarı kullanıcı tarafından `.env` dosyasına girilecek (gerçek Gemini ile henüz denenmedi; sahte sunucuyla denendi).
+- Gemini API anahtarı yönetim panelinden (ya da `.env`) girilecek (gerçek Gemini ile henüz denenmedi; sahte sunucuyla denendi).
 
 ### Kullanıcıya önerilen, cevap bekleyenler
 - **DC harfi** katsayı 1,5 → "Geçti" sayılıyor; okulda "koşullu geçer" ayrı gösterilmeli mi sorulmadı/cevaplanmadı.
@@ -411,13 +417,14 @@ proje/
 │     └─ pages/
 │        ├─ LoginPage · ChangePasswordPage · DashboardPage · CoursePage · ReportPage · TermPage
 │        ├─ exam/  ExamWizardPage · Step1Upload … Step5Outcomes · AutoMatchModal · draft.ts
-│        └─ admin/ AdminPage · UsersTab · GradingTab · OpticalTab · PasswordRequestsTab
+│        └─ admin/ AdminPage · UsersTab · GradingTab · OpticalTab · PasswordRequestsTab · ThresholdTab
 ├─ ornek-dosyalar/        vize/final/bütünleme optik .txt, sınıf listeleri, proje_notlari.xlsx
 ├─ Kaynak/selcuk-logo.svg  (proje_promt.txt yalnızca yerelde, depoda yok)
 ├─ docker-compose.yml  .env.example
 ├─ guncelle.bat          Docker Desktop'ı açar, derler, başlatır, localhost:8080'i açar
 ├─ durdur.bat
 ├─ sifre-sifirla.sql
+├─ tests/  kabul/ · yetki/ · yonetim/ (yönetim paneli API testi)
 ├─ PLAN.md  README.md  DEVAM.md
 └─ .github/workflows/ci.yml
 ```

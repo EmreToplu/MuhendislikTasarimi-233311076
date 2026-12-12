@@ -7,10 +7,13 @@ using SinavDegerlendirme.Api.Services;
 
 namespace SinavDegerlendirme.Api.Controllers;
 
-/// <summary>[KABUL] Dekanlık paneli: yedek listesi, yedek alma, indirme, dosya yükleme, geri yükleme ve otomatik yedek ayarı.</summary>
+/// <summary>
+/// [KABUL] Yedek listesi, yedek alma, indirme, dosya yükleme, geri yükleme ve otomatik yedek ayarı.
+/// [YONETIM] Dekanlıktan yönetim paneline taşındı: yalnızca sistem yöneticisi (geri yükleme tüm veriyi değiştirir).
+/// </summary>
 [ApiController]
-[Authorize]
-[Route("api/admin/backups")]
+[SysAdminAuth]
+[Route("api/sysadmin/backups")]
 public class BackupController : ControllerBase
 {
     private readonly CourseAccessService _access;
@@ -26,12 +29,8 @@ public class BackupController : ControllerBase
         _audit = audit;
     }
 
-    private async Task RequireDeanAsync()
-    {
-        var s = await _access.GetSubjectAsync(User);
-        if (s == null || !AccessRules.IsDean(s.Value.Role))
-            throw ApiException.Forbidden("Yedeklere yalnızca dekanlık yönetimi erişebilir.");
-    }
+    // [YONETIM] Yetki [SysAdminAuth] özniteliğiyle denetlenir (yalnızca yönetim paneli oturumu).
+    private static Task RequireDeanAsync() => Task.CompletedTask;
 
     private async Task RequireAvailableAsync()
     {

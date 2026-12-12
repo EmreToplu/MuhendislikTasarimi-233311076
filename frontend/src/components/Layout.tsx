@@ -6,6 +6,7 @@ import { isDeanRole, isDeptHead } from "../lib/labels"; // [ROLLER]
 import { Logo } from "./ui";
 import { Icon, useSideNavHost } from "./SideNav";
 import { TourButton, TourProvider } from "./Tour";
+import SystemBanner from "./SystemBanner"; // [YONETIM]
 
 export default function Layout() {
   const { user } = useAuth();
@@ -58,6 +59,7 @@ export default function Layout() {
           </div>
         </div>
       </header>
+      <SystemBanner />
 
       <div className="flex flex-1">
         <aside data-tour="menu" ref={nav.setSlot} aria-hidden={!nav.active || !nav.open}

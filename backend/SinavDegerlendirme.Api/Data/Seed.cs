@@ -92,13 +92,39 @@ public static class Seed
         }
 
         if (!await db.OpticalLayouts.AnyAsync())
-            db.OpticalLayouts.Add(new OpticalLayout { Name = "Selçuk Standart Optik Form", IsActive = true });
+            db.OpticalLayouts.Add(new OpticalLayout { Name = "Selçuk Standart Optik Form", IsActive = true, FacultyId = faculty.Id });
 
         if (!await db.BolognaOutcomes.AnyAsync())
             db.BolognaOutcomes.AddRange(ReadBologna(logger));
 
         await db.SaveChangesAsync();
         await RuleService.EnsureInitialAsync(db); // [SINAV] sürümlü kuralların ilk sürümü
+        await OpticalLayoutService.EnsurePerFacultyAsync(db);   // [YONETIM] her fakültenin optik düzeni
+        await EnsureSystemAdminAsync(db, logger);             // [YONETIM] ilk sistem yöneticisi
+    }
+
+    /// <summary>
+    /// [YONETIM] Hiç sistem yöneticisi yoksa "yonetici" hesabı rastgele geçici şifreyle açılır; şifre API günlüğüne bir kez yazılır.
+    /// Şifre kaybolursa yönetim paneli deposundaki yonetici-sifirla.sql kullanılır.
+    /// </summary>
+    public static async Task EnsureSystemAdminAsync(AppDbContext db, ILogger logger)
+    {
+        if (await db.SystemAdmins.AnyAsync()) return;
+        var pw = PasswordRules.GenerateTemporaryPassword();
+        db.SystemAdmins.Add(new SystemAdmin
+        {
+            Username = "yonetici", FullName = "Sistem Yöneticisi",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(pw), MustChangePassword = true,
+        });
+        await db.SaveChangesAsync();
+        logger.LogWarning("""
+            ============================================================
+            YÖNETİM PANELİ — ilk sistem yöneticisi (yalnızca şimdi bir kez yazılır, ilk girişte değiştirilecek):
+              kullanıcı adı : yonetici
+              geçici şifre  : {Password}
+            Şifreyi kaybederseniz yönetim paneli klasöründeki yonetici-sifirla.sql dosyasını kullanın.
+            ============================================================
+            """, pw);
     }
 
     private static User NewUser(string name, string email, string staffNo, UserRole role, string password, int facultyId) => new()

@@ -6,9 +6,8 @@ import OpticalTab from "./OpticalTab";
 import TermsTab from "./TermsTab";
 import OrganizationTab from "./OrganizationTab";
 import AuditTab from "./AuditTab";
-import YzSettingsTab from "./YzSettingsTab"; // [YZ]
+import ThresholdTab from "./ThresholdTab"; // [YZ] yalnızca başarı eşiği
 import FacultyReportTab from "./FacultyReportTab"; // [RAPOR2]
-import BackupsTab from "./BackupsTab"; // [KABUL]
 import { usePageTour } from "../../components/Tour";
 
 type Section = { id: string; title: string; icon: IconName; Component: () => JSX.Element | null };
@@ -21,11 +20,11 @@ const GROUPS: { title: string; items: Section[] }[] = [
   { title: "Değerlendirme", items: [
     { id: "not", title: "Notlandırma yönetmeliği", icon: "scale", Component: GradingTab },
     { id: "optik", title: "Optik form ayarları", icon: "scan", Component: OpticalTab },
+    { id: "esik", title: "Çıktı başarı eşiği", icon: "chart", Component: ThresholdTab },
   ] },
+  // [YONETIM] Yapay zekâ anahtarları/modelleri ve yedekler ayrı yönetim paneline taşındı.
   { title: "Sistem", items: [
-    { id: "yz", title: "Yapay zekâ", icon: "spark", Component: YzSettingsTab }, // [YZ] API anahtarları burada
     { id: "islem", title: "İşlem kayıtları", icon: "list", Component: () => <AuditTab scope="dean" /> },
-    { id: "yedek", title: "Yedekler", icon: "archive", Component: BackupsTab }, // [KABUL]
   ] },
 ];
 const ALL = GROUPS.flatMap((g) => g.items);

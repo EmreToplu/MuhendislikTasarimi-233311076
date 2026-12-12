@@ -17,6 +17,7 @@ public static class PasswordRules
     public static string GenerateTemporaryPassword(int length = 12)
     {
         if (length < 8) throw new ArgumentOutOfRangeException(nameof(length), "Geçici şifre en az 8 karakter olmalıdır.");
+        length = Math.Max(length, PasswordPolicy.Current.MinLength);   // [YONETIM] politikadaki en kısa uzunluk
         // Nadiren oluşan tekrar/ardışık desenler (aaaa, 23456…) kullanıcı şifre kurallarına takılır; yeniden üretilir.
         while (true)
         {
@@ -43,8 +44,11 @@ public static class PasswordRules
 
     private static char Pick(string set) => set[RandomNumberGenerator.GetInt32(set.Length)];
 
-    /// <summary>[SIFRE] Geçici şifrenin geçerlilik süresi.</summary>
-    public static readonly TimeSpan TempPasswordLifetime = TimeSpan.FromHours(72);
+    /// <summary>[SIFRE] Geçici şifrenin geçerlilik süresi ([YONETIM] şifre politikasından; varsayılan 72 saat).</summary>
+    public static TimeSpan TempPasswordLifetime => TimeSpan.FromHours(PasswordPolicy.Current.TempPasswordHours);
+
+    /// <summary>Yerleşik yaygın şifre listesindeki öğe sayısı (panelde bilgi olarak gösterilir).</summary>
+    public static int BuiltInCommonCount => Common.Count;
 
     /// <summary>[SIFRE] Geçici şifre bitiş zamanı (UTC).</summary>
     public static DateTime NewTempExpiry() => DateTime.UtcNow + TempPasswordLifetime;
@@ -68,18 +72,19 @@ public static class PasswordRules
     };
 
     /// <summary>
-    /// Kullanıcının seçtiği şifre kuralları: en az 8 karakter; harf + rakam; yaygın şifre, e-posta öneki ya da personel numarası
+    /// Kullanıcının seçtiği şifre kuralları: en az N karakter ([YONETIM] şifre politikası, varsayılan 8); harf + rakam; yaygın şifre, e-posta öneki ya da personel numarası
     /// içermemeli; 4+ aynı karakter ya da 6+ ardışık (1234…/abcd…) dizi olmamalı. Hata yoksa null döner.
     /// </summary>
     public static string? Validate(string newPassword, string? email = null, string? staffNo = null)
     {
-        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 8)
-            return "Şifre en az 8 karakter olmalıdır.";
+        var policy = PasswordPolicy.Current;
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < policy.MinLength)
+            return $"Şifre en az {policy.MinLength} karakter olmalıdır.";
         if (!newPassword.Any(char.IsLetter) || !newPassword.Any(char.IsDigit))
             return "Şifre en az bir harf ve bir rakam içermelidir.";
         var lower = newPassword.ToLower(new System.Globalization.CultureInfo("tr-TR"));
         var lowerInv = newPassword.ToLowerInvariant();
-        if (Common.Contains(lower) || Common.Contains(lowerInv))
+        if (Common.Contains(lower) || Common.Contains(lowerInv) || policy.ExtraCommon.Contains(lower) || policy.ExtraCommon.Contains(lowerInv))
             return "Bu şifre çok yaygın ve kolay tahmin edilir. Lütfen başka bir şifre seçin.";
         var prefix = (email ?? "").Split('@')[0].Trim().ToLowerInvariant();
         if (prefix.Length >= 3 && (lower.Contains(prefix) || lowerInv.Contains(prefix)))

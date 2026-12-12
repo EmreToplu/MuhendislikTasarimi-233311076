@@ -31,6 +31,10 @@ public class BolognaSyncJobs
         _log = log;
     }
 
+    /// <summary>[YONETIM] Bellekteki bütün aktarım işleri (bölüm, durum).</summary>
+    public List<(int DepartmentId, BolognaSyncStatusDto Status)> All() =>
+        _jobs.Select(kv => (kv.Key, ToDto(kv.Value))).ToList();
+
     public BolognaSyncStatusDto Status(int departmentId) =>
         _jobs.TryGetValue(departmentId, out var j) ? ToDto(j) : new BolognaSyncStatusDto("Idle", null, null, null, null, 0, 0, null);
 

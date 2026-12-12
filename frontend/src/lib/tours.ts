@@ -40,23 +40,15 @@ export const TOURS: Record<string, Tour> = {
     { target: "not-surum", title: "Kural geçmişi", text: "Eski dönemler kendi kurallarıyla hesaplanmaya devam eder." },
   ] },
   "dekanlik.optik": { title: "Optik form ayarları", steps: [
-    { target: "optik-formlar", title: "Optik formlar", text: "Kayıtlı form düzenleri. Birini seçin ya da yenisini ekleyin." },
+    { target: "optik-formlar", title: "Optik formlar", text: "Fakültenizin kayıtlı form düzenleri. Birini seçin ya da yenisini ekleyin." },
     { target: "optik-kaydet", title: "Kaydet ve etkinleştir", text: "Değişiklikleri kaydedin. Sınavlarda aktif form kullanılır." },
     { target: "optik-onizleme", title: "Canlı önizleme", text: "Optik dosyasından bir satır yapıştırın, alanlar renklerle görünür." },
     { target: "optik-alanlar", title: "Alanlar", text: "Her alanın başladığı ve bittiği sütunu ayarlayın." },
   ] },
-  "dekanlik.yz": { title: "Yapay zekâ", steps: [
-    { target: "yz-anahtar", title: "API anahtarı", text: "Gemini API anahtarını buraya ekleyin." },
-    { target: "yz-ayar", title: "Ayarlar", text: "Yapay zekâyı açıp kapatın, çıktı başarı eşiğini belirleyin." },
-    { target: "yz-gunluk", title: "İstek günlüğü", text: "Yapay zekâya yapılan isteklerin kaydı." },
+  "dekanlik.esik": { title: "Çıktı başarı eşiği", steps: [
+    { target: "esik-ayar", title: "Başarı eşiği", text: "Bu yüzdenin altında kalan öğrenme çıktıları raporlarda hedefe ulaşmayan sayılır." },
   ] },
   "dekanlik.islem": { title: "İşlem kayıtları", steps: AUDIT_STEPS("Fakültedeki tüm kullanıcıların") },
-  "dekanlik.yedek": { title: "Yedekler", steps: [
-    { target: "yedek-al", title: "Yedek alma", text: "Veritabanının yedeğini hemen alın." },
-    { target: "yedek-yukle", title: "Dosyadan geri yükleme", text: "Bilgisayarınızdaki bir yedek dosyasını geri yükleyin." },
-    { target: "yedek-oto", title: "Otomatik yedek", text: "Yedeğin ne sıklıkla alınacağını ve kaç gün saklanacağını seçin." },
-    { target: "yedek-liste", title: "Alınan yedekler", text: "Yedekleri indirin ya da geri yükleyin." },
-  ] },
 
   // ------------------------------------------------------------------ Bölüm Yönetimi
   "bolum.dersler": { title: "Dersler", steps: [

@@ -65,6 +65,37 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             if (!ok) ctx.Fail("Şifre değiştirildiği için oturum sonlandırıldı.");
         };
     });
+// [YONETIM] Yönetim paneli şeması (ayrı hedef + türetilmiş anahtar). Yalnızca [SysAdminAuth] uçlarında kullanılır.
+builder.Services.AddAuthentication().AddJwtBearer(TokenService.SysAdminScheme, o =>
+{
+    o.MapInboundClaims = true;
+    o.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true,
+        ValidIssuer = jwt.Issuer,
+        ValidateAudience = true,
+        ValidAudience = TokenService.SysAdminAudience(jwt),
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(TokenService.SysAdminKey(jwt)),
+        ValidateLifetime = true,
+        ClockSkew = TimeSpan.FromMinutes(1),
+    };
+    o.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async ctx =>
+        {
+            var idStr = ctx.Principal?.FindFirst(TokenService.SysAdminIdClaim)?.Value;
+            var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            if (!int.TryParse(idStr, out var id)) { ctx.Fail("Geçersiz yönetici oturumu."); return; }
+            var a = await db.SystemAdmins.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (a == null || !a.IsActive) { ctx.Fail("Yönetici hesabı pasif."); return; }
+            if (a.SessionsValidAfter != null && long.TryParse(ctx.Principal!.FindFirst("iat")?.Value, out var iat)
+                && iat < new DateTimeOffset(DateTime.SpecifyKind(a.SessionsValidAfter.Value, DateTimeKind.Utc)).ToUnixTimeSeconds())
+                ctx.Fail("Şifre değiştirildiği için oturum sonlandırıldı.");
+        },
+    };
+});
+
 // [YETKI] Varsayılan politika: [AllowAnonymous] olmayan her uç oturum ister (yeni bir uçta [Authorize] unutulsa bile).
 builder.Services.AddAuthorization(o =>
 {
@@ -113,6 +144,7 @@ builder.Services.AddScoped<ImprovementService>();
 builder.Services.AddScoped<TermReportService>(); // [RAPOR2]
 builder.Services.AddScoped<OrgReportService>();   // [RAPOR2]
 builder.Services.AddScoped<ReportFlowService>();  // [RAPOR] gönderim akışı
+builder.Services.AddScoped<OpticalLayoutService>();   // [YONETIM]
 
 // Google Gemini (öğrenme çıktısı otomatik eşleştirme). Anahtar: .env → GEMINI_API_KEY (bkz. README)
 builder.Services.AddSingleton(builder.Configuration.GetSection("Gemini").Get<GeminiOptions>() ?? new GeminiOptions());
@@ -143,6 +175,7 @@ using (var scope = app.Services.CreateScope())
             await db.Database.EnsureCreatedAsync();
             await SchemaUpgrade.RunAsync(db, logger);
             await Seed.RunAsync(db, logger);
+            await SinavDegerlendirme.Api.Services.SystemSettingsCache.LoadAsync(db);   // [YONETIM] şifre politikası, bakım modu
             break;
         }
         catch (Exception ex) when (attempt < 15)
@@ -168,6 +201,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseAuthentication();
+app.UseMiddleware<MaintenanceMiddleware>();   // [YONETIM] bakım modunda akademik uçlar 503
 app.UseMiddleware<MustChangePasswordMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();

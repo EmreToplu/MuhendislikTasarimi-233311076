@@ -41,12 +41,12 @@ _TABLES = None
 
 
 def fingerprint():
-    """AuditLogs disindaki her tablonun icerik ozeti (md5). Denetim kaydi yazilmasi serbesttir."""
+    """AuditLogs, SecurityEvents ve ErrorLogs disindaki her tablonun icerik ozeti (md5). Denetim kaydi yazilmasi serbesttir."""
     global _TABLES
     if _TABLES is None:
         _TABLES = [t for t in psql("select table_name from information_schema.tables where table_schema='public' "
                                    "and table_type='BASE TABLE' order by 1").split("\n")
-                   if t and t != "AuditLogs"]
+                   if t and t not in ("AuditLogs", "SecurityEvents", "ErrorLogs")]   # [YONETIM] guvenlik olayi/hata kaydi yazilmasi serbest
     parts = ["select '%s' || ':' || md5(coalesce(string_agg(t::text, '|' order by t::text), '')) from \"%s\" t" % (n, n)
              for n in _TABLES]
     return dict(l.split(":", 1) for l in psql(" union all ".join(parts)).split("\n"))
@@ -136,7 +136,7 @@ def main():
 
     # ---------------------------------------------------------------- oturumsuz
     for m, p, b in [("GET", "/api/courses", None), ("GET", "/api/courses/%d" % cA, None), ("GET", "/api/admin/users", None),
-                    ("POST", "/api/admin/backups", None), ("GET", "/api/audit", None), ("PUT", "/api/admin/yz-settings", {"outcomeThreshold": 1, "aiEnabled": True}),
+                    ("POST", "/api/sysadmin/backups", None), ("GET", "/api/audit", None), ("PUT", "/api/admin/yz-settings", {"outcomeThreshold": 1, "aiEnabled": True}),
                     ("GET", "/api/exams/%d/report" % exA, None), ("PUT", "/api/exams/%d/answer-key" % exA, {}),
                     ("POST", "/api/department/bologna-sync", None), ("GET", "/api/departments/%d/catalog" % depA, None),
                     ("POST", "/api/admin/terms/bulk", {"year": ctx.year, "semester": "Guz", "status": "Closed", "departmentIds": [depA]}),
@@ -189,12 +189,7 @@ def main():
                     ("POST", "/api/admin/grading/schemes", {"name": "X", "ranges": []}),
                     ("POST", "/api/admin/optical-layouts", {"name": "X"}),
                     ("PUT", "/api/admin/yz-settings", {"outcomeThreshold": 1, "aiEnabled": False}),
-                    ("POST", "/api/admin/ai-keys", {"label": "x", "key": "x" * 40}),
-                    ("PUT", "/api/admin/ai-models", {"order": [], "retryDelaySeconds": 5}),
-                    ("GET", "/api/admin/ai-log", None), ("GET", "/api/admin/rule-versions", None),
-                    ("GET", "/api/admin/backups", None), ("POST", "/api/admin/backups", None),
-                    ("PUT", "/api/admin/backups/schedule", {"intervalHours": 24, "time": "03:00", "retentionDays": 3}),
-                    ("POST", "/api/admin/backups/sinav_20260101_1200.dump/restore", None),
+                    ("GET", "/api/admin/rule-versions", None),
                     ("POST", "/api/admin/departments", {"name": "X", "bolognaUrl": "https://bologna.selcuk.edu.tr/tr/Dersler/x"}),
                     ("PUT", "/api/admin/departments/%d/head" % depA, {"userId": U["hocaA1"]["id"]}),
                     ("POST", "/api/admin/terms/bulk", {"year": ctx.year, "semester": "Guz", "status": "Closed", "departmentIds": [depA]}),
@@ -206,7 +201,37 @@ def main():
                     ("GET", "/api/departments/%d/catalog" % depA, None),
                     ("GET", "/api/department/overview", None), ("GET", "/api/faculty/report", None)]:
         reddet(hocaA, m, p, Y, b)
-    reddet(hocaA, "POST", "/api/admin/backups/upload", "Ogretim el. yedek yukleme", files={"file": ("sinav_20260101_1200.dump", b"PGDMP", "application/octet-stream")}, form={"restore": "true"})
+
+    # ---------------------------------------------------------------- [YONETIM] yonetim paneli uclari: ana sitenin hicbir belirteci gecmez
+    sysadmin_uclari = [
+        ("GET", "/api/sysadmin/auth/me", None), ("GET", "/api/sysadmin/overview", None), ("GET", "/api/sysadmin/admins", None),
+        ("POST", "/api/sysadmin/admins", {"username": "kotu.yonetici", "fullName": "X"}),
+        ("GET", "/api/sysadmin/users", None),
+        ("POST", "/api/sysadmin/users", {"fullName": "X", "email": "y.%s@kabul.test" % ctx.suffix, "staffNo": "Y1", "role": "Dean", "facultyId": 1}),
+        ("POST", "/api/sysadmin/users/%d/reset-password" % U["hocaA2"]["id"], None),
+        ("POST", "/api/sysadmin/users/%d/lock" % U["hocaA2"]["id"], None),
+        ("GET", "/api/sysadmin/users/%d/temp-password" % U["hocaA2"]["id"], None),
+        ("GET", "/api/sysadmin/password-requests", None),
+        ("POST", "/api/sysadmin/faculties", {"name": "Kotu Fakulte", "code": "KF"}),
+        ("PUT", "/api/sysadmin/password-policy", {"minLength": 8, "tempPasswordHours": 1, "lockoutThreshold": 0, "extraCommonPasswords": "", "builtInCount": 0}),
+        ("PUT", "/api/sysadmin/maintenance", {"maintenanceMode": True, "maintenanceMessage": "x", "announcement": "x"}),
+        ("POST", "/api/sysadmin/optical-layouts?facultyId=1", {"name": "X"}),
+        ("POST", "/api/sysadmin/ai/keys", {"label": "x", "key": "x" * 40}),
+        ("PUT", "/api/sysadmin/ai/models", {"order": [], "retryDelaySeconds": 5}),
+        ("PUT", "/api/sysadmin/ai/global", {"enabled": False}),
+        ("GET", "/api/sysadmin/ai/usage", None),
+        ("GET", "/api/sysadmin/backups", None), ("POST", "/api/sysadmin/backups", None),
+        ("PUT", "/api/sysadmin/backups/schedule", {"intervalHours": 24, "time": "03:00", "retentionDays": 3}),
+        ("POST", "/api/sysadmin/backups/sinav_20260101_1200.dump/restore", None),
+        ("GET", "/api/sysadmin/backups/faculty/1", None),
+        ("GET", "/api/sysadmin/errors", None), ("GET", "/api/sysadmin/security-events", None),
+        ("POST", "/api/sysadmin/jobs/bologna/%d/restart" % depA, None), ("GET", "/api/sysadmin/audit", None)]
+    for kim, api_ in [("Oturumsuz", anon), ("Dekan", dean), ("Baskan", baskanA), ("Ogretim el.", hocaA), ("Yardimci", yard)]:
+        for m, p, b in sysadmin_uclari:
+            reddet(api_, m, p, kim + " yonetim paneli", b, kabul=(401,))
+    reddet(hocaA, "POST", "/api/sysadmin/backups/upload", "Ogretim el. yedek yukleme", files={"file": ("sinav_20260101_1200.dump", b"PGDMP", "application/octet-stream")}, form={"restore": "true"}, kabul=(401,))
+    reddet(dean, "POST", "/api/admin/backups", "Dekanlikta eski yedek ucu kaldirildi", kabul=(404, 405))
+    reddet(dean, "POST", "/api/admin/ai-keys", "Dekanlikta eski YZ anahtar ucu kaldirildi", {"label": "x", "key": "x" * 40}, kabul=(404, 405))
 
     # ---------------------------------------------------------------- yardimci
     reddet(yard, "POST", "/api/exams/%d/report/submit" % exA, "Yardimci rapor gonderme", {"note": None})
@@ -235,7 +260,7 @@ def main():
     reddet(baskanA, "POST", "/api/exams/%d/report/request-revision" % exB, B + " revizyon isteme", {"note": "x"})
     reddet(baskanA, "PUT", "/api/exams/%d/answer-key" % exA, "Baskan A kendi bolum dersine yazma (salt-okuma)", anahtar)
     reddet(baskanA, "PUT", "/api/admin/grading/weights", "Baskan dekanlik ayari", {"midtermWeight": 50, "finalWeight": 50, "makeupRule": 0})
-    reddet(baskanA, "POST", "/api/admin/backups", "Baskan yedek alma")
+    reddet(baskanA, "POST", "/api/sysadmin/backups", "Baskan yedek alma", kabul=(401,))
     reddet(baskanA, "POST", "/api/admin/terms/bulk", "Baskan donem kapatma", {"year": ctx.year, "semester": "Guz", "status": "Closed", "departmentIds": [depA]})
     sizinti_yok(baskanA, "/api/department/overview?departmentId=%d" % depB, B + " panosu (parametre yok sayilmali)", lambda j: (j.get("department") or {}).get("id"), depA)
     sizinti_yok(baskanA, "/api/department/report?departmentId=%d" % depB, B + " raporu (parametre yok sayilmali)", lambda j: j.get("departmentId"), depA)
@@ -246,8 +271,8 @@ def main():
     reddet(dean, "PUT", "/api/exams/%d/answer-key" % exA, "Dekan sinava yazma", anahtar)
     reddet(dean, "POST", "/api/department/courses", "Dekan ders acma (baskana ait)", {"code": "X1", "name": "X", "curriculumSemester": 1})
     reddet(dean, "GET", "/api/exams/%d/report" % exA, "Dekan taslak rapor")
-    reddet(dean, "GET", "/api/admin/backups/..%2F..%2Fappsettings.json/download", "Yedek adi yol gecisi", kabul=(400, 404))
-    reddet(dean, "POST", "/api/admin/backups/..%2Fsinav_20260101_1200.dump/restore", "Yedek geri yukleme yol gecisi", kabul=(400, 404, 503))
+    reddet(dean, "GET", "/api/sysadmin/backups/..%2F..%2Fappsettings.json/download", "Yedek adi yol gecisi", kabul=(400, 401, 404))
+    reddet(dean, "POST", "/api/sysadmin/backups/..%2Fsinav_20260101_1200.dump/restore", "Yedek geri yukleme yol gecisi", kabul=(400, 401, 404, 503))
 
     # ---------------------------------------------------------------- sifresini degistirmemis kullanici
     reddet(yeni, "GET", "/api/courses", "Sifre degistirmemis kullanici")
@@ -301,10 +326,10 @@ def main():
     psql('update "Users" set "Role"=2 where "Email"=\'admin@selcuk.edu.tr\'')   # dekan -> ogretim elemani (belirtec hala Dean)
     try:
         reddet(dean, "PUT", "/api/admin/grading/weights", "Eski belirtec (rol dusuruldu): not agirliklari", {"midtermWeight": 30, "finalWeight": 70, "makeupRule": 0})
-        reddet(dean, "PUT", "/api/admin/yz-settings", "Eski belirtec (rol dusuruldu): YZ ayarlari", {"outcomeThreshold": 1, "aiEnabled": False})
+        reddet(dean, "PUT", "/api/admin/yz-settings", "Eski belirtec (rol dusuruldu): cikti esigi", {"outcomeThreshold": 1, "aiEnabled": False})
         reddet(dean, "POST", "/api/admin/optical-layouts", "Eski belirtec (rol dusuruldu): optik ayar", {"name": "Z"})
         reddet(dean, "GET", "/api/admin/rule-versions", "Eski belirtec (rol dusuruldu): kural surumleri")
-        reddet(dean, "POST", "/api/admin/backups", "Eski belirtec (rol dusuruldu): yedek")
+        reddet(dean, "POST", "/api/sysadmin/backups", "Eski belirtec (rol dusuruldu): yedek", kabul=(401,))
     finally:
         psql('update "Users" set "Role"=0 where "Email"=\'admin@selcuk.edu.tr\'')
 

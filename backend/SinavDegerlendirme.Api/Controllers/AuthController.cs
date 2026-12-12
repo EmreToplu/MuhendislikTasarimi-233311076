@@ -43,14 +43,38 @@ public class AuthController : ControllerBase
     {
         var email = (req.Email ?? "").Trim().ToLowerInvariant();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        // [YONETIM] Kilitli hesap: şifre doğru olsa bile girilemez; kilidi yalnızca sistem yöneticisi açar
+        if (user != null && user.IsActive && user.LockedAt != null)
+        {
+            await SecurityLog.WriteAsync(_db, HttpContext, SecurityEventType.LoginFailed, email, user.Id, "Kilitli hesaba giriş denemesi");
+            throw new ApiException(401, "Hesabınız çok sayıda hatalı giriş denemesi nedeniyle kilitlendi. Kilidin açılması için sistem yöneticisine başvurun.")
+            { Code = "ACCOUNT_LOCKED" };
+        }
         if (user == null || !user.IsActive || !BCrypt.Net.BCrypt.Verify(req.Password ?? "", user.PasswordHash))
         {
             // [ROLLER] başarısız giriş denemesi denetim kaydına yazılır (şifre asla kaydedilmez)
             var why = user == null ? "Kayıtlı olmayan e-posta" : !user.IsActive ? "Pasif hesap" : "Hatalı şifre";
             await _audit.LogAsync(AuditActions.LoginFailed, "Auth", user?.Id.ToString(), null, new { Email = email }, why,
                 user?.DepartmentId, userName: email, userId: user?.Id);
+            await SecurityLog.WriteAsync(_db, HttpContext, SecurityEventType.LoginFailed, email, user?.Id, why);
+            // [YONETIM] art arda hatalı girişte hesap kilitlenir (eşik şifre politikasında; 0 = kapalı)
+            if (user != null && user.IsActive)
+            {
+                user.FailedLoginCount++;
+                var threshold = PasswordPolicy.Current.LockoutThreshold;
+                if (threshold > 0 && user.FailedLoginCount >= threshold)
+                {
+                    user.LockedAt = DateTime.UtcNow;
+                    await _db.SaveChangesAsync();
+                    await SecurityLog.WriteAsync(_db, HttpContext, SecurityEventType.AccountLocked, email, user.Id, $"{user.FailedLoginCount} hatalı giriş");
+                    throw new ApiException(401, "Çok sayıda hatalı giriş denemesi nedeniyle hesabınız kilitlendi. Kilidin açılması için sistem yöneticisine başvurun.")
+                    { Code = "ACCOUNT_LOCKED" };
+                }
+                await _db.SaveChangesAsync();
+            }
             throw new ApiException(401, "E-posta veya şifre hatalı.");
         }
+        if (user.FailedLoginCount != 0) { user.FailedLoginCount = 0; await _db.SaveChangesAsync(); }
 
         // [SIFRE] Geçici şifrenin süresi dolduysa giriş yapılamaz; yeni şifre istenmelidir
         if (PasswordRules.IsTempExpired(user.MustChangePassword, user.TempPasswordExpiresAt, DateTime.UtcNow))

@@ -100,6 +100,7 @@ public class YetkiTests
                 .Where(m => m.GetCustomAttribute<AllowAnonymousAttribute>() != null || t.GetCustomAttribute<AllowAnonymousAttribute>() != null)
                 .Select(m => $"{t.Name}.{m.Name}"))
             .OrderBy(x => x).ToList();
-        Assert.Equal(new[] { "AuthController.ForgotPassword", "AuthController.Login" }, anon);
+        // [YONETIM] yönetim paneli girişi ve bakım/duyuru durumu da herkese açıktır
+        Assert.Equal(new[] { "AuthController.ForgotPassword", "AuthController.Login", "SysAdminAuthController.Login", "SystemStatusController.Status" }, anon);
     }
 }
