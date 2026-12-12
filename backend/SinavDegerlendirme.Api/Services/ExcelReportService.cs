@@ -51,7 +51,7 @@ public class ExcelReportService
     };
 
     private record Context(Exam Exam, Course Course, ReportDto Report, string Instructor, List<LearningOutcome> Outcomes,
-        Dictionary<int, HashSet<int>> OutcomeQuestions, string Date);
+        Dictionary<int, Dictionary<int, int>> OutcomeQuestions, string Date); // [YZ] çıktı → (soru no → öncelik)
 
     public async Task<(byte[] Bytes, string FileName)> BuildAsync(Exam exam, int requestingUserId)
     {
@@ -69,7 +69,8 @@ public class ExcelReportService
         // Soru–çıktı matrisi ilk kitapçığın (A) numaralamasına göre (soru istatistikleri de A'ya göre)
         var firstBooklet = ExamService.BookletsOf(exam)[0];
         var map = outcomes.ToDictionary(o => o.Id, o => exam.QuestionOutcomes
-            .Where(q => q.LearningOutcomeId == o.Id && q.Booklet == firstBooklet && q.ApprovedAt != null).Select(q => q.QuestionNo).ToHashSet());
+            .Where(q => q.LearningOutcomeId == o.Id && q.Booklet == firstBooklet && q.ApprovedAt != null)
+            .GroupBy(q => q.QuestionNo).ToDictionary(g => g.Key, g => g.Min(q => q.Priority)));
 
         var ctx = new Context(exam, course, report, instructor, outcomes, map, Today());
 
@@ -496,16 +497,35 @@ public class ExcelReportService
             ws.Cells[r, 1].Value = o == null ? "—" : OutcomeLabel(i, o);
             ws.Cells[r, 1].Style.Font.Bold = true;
             if (o != null && c.OutcomeQuestions.TryGetValue(o.Id, out var qs))
-                foreach (var qn in qs.Where(x => x <= q))
+            {
+                ws.Cells[r, 2, r, mLast].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                Box(ws.Cells[r, 1, r, mLast]);
+                if (i % 2 == 1) Fill(ws.Cells[r, 1, r, mLast], Zebra);
+                // [YZ] hücreye öncelik numarası, zemin öncelik renginin açık tonu
+                foreach (var (qn, pri) in qs.Where(x => x.Key <= q))
                 {
                     var cell = ws.Cells[r, 1 + qn];
-                    cell.Value = "x";
+                    var (bg, _, fg) = OutcomePriorityColors.Of(pri);
+                    cell.Value = pri;
                     cell.Style.Font.Bold = true;
-                    cell.Style.Font.Color.SetColor(Accent);
+                    cell.Style.Font.Color.SetColor(ColorTranslator.FromHtml(fg));
+                    Fill(cell, ColorTranslator.FromHtml(bg));
                 }
+                continue;
+            }
             ws.Cells[r, 2, r, mLast].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
             Box(ws.Cells[r, 1, r, mLast]);
             if (i % 2 == 1) Fill(ws.Cells[r, 1, r, mLast], Zebra);
+        }
+        // [YZ] matris lejantı (matris ile soru istatistikleri arasındaki boş satır)
+        {
+            var lg = ws.Cells[mTop + 2 + mRows, 1, mTop + 2 + mRows, last];
+            lg.Merge = true;
+            lg.Value = "* Hücredeki sayı sorunun o çıktı için önceliğidir:  1 = en çok eşleşen çıktı   ·   2 = en çok uyuşan ikinci çıktı   ·   3 = diğer uyuşan çıktılar";
+            lg.Style.Font.Italic = true;
+            lg.Style.Font.Size = 9;
+            lg.Style.Font.Color.SetColor(Muted);
+            lg.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
         }
 
         // ---------- Sorunun puanı / sınıf ortalaması / zorluk derecesi

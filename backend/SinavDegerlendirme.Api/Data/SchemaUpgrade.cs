@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Logic;
 
 namespace SinavDegerlendirme.Api.Data;
 
@@ -240,6 +241,7 @@ public static class SchemaUpgrade
         "ALTER TABLE \"LearningOutcomes\" ADD COLUMN IF NOT EXISTS \"IsActive\" boolean NOT NULL DEFAULT true",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Relation\" integer NOT NULL DEFAULT 0",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Weight\" double precision NOT NULL DEFAULT 1",
+        "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Priority\" integer NOT NULL DEFAULT 1",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Rationale\" text NOT NULL DEFAULT ''",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Source\" integer NOT NULL DEFAULT 0",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"ApprovedByUserId\" integer NULL",
@@ -472,6 +474,42 @@ public static class SchemaUpgrade
             """),
     };
 
+    private const string PriorityMarker = "2026-12-question-outcome-priority";
+
+    /// <summary>
+    /// [YZ] Tek seferlik: her (sınav, kitapçık, soru) için <see cref="OutcomePriorities.FromLegacy"/> kuralıyla öncelik verilir,
+    /// ilişki türü öncelikten türetilir, ağırlık <see cref="OutcomeWeights.FromPriorities"/> ile hesaplanır.
+    /// Ham SQL ile yazılır (rapor durumu değişmez). İşaret tablosuyla bir kez çalışır.
+    /// </summary>
+    private static async Task PriorityMigrationAsync(AppDbContext db, ILogger logger)
+    {
+        var done = await db.Database.SqlQueryRaw<int>("""SELECT count(*)::int AS "Value" FROM "__SchemaMarkers" WHERE "Name" = {0}""", PriorityMarker).SingleAsync();
+        if (done > 0) return;
+        var rows = await db.QuestionOutcomes.AsNoTracking()
+            .Select(q => new { q.ExamId, q.Booklet, q.QuestionNo, q.LearningOutcomeId, q.Relation, q.Weight }).ToListAsync();
+        var updates = new List<string>();
+        foreach (var g in rows.GroupBy(r => (r.ExamId, r.Booklet, r.QuestionNo)))
+        {
+            var list = g.OrderBy(r => r.LearningOutcomeId).ToList();
+            var pri = OutcomePriorities.FromLegacy(list.Select(r => (r.Relation, r.Weight)).ToList());
+            var w = OutcomeWeights.FromPriorities(pri);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                updates.Add(FormattableString.Invariant(
+                    $"({r.ExamId}, '{r.Booklet.Replace("'", "''")}', {r.QuestionNo}, {r.LearningOutcomeId}, {pri[i]}, {(int)OutcomePriorities.RelationOf(pri[i])}, {w[i]:R})"));
+            }
+        }
+        foreach (var chunk in updates.Chunk(500))
+            await db.Database.ExecuteSqlRawAsync($"""
+                UPDATE "QuestionOutcomes" q SET "Priority" = v.p, "Relation" = v.r, "Weight" = v.w
+                FROM (VALUES {string.Join(", ", chunk)}) AS v(e, b, n, o, p, r, w)
+                WHERE q."ExamId" = v.e AND q."Booklet" = v.b AND q."QuestionNo" = v.n AND q."LearningOutcomeId" = v.o
+                """);
+        await db.Database.ExecuteSqlRawAsync("""INSERT INTO "__SchemaMarkers" ("Name") VALUES ({0})""", PriorityMarker);
+        logger.LogInformation("Tek seferlik düzeltme uygulandı: {Name} ({Count} kayıt)", PriorityMarker, updates.Count);
+    }
+
     public static async Task RunAsync(AppDbContext db, ILogger logger)
     {
         foreach (var sql in Statements)
@@ -486,6 +524,9 @@ public static class SchemaUpgrade
             await db.Database.ExecuteSqlRawAsync("""INSERT INTO "__SchemaMarkers" ("Name") VALUES ({0})""", name);
             logger.LogInformation("Tek seferlik düzeltme uygulandı: {Name} ({Count} kayıt)", name, n);
         }
+
+        // [YZ] Soru–çıktı önceliği: eski ilişki/ağırlık verisi önceliğe çevrilir, ağırlıklar öncelikten yeniden hesaplanır
+        await PriorityMigrationAsync(db, logger);
 
         // [ROLLER] fakülte/bölüm/dönem taşıması
         await RolesMigration.RunAsync(db, logger);

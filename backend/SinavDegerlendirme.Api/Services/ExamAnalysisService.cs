@@ -261,6 +261,11 @@ public class ExamAnalysisService
     /// <summary>Herkese doğru sayılan (anahtarı "*") iptal soru.</summary>
     private static bool IsVoided(QuestionStatDto q) => q.CorrectAnswer is "Tümü" or "*" or "İptal";
 
+    /// <summary>[YZ] Çıktının ana (ilk kitapçık) soru listesine karşılık gelen öncelikler.</summary>
+    private static int[]? MainPriorities(OutcomeStatDto o) =>
+        o.BookletPriorities == null || o.BookletQuestions == null ? null
+        : o.BookletQuestions.Where(kv => kv.Value.SequenceEqual(o.Questions)).Select(kv => o.BookletPriorities.TryGetValue(kv.Key, out var p) ? p : null).FirstOrDefault();
+
     public static string BuildPrompt(Exam exam, ReportDto r)
     {
         var mc = exam.Method != ExamMethod.OpenEnded; // [SINAV] karma: çoktan seçmeli kısım
@@ -268,11 +273,21 @@ public class ExamAnalysisService
         var missing = (r.AllMissing ?? new()).ToHashSet();
         var qs = (stats?.Questions ?? new()).Where(q => !missing.Contains(q.QuestionNo)).ToList();
 
-        // soru → ilgili öğrenme çıktıları (ilk kitapçık numaralarıyla)
+        // soru → ilgili öğrenme çıktıları (ilk kitapçık numaralarıyla), [YZ] önceliğe göre sıralı (1. öncelik önce)
         var qOutcomes = new Dictionary<int, List<OutcomeStatDto>>();
+        var qPri = new Dictionary<(string Code, int Q), int>();
         foreach (var o in r.Outcomes)
-            foreach (var q in o.Questions)
+        {
+            var pri = MainPriorities(o);
+            for (int i = 0; i < o.Questions.Length; i++)
+            {
+                var q = o.Questions[i];
                 (qOutcomes.TryGetValue(q, out var l) ? l : qOutcomes[q] = new()).Add(o);
+                qPri[(o.Code, q)] = pri != null && i < pri.Length ? pri[i] : 1;
+            }
+        }
+        foreach (var (q, l) in qOutcomes) l.Sort((a, b) => qPri[(a.Code, q)].CompareTo(qPri[(b.Code, q)]));
+        string Tag(OutcomeStatDto o, int q) => $"{o.Code} [{qPri[(o.Code, q)]}]";
 
         var s = r.Summary;
         var sb = new StringBuilder();
@@ -280,7 +295,7 @@ public class ExamAnalysisService
         sb.AppendLine("Aşağıdaki alanları üret, hepsi Türkçe, resmî ve sade dille. Her metin bölümü 1–3 cümle olsun (en fazla 450 karakter) ve SOMUT olsun: " +
                       "soru numaralarını (S numaraları), doğru oranlarını, öğrenme çıktısı kodlarını ve ulaşma yüzdelerini YALNIZCA aşağıdaki verilerden al; olmayan sayı, soru ya da çıktı uydurma.");
         sb.AppendLine("1) genel_basari: Sınavın genel başarı durumu. Ortalama/dağılım düzeyini değerlendir; yanlış bir şıkkın doğru şıktan daha çok seçildiği sorular varsa öğrencilerin çeldiricilere yöneldiğini belirt. Gereksiz sayı yığma, en önemli 1–2 bulguyu söyle.");
-        sb.AppendLine("2) zorlanilan_konular: Öğrencilerin zorlandığı konular. \"EN DÜŞÜK ORANDA DOĞRU CEVAPLANAN SORULAR\" bölümündeki soruların numaralarını, doğru oranlarını ve bağlı olduğu öğrenme çıktısı açıklamalarından çıkardığın kısa konu adlarını yaz. Eşleştirilmiş çıktı yoksa yalnızca soru numaralarını ve oranlarını yaz.");
+        sb.AppendLine("2) zorlanilan_konular: Öğrencilerin zorlandığı konular. \"EN DÜŞÜK ORANDA DOĞRU CEVAPLANAN SORULAR\" bölümündeki soruların numaralarını, doğru oranlarını ve bağlı olduğu öğrenme çıktısı açıklamalarından çıkardığın kısa konu adlarını yaz; konu adını öncelikle sorunun 1. öncelikli çıktısından çıkar. Eşleştirilmiş çıktı yoksa yalnızca soru numaralarını ve oranlarını yaz.");
         sb.AppendLine("3) basarili_ciktilar: Başarılı olunan öğrenme çıktıları. YALNIZCA \"HEDEFİ AŞAN ÖĞRENME ÇIKTILARI\" listesindekileri (kod ve ulaşma yüzdesiyle) yaz; liste boşsa hedefi aşan çıktı bulunmadığını belirt.");
         sb.AppendLine("4) eksik_kazanimlar: Eksik kalan kazanımlar. YALNIZCA \"HEDEFİN ALTINDAKİ VEYA ÖLÇÜLMEYEN ÖĞRENME ÇIKTILARI\" listesindekileri yaz (hedefin altındakileri ulaşma yüzdesiyle, ölçülmeyenleri \"bu sınavda ölçülmedi\" diyerek); liste boşsa eksik kazanım bulunmadığını belirt. Listede olmayan bir çıktıyı ekleme, listedekini başarılı sayma.");
         sb.AppendLine("5) iyilestirme_onerileri: Öğretim sürecine yönelik iyileştirme önerileri. En düşük oranda doğru cevaplanan soruların numaralarını ve ilgili konuları (öğrenme çıktısı açıklamalarından kısa konu adı çıkararak) belirt; " +
@@ -293,6 +308,7 @@ public class ExamAnalysisService
                       "Sunucu önerileri gerçek istatistikle doğrular; tutarsız olanlar atılır.");
         sb.AppendLine("Çeldirici yorumunu YALNIZCA \"(doğru şıktan fazla seçilmiş)\" notu olan sorular için yap; bu not hiçbir soruda yoksa çeldiriciden söz etme.");
         sb.AppendLine("\"iptal\" olarak işaretlenen sorular tüm öğrencilere doğru sayılmıştır: onların doğru oranını başarı, şık dağılımını çeldirici olarak yorumlama.");
+        sb.AppendLine("Çıktı kodlarının yanındaki [1], [2], [3] sorunun o çıktı için önceliğidir: [1] soruyla en çok eşleşen çıktı, [2] en çok uyuşan ikinci çıktı, [3] diğer uyuşan çıktılar. Yorumda 1. öncelikli çıktıları öne al.");
         sb.AppendLine("Başlık, madde işareti, emoji kullanma. Verilmeyen bilgi uydurma.");
         sb.AppendLine();
         sb.AppendLine($"### DERS: {exam.Course.Code} — {exam.Course.Name} · {ExamService.DisplayName(exam)} sınavı · {(mc ? "çoktan seçmeli" : "açık uçlu")}");
@@ -326,7 +342,7 @@ public class ExamAnalysisService
                 if (q.Choices.TryGetValue("Boş", out var blank) && total > 0 && blank * 5 >= total) line.Append($", boş %{F(100.0 * blank / total)}");
             }
             else line.Append($"ortalama {F(q.AverageScore)}/{F(q.MaxPoints)} (%{F(q.CorrectRate)})");
-            if (qOutcomes.TryGetValue(q.QuestionNo, out var os)) line.Append(" · " + string.Join(", ", os.Select(o => o.Code)));
+            if (qOutcomes.TryGetValue(q.QuestionNo, out var os)) line.Append(" · " + string.Join(", ", os.Select(o => Tag(o, q.QuestionNo))));
             sb.AppendLine(line.ToString());
         }
 
@@ -335,7 +351,7 @@ public class ExamAnalysisService
         sb.AppendLine("### EN DÜŞÜK ORANDA DOĞRU CEVAPLANAN SORULAR");
         foreach (var q in lowest)
             sb.AppendLine($"S{q.QuestionNo} (%{F(q.CorrectRate)})" + (qOutcomes.TryGetValue(q.QuestionNo, out var os)
-                ? " → " + string.Join("; ", os.Select(o => $"{o.Code}: {o.Description}")) : " → (öğrenme çıktısı eşleştirilmemiş)"));
+                ? " → " + string.Join("; ", os.Select(o => $"{Tag(o, q.QuestionNo)}: {o.Description}")) : " → (öğrenme çıktısı eşleştirilmemiş)"));
 
         if (r.Outcomes.Count > 0 || (r.Unmeasured?.Count ?? 0) > 0)
         {
@@ -345,7 +361,11 @@ public class ExamAnalysisService
             var weak = r.Outcomes.Where(o => !NotMeasured(o) && o.SuccessRate < th).ToList();
             sb.AppendLine();
             sb.AppendLine($"### ÖĞRENME ÇIKTISI BAŞARILARI (başarı hedefi %{F(th)})");
-            foreach (var o in r.Outcomes.Where(o => !NotMeasured(o))) sb.AppendLine($"{o.Code} (%{F(o.SuccessRate)}): {o.Description}");
+            foreach (var o in r.Outcomes.Where(o => !NotMeasured(o)))
+            {
+                var firsts = o.Questions.Where(q => qPri.TryGetValue((o.Code, q), out var p) && p == 1).Select(q => $"S{q}").ToList();
+                sb.AppendLine($"{o.Code} (%{F(o.SuccessRate)}; 1. öncelikli olduğu sorular: {(firsts.Count == 0 ? "yok" : string.Join(", ", firsts))}): {o.Description}");
+            }
             sb.AppendLine();
             sb.AppendLine($"### HEDEFİ AŞAN ÖĞRENME ÇIKTILARI (ulaşma oranı ≥ %{F(th)})");
             if (good.Count == 0) sb.AppendLine("(yok)");

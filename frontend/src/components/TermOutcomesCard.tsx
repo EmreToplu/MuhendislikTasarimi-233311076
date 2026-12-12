@@ -12,7 +12,7 @@ export default function TermOutcomesCard({ report }: { report: TermReport }) {
       <div>
         <h2>Dönem sonu öğrenme çıktısı başarısı</h2>
         <p className="text-xs text-stone-500 print:hidden">
-          Dersin tamamlanmış sınavlarındaki ({report.completedExamCount} / {report.examCount}) çıktı başarılarının, çıktıyı ölçen toplam puanla ağırlıklı birleşimi.
+          Dersin tamamlanmış sınavlarındaki ({report.completedExamCount} / {report.examCount}) çıktı başarılarının, çıktıyı ölçen toplam puanla ağırlıklı birleşimi (her soru, sınavdaki önceliğinden gelen ağırlıkla sayılır).
           Başarı hedefi %{fmt(report.outcomeThreshold, 1)} · hedefin altındakiler kırmızı
           {report.outcomesFromSnapshot && " · kesinleştirme anındaki kayıtlı değerler"}
         </p>

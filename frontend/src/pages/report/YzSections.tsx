@@ -2,7 +2,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { EvaluationSections, ExamAnalysis, Report } from "../../api/types";
+import type { EvaluationSections, ExamAnalysis, OutcomeStat, Report } from "../../api/types";
+import { asPriority, priorityStyle, PRIORITY_TITLE } from "../../lib/outcomePriority";
 import type { OutcomeContribution, Suggestion } from "../../api/yzTypes";
 import { useConfirm, useToast } from "../../components/feedback";
 import { ErrorDetails } from "../../components/ui";
@@ -21,7 +22,8 @@ export function OutcomeSection({ r }: { r: Report }) {
     <section className="card p-5">
       <h2>Öğrenme çıktısı başarısı</h2>
       <p className="text-xs text-stone-500">
-        Başarı = Σ(soru puanı × ağırlık × soru başarı oranı) / Σ(soru puanı × ağırlık). Başarı hedefi %{fmt(threshold)} · hedefin altındakiler kırmızı
+        Başarı = Σ(soru puanı × ağırlık × soru başarı oranı) / Σ(soru puanı × ağırlık). Ağırlık sorudaki öncelikten gelir
+        (yalnız 1: 1,0 · 1+2: 0,6/0,4 · 1+3: 0,7/0,3 · 1+2+3: 0,5/0,3/0,2). Başarı hedefi %{fmt(threshold)} · hedefin altındakiler kırmızı
         {r.booklets.length > 1 && " · her kitapçık kendi eşleştirmesiyle hesaplanır"}
       </p>
       <div className="mt-4 space-y-3">
@@ -46,11 +48,14 @@ export function OutcomeSection({ r }: { r: Report }) {
                     <span>Ölçen soru: <b className="tabular-nums">{o.measuringQuestions ?? o.questions.length}</b></span>
                     <span>Toplam puan: <b className="tabular-nums">{fmt(o.totalPoints ?? 0, 2)}</b></span>
                     <span>İlişkili öğrenci: <b className="tabular-nums">{o.relatedStudents ?? 0}</b></span>
-                    <span className="text-stone-400">
+                    <span className="inline-flex flex-wrap items-center gap-1 text-stone-400">
                       Sorular:{" "}
                       {r.booklets.length > 1 && o.bookletQuestions && Object.keys(o.bookletQuestions).length > 0
-                        ? Object.entries(o.bookletQuestions).sort().map(([b, qs]) => `${b}: ${qs.join(", ")}`).join("  ·  ")
-                        : o.questions.join(", ") || "—"}
+                        ? Object.entries(o.bookletQuestions).sort().map(([b, qs]) => (
+                          <span key={b} className="inline-flex flex-wrap items-center gap-1">
+                            <span className="text-stone-500">{b}:</span><QuestionChips qs={qs} pri={o.bookletPriorities?.[b]} />
+                          </span>))
+                        : o.questions.length ? <QuestionChips qs={o.questions} pri={mainPriorities(o)} /> : "—"}
                     </span>
                     {(o.details?.length ?? 0) > 0 && (
                       <button className="no-print text-orange-700 hover:underline" onClick={() => setOpen(open === key ? null : key)}>
@@ -77,6 +82,25 @@ export function OutcomeSection({ r }: { r: Report }) {
   );
 }
 
+/** [YZ] Çıktının ana soru listesine (ilk kitapçık) karşılık gelen öncelikler. */
+function mainPriorities(o: OutcomeStat): number[] | undefined {
+  if (!o.bookletPriorities || !o.bookletQuestions) return undefined;
+  const k = Object.keys(o.bookletQuestions).find((b) => o.bookletQuestions![b].join(",") === o.questions.join(","));
+  return k ? o.bookletPriorities[k] : undefined;
+}
+
+/** [YZ] Öncelik rozetli soru numaraları (renk: 1 turuncu, 2 mavi, 3 yeşil). */
+function QuestionChips({ qs, pri }: { qs: number[]; pri?: number[] | null }) {
+  return (
+    <>
+      {qs.map((q, i) => pri?.[i] ? (
+        <span key={q} title={PRIORITY_TITLE[asPriority(pri[i])]} style={priorityStyle(pri[i])}
+          className="inline-flex min-w-[1.5rem] justify-center rounded border px-1 text-[11px] font-medium tabular-nums">{q}</span>
+      ) : <span key={q} className="tabular-nums">{q}{i < qs.length - 1 ? "," : ""}</span>)}
+    </>
+  );
+}
+
 function Breakdown({ rows, multi, rate }: { rows: OutcomeContribution[]; multi: boolean; rate: number }) {
   const sumW = rows.reduce((a, x) => a + x.weightedPoints, 0);
   const sumC = rows.reduce((a, x) => a + x.contribution, 0);
@@ -86,7 +110,7 @@ function Breakdown({ rows, multi, rate }: { rows: OutcomeContribution[]; multi: 
         <thead>
           <tr className="text-left text-stone-500">
             {multi && <th className="py-1 pr-3 font-medium">Kitapçık</th>}
-            <th className="py-1 pr-3 font-medium">Soru</th><th className="py-1 pr-3 font-medium">İlişki</th>
+            <th className="py-1 pr-3 font-medium">Soru</th><th className="py-1 pr-3 font-medium">Öncelik</th>
             <th className="py-1 pr-3 text-right font-medium">Soru puanı</th><th className="py-1 pr-3 text-right font-medium">Ağırlık</th>
             <th className="py-1 pr-3 text-right font-medium">Soru başarı oranı</th><th className="py-1 text-right font-medium">Katkı (puan)</th>
           </tr>
@@ -96,7 +120,10 @@ function Breakdown({ rows, multi, rate }: { rows: OutcomeContribution[]; multi: 
             <tr key={i} className="border-t border-stone-200">
               {multi && <td className="py-1 pr-3">{x.booklet}</td>}
               <td className="py-1 pr-3">S{x.questionNo}</td>
-              <td className="py-1 pr-3">{x.relation === 0 ? "Birincil" : "İkincil"}</td>
+              <td className="py-1 pr-3">
+                {(() => { const p = asPriority(x.priority ?? (x.relation === 0 ? 1 : 3)); return (
+                  <span title={PRIORITY_TITLE[p]} style={priorityStyle(p)} className="inline-flex rounded border px-1.5 text-[11px] font-semibold">{p}. öncelik</span>); })()}
+              </td>
               <td className="py-1 pr-3 text-right">{fmt(x.questionPoints, 2)}</td>
               <td className="py-1 pr-3 text-right">{fmt(x.weight, 2)}</td>
               <td className="py-1 pr-3 text-right">%{fmt(x.rate, 1)}</td>

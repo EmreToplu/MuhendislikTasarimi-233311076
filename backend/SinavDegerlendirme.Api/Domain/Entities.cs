@@ -347,7 +347,9 @@ public class QuestionOutcome
     public int LearningOutcomeId { get; set; }
     public LearningOutcome LearningOutcome { get; set; } = null!;
 
-    // [YZ] İlişki türü, ağırlık (bir sorunun çıktı ağırlıkları toplamı 1), gerekçe ve kaynak/onay bilgisi
+    // [YZ] Öncelik (1 en çok eşleşen, 2 ikinci, 3 diğer); ilişki türü geriye uyum için öncelikten türetilir (1 → Birincil),
+    // ağırlık öncelikten hesaplanır (OutcomeWeights.FromPriorities, bir sorunun çıktı ağırlıkları toplamı 1); gerekçe ve kaynak/onay bilgisi
+    public int Priority { get; set; } = 1;
     public OutcomeRelation Relation { get; set; } = OutcomeRelation.Primary;
     public double Weight { get; set; } = 1;
     public string Rationale { get; set; } = "";

@@ -124,9 +124,12 @@ export const TOURS: Record<string, Tour> = {
   ] },
   "sinav.5": { title: "Sınav girişi · Öğrenme çıktıları", steps: [
     { target: "sinav-adimlar", title: "Adımlar", text: "Sınav girişi beş adımdır. Tamamlanan adıma dönebilirsiniz." },
-    { target: "otomatik-eslestir", title: "Otomatik eşleştirme", text: "Soruları çıktılarla yapay zekâ eşleştirsin." },
-    { target: "cikti-kart", title: "Çıktılar", text: "Her çıktının ölçüldüğü sorulara tıklayın." },
+    { target: "otomatik-eslestir", title: "Otomatik eşleştirme", text: "Soruları çıktılarla yapay zekâ eşleştirsin; ilk çıktı 1., ikincisi 2. öncelik olur." },
+    { target: "oncelik-lejant", title: "Öncelikler", text: "1 en çok eşleşen, 2 ikinci, 3 diğer uyuşan çıktılar. Ağırlıklar öncelikten hesaplanır." },
+    { target: "soru-izgara", title: "Sorular", text: "Soruyu seçin. Noktalar atanan çıktılardır; sarı soruda 1. öncelik yok. ←/→ ile gezinin." },
+    { target: "cikti-liste", title: "Çıktılar", text: "Çıktıya tıklayın: boş önceliği alır; tekrar tıklama 1 → 2 → 3 → kaldır." },
     { target: "yeni-cikti", title: "Yeni çıktı", text: "Eksik çıktıyı buradan ekleyin." },
+    { target: "soru-gezinti", title: "Gezinti", text: "Sonraki soruya geçin, önceki sorudan kopyalayın ya da temizleyin." },
     { target: "adim-ileri", title: "Bitirin", text: "Kaydedin; sınavın raporu hazırlanır." },
   ] },
   rapor: { title: "Sınav raporu", steps: [

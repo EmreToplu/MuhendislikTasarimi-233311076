@@ -133,7 +133,9 @@ public record OutcomeStatDto(string Code, string Description, int[] Questions, d
     Dictionary<string, int[]> BookletQuestions,
     // [YZ] sürüm, durum (Ok | NotMeasured | InsufficientData), ölçen soru sayısı, toplam puan, ilişkili öğrenci sayısı, hesap ayrıntısı
     int OutcomeId = 0, int Version = 1, bool IsActive = true, string Status = "Ok", int MeasuringQuestions = 0,
-    double TotalPoints = 0, int RelatedStudents = 0, List<OutcomeContribution>? Details = null);
+    double TotalPoints = 0, int RelatedStudents = 0, List<OutcomeContribution>? Details = null,
+    // [YZ] BookletPriorities: BookletQuestions ile aynı sırada her sorunun önceliği (1/2/3)
+    Dictionary<string, int[]>? BookletPriorities = null);
 
 public record StudentAnswerDto(int QuestionNo, string Given, string Correct, string Status, double Score, double MaxPoints);
 
@@ -244,7 +246,9 @@ public record AutoOutcomeItemDto(
     [property: System.Text.Json.Serialization.JsonPropertyName("secondary_los")] List<string>? SecondaryLos = null,
     [property: System.Text.Json.Serialization.JsonPropertyName("rationale")] string? Rationale = null,
     [property: System.Text.Json.Serialization.JsonPropertyName("primary_outcome_id")] int? PrimaryOutcomeId = null,
-    [property: System.Text.Json.Serialization.JsonPropertyName("secondary_outcome_ids")] List<int>? SecondaryOutcomeIds = null);
+    [property: System.Text.Json.Serialization.JsonPropertyName("secondary_outcome_ids")] List<int>? SecondaryOutcomeIds = null,
+    // [YZ] outcome_ids ile aynı sırada öncelik: ilk kod 1, ikinci 2, kalanlar 3
+    [property: System.Text.Json.Serialization.JsonPropertyName("priorities")] List<int>? Priorities = null);
 
 public record AutoOutcomeResultDto(List<AutoOutcomeItemDto> Items, List<string> Warnings, string Model, List<string> Notes);
 

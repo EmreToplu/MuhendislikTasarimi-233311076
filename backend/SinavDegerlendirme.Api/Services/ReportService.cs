@@ -218,15 +218,18 @@ public class ReportService
             var inputs = new List<OutcomeQuestionInput>();
             foreach (var l in links)
                 if (statsByBooklet.TryGetValue(l.Booklet, out var st) && st.Questions.FirstOrDefault(m => m.QuestionNo == l.QuestionNo) is { } q)
-                    inputs.Add(new OutcomeQuestionInput(l.Booklet, l.QuestionNo, l.Relation, l.Weight, q.MaxPoints, q.CorrectRate));
+                    inputs.Add(new OutcomeQuestionInput(l.Booklet, l.QuestionNo, l.Relation, l.Weight, q.MaxPoints, q.CorrectRate, l.Priority));
             var calc = OutcomeCalculator.Calculate(inputs, infos);
 
             var perBooklet = links.GroupBy(x => x.Booklet).OrderBy(x => x.Key)
                 .ToDictionary(x => x.Key, x => x.Select(y => y.QuestionNo).Distinct().OrderBy(y => y).ToArray());
+            // [YZ] her kitapçıkta soru sırasıyla öncelik (1/2/3)
+            var perBookletPri = perBooklet.ToDictionary(kv => kv.Key, kv => kv.Value
+                .Select(n => links.Where(y => y.Booklet == kv.Key && y.QuestionNo == n).Min(y => y.Priority)).ToArray());
             var mainQs = perBooklet.TryGetValue(first, out var f) ? f : perBooklet.Values.FirstOrDefault() ?? Array.Empty<int>();
             list.Add(new OutcomeStatDto(o.Code, o.Description, mainQs, calc.SuccessRate ?? 0, perBooklet,
                 o.Id, o.Version, o.IsActive, calc.Status.ToString(), calc.MeasuringQuestionCount, calc.TotalPoints,
-                calc.RelatedStudentCount, calc.Rows));
+                calc.RelatedStudentCount, calc.Rows, perBookletPri));
         }
         return list;
     }
@@ -396,7 +399,7 @@ public class ReportService
 
         ExcelService.AddTable(wb, "Öğrenme Çıktıları",
             new[] { "Çıktı", "Sürüm", "Açıklama", "Sorular", "Ölçen Soru", "Toplam Puan", "Başarı %", "İlişkili Öğrenci" },
-            report.Outcomes.Select(o => new object?[] { o.Code, o.Version, o.Description, string.Join(", ", o.Questions), o.MeasuringQuestions, o.TotalPoints,
+            report.Outcomes.Select(o => new object?[] { o.Code, o.Version, o.Description, Reports.ReportBuilders.OutcomeQuestions(report.Booklets.Count, o), o.MeasuringQuestions, o.TotalPoints,
                 OutcomeStatusText(o), o.RelatedStudents })); // [YZ] aynı hesaptan (OutcomeCalculator)
 
         return ExcelService.Save(wb);

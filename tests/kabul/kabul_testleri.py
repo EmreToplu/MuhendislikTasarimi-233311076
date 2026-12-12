@@ -427,8 +427,11 @@ class Ctx:
                 outs[code] = [o["id"] for o in lst if o["code"] == code and o["isActive"]][0]
         return outs
 
-    def link(self, code, relation, weight=None, rationale="sentetik"):
-        return {"outcomeId": self.outcomes()[code], "relation": relation, "weight": weight, "rationale": rationale, "source": 0, "approved": True}
+    def link(self, code, relation, weight=None, rationale="sentetik", priority=None):
+        # priority (1/2/3) verilmezse sunucu eski relation/weight govdesinden oncelik turetir
+        d = {"outcomeId": self.outcomes()[code], "relation": relation, "weight": weight, "rationale": rationale, "source": 0, "approved": True}
+        if priority is not None: d["priority"] = priority
+        return d
 
     def save_outcome_map(self, who, exam_id, per_question, booklets=("A",)):
         """per_question: soru no -> [link,...]"""
@@ -523,13 +526,13 @@ class Ctx:
         return {"eid": eid, "notes": notes}
 
     def complete_main(self):
-        """Ana sinavin 5. adimi: soru-cikti eslestirmesi (Q3 iki ciktiya: birincil ÖÇ2 %70 + ikincil ÖÇ3 %30)."""
+        """Ana sinavin 5. adimi: soru-cikti eslestirmesi (Q3 iki ciktiya: ÖÇ2 1. oncelik %70 + ÖÇ3 3. oncelik %30)."""
         eid = self.main()["eid"]
         if not hasattr(self, "_main_done"):
             per_q = {}
             for q in range(1, 11):
                 if q in (1, 2): per_q[q] = [self.link("ÖÇ1", 0)]
-                elif q == 3: per_q[q] = [self.link("ÖÇ2", 0, 0.7, "hem problem cozmeyi hem yorumlamayi olcer"), self.link("ÖÇ3", 1, 0.3)]
+                elif q == 3: per_q[q] = [self.link("ÖÇ2", 0, 0.7, "hem problem cozmeyi hem yorumlamayi olcer", priority=1), self.link("ÖÇ3", 1, 0.3, priority=3)]
                 elif q <= 6: per_q[q] = [self.link("ÖÇ2", 0)]
                 else: per_q[q] = [self.link("ÖÇ3", 0)]
             ok(self.save_outcome_map("hocaA1", eid, per_q, booklets=("A", "B")), "soru-cikti eslestirme kaydi")
@@ -788,7 +791,7 @@ def madde5(c):
 
 # ============================================================================ Madde 6
 def madde6(c):
-    """Bir soru iki ciktiyla (birincil + ikincil, agirlikli) eslestirilir; raporda iki ciktida da gorunur, agirlik toplami 1."""
+    """Bir soru iki ciktiyla (1. ve 3. oncelik, agirlik oncelikten) eslestirilir; raporda iki ciktida da gorunur, agirlik toplami 1."""
     eid = c.complete_main()
     api = c.instr()
     o = ok(api.get("/api/exams/%d/outcomes" % eid), "cikti eslestirmesi")
@@ -797,9 +800,10 @@ def madde6(c):
     rel = {l["outcomeId"]: l for l in q3["links"]}
     ids = c.outcomes()
     check(rel[ids["ÖÇ2"]]["relation"] == 0 and rel[ids["ÖÇ3"]]["relation"] == 1, "iliski turleri birincil/ikincil olmali")
+    check(rel[ids["ÖÇ2"]].get("priority") == 1 and rel[ids["ÖÇ3"]].get("priority") == 3, "oncelikler 1/3 olmali: %s" % q3["links"])
     wsum = sum(l["weight"] for l in q3["links"])
     check(abs(wsum - 1.0) < 1e-6, "agirlik toplami 1 olmali, gelen %s" % wsum)
-    check(abs(rel[ids["ÖÇ2"]]["weight"] - 0.7) < 1e-6 and abs(rel[ids["ÖÇ3"]]["weight"] - 0.3) < 1e-6, "agirliklar 0,7/0,3 olmali")
+    check(abs(rel[ids["ÖÇ2"]]["weight"] - 0.7) < 1e-6 and abs(rel[ids["ÖÇ3"]]["weight"] - 0.3) < 1e-6, "agirliklar 0,7/0,3 olmali (1 + 3. oncelik)")
     # Tum sorular icin agirlik toplami 1
     for m in o["map"]:
         if m["links"]:

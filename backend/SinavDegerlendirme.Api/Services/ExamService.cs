@@ -922,7 +922,8 @@ public class ExamService
                         .Select(x => (Row: x, Id: Current(x.LearningOutcomeId))).Where(x => x.Id != null)
                         .GroupBy(x => x.Id!.Value).Select(g => g.First()).ToList();
                     return new QuestionOutcomeMapDto(q, rows.Select(x => x.Id!.Value).ToArray(), b,
-                        rows.Select(x => new OutcomeLinkDto(x.Id!.Value, (int)x.Row.Relation, x.Row.Weight, x.Row.Rationale, (int)x.Row.Source, x.Row.ApprovedAt != null)).ToList());
+                        rows.OrderBy(x => x.Row.Priority).Select(x => new OutcomeLinkDto(x.Id!.Value, (int)x.Row.Relation, x.Row.Weight, x.Row.Rationale,
+                            (int)x.Row.Source, x.Row.ApprovedAt != null, x.Row.Priority)).ToList());
                 }))
             .ToList();
         var retired = exam.QuestionOutcomes.Where(x => byId.TryGetValue(x.LearningOutcomeId, out var o) && !o.IsActive && Current(x.LearningOutcomeId) == null)
@@ -976,9 +977,21 @@ public class ExamService
                 if (!validIds.Contains(link.OutcomeId)) throw ApiException.BadRequest("Geçersiz ya da eski sürümdeki öğrenme çıktısı.");
                 if (link.Relation is < 0 or > 1) throw ApiException.BadRequest("Geçersiz ilişki türü.");
                 if (link.Source is < 0 or > 2) throw ApiException.BadRequest("Geçersiz eşleştirme kaynağı.");
-                if (link.Weight is { } w && (double.IsNaN(w) || w < 0 || w > 1)) throw ApiException.BadRequest("Ağırlık 0 ile 1 arasında olmalıdır.");
+                if (link.Priority is < 1 or > 3) throw ApiException.BadRequest("Öncelik 1, 2 ya da 3 olmalıdır.");
+                // [YZ] ağırlık artık öncelikten hesaplanır; istekteki ağırlık yalnızca eski gövdede önceliğe çevirmek için okunur
                 if (list.All(x => x.OutcomeId != link.OutcomeId)) list.Add(link);
             }
+        }
+        // [YZ] Öncelik: verilmediyse (eski gövde: relation/weight ya da yalnızca çıktı kimlikleri) ilişki + ağırlıktan türetilir
+        foreach (var key in wanted.Keys.ToList())
+        {
+            var list = wanted[key];
+            int[] pri = list.All(x => x.Priority == null)
+                ? OutcomePriorities.FromLegacy(list.Select(x => ((OutcomeRelation)x.Relation, x.Weight ?? 0)).ToList())
+                : list.Select(x => x.Priority ?? 3).ToArray();
+            if (OutcomePriorities.Validate(pri) is { } err)
+                throw ApiException.BadRequest($"{(booklets.Count > 1 ? key.B + " kitapçığı " : "")}{key.Q}. soru: {err}");
+            wanted[key] = list.Select((x, i) => x with { Priority = pri[i] }).ToList();
         }
 
         if (req.Links != null)
@@ -1006,10 +1019,9 @@ public class ExamService
         {
             var legacy = keep.Where(k => k.Booklet == b && k.QuestionNo == qNo).ToList();
             if (links.Count == 0 && legacy.Count == 0) continue;
-            // Ağırlıklar bir soru için birlikte normalize edilir (toplam 1)
-            var relations = links.Select(x => (OutcomeRelation)x.Relation).Concat(legacy.Select(x => x.Relation)).ToList();
-            var weights = links.Select(x => x.Weight).Concat(legacy.Select(x => (double?)x.Weight)).ToList();
-            var resolved = OutcomeWeights.Resolve(relations, weights);
+            // [YZ] Ağırlıklar bir soru için öncelikten birlikte hesaplanır (toplam 1); eski sürüm bağlantıları çakışırsa bir alt önceliğe iner
+            var priorities = OutcomePriorities.Normalize(links.Select(x => x.Priority ?? 3).Concat(legacy.Select(x => x.Priority)).ToList());
+            var resolved = OutcomeWeights.FromPriorities(priorities);
             for (int i = 0; i < links.Count; i++)
             {
                 var link = links[i];
@@ -1019,7 +1031,8 @@ public class ExamService
                     row = new QuestionOutcome { ExamId = exam.Id, Booklet = b, QuestionNo = qNo, LearningOutcomeId = link.OutcomeId };
                     exam.QuestionOutcomes.Add(row);
                 }
-                row.Relation = (OutcomeRelation)link.Relation;
+                row.Priority = priorities[i];
+                row.Relation = OutcomePriorities.RelationOf(priorities[i]);
                 row.Weight = resolved[i];
                 row.Rationale = (link.Rationale ?? "").Trim();
                 row.Source = (LinkSource)link.Source;
@@ -1030,7 +1043,12 @@ public class ExamService
                 else { row.ApprovedAt = null; row.ApprovedByUserId = null; }
                 keep.Add(row);
             }
-            for (int i = 0; i < legacy.Count; i++) legacy[i].Weight = resolved[links.Count + i];
+            for (int i = 0; i < legacy.Count; i++)
+            {
+                legacy[i].Priority = priorities[links.Count + i];
+                legacy[i].Relation = OutcomePriorities.RelationOf(legacy[i].Priority);
+                legacy[i].Weight = resolved[links.Count + i];
+            }
         }
         // Çıktısı hiç seçilmeyen sorularda eski sürüm bağlantıları yine korunur
         // Fark üzerinden güncelle (aynı anahtarlı kaydı silip yeniden eklemek EF'te çakışma yaratır)

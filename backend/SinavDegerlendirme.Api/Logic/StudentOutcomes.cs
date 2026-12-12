@@ -9,8 +9,8 @@ public static class StudentOutcomes
     /// Öğrencinin çıktı başarısı. answers: öğrencinin kendi kitapçığındaki soru → (alınan puan, soru puanı);
     /// map: o kitapçığın soru → çıktı kodu eşleştirmesi (QuestionOutcome). Bir soru birden fazla çıktıya bağlıysa
     /// her çıktıda ayrı sayılır.
-    /// weight: (çıktı kodu, soru no) → ağırlık; verilmezse her soru 1. İleride soru–çıktı ağırlığı eklendiğinde
-    /// yalnızca bu temsilci doldurulur; hesap tek yerde kalır. Başarı oranı = Σ(ağırlık × puan) / Σ(ağırlık × soru puanı) × 100.
+    /// weight: (çıktı kodu, soru no) → ağırlık; verilmezse her soru 1. Raporda soru–çıktı önceliğinden hesaplanan ağırlık
+    /// (OutcomeWeights.FromPriorities) verilir; hesap tek yerde kalır. Başarı oranı = Σ(ağırlık × puan) / Σ(ağırlık × soru puanı) × 100.
     /// </summary>
     public static List<StudentOutcomeScore> Compute(
         IReadOnlyDictionary<int, (double Score, double Max)> answers,

@@ -1,11 +1,15 @@
 // [YZ] Bologna sürümleme, soru–çıktı eşleştirmesi, YZ cevap anahtarı, öneriler ve YZ ayarlarına ait tipler.
 
-/** Soru–çıktı ilişkisi: relation 0 birincil / 1 ikincil; source 0 elle / 1 YZ / 2 YZ düzenlendi. */
+/**
+ * Soru–çıktı ilişkisi: priority 1 en çok eşleşen / 2 ikinci / 3 diğer (ağırlık sunucuda öncelikten hesaplanır);
+ * relation öncelikten türer (1 → 0 birincil, 2/3 → 1 ikincil); source 0 elle / 1 YZ / 2 YZ düzenlendi.
+ */
 export interface OutcomeLink {
   outcomeId: number;
   relation: 0 | 1;
-  /** null = sunucu varsayılan ağırlığı uygular */
+  /** yanıtta öncelikten hesaplanan ağırlık; istekte yok sayılır */
   weight: number | null;
+  priority?: 1 | 2 | 3 | null;
   rationale?: string | null;
   source: 0 | 1 | 2;
   /** Öneri kabul edildi mi (elle eşleştirmeler hep true) */
@@ -20,6 +24,8 @@ export interface OutcomeContribution {
   weight: number;
   questionPoints: number;
   weightedPoints: number;
+  /** [YZ] öncelik 1/2/3 */
+  priority?: number;
   rate: number;
   contribution: number;
 }

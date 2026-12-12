@@ -276,6 +276,8 @@ export interface AutoOutcomeItem {
   rationale?: string | null;
   primary_outcome_id?: number | null;
   secondary_outcome_ids?: number[] | null;
+  /** [YZ] outcome_ids ile aynı sırada öncelik (ilk 1, ikinci 2, kalanlar 3); eski kayıtlarda yok */
+  priorities?: number[] | null;
 }
 /** model: yanıtı veren Gemini modeli; notes: kota/yoğunluk nedeniyle yapılan yeniden denemeler ve model geçişleri. */
 export interface AutoAiPairs { pairs: AutoPair[]; model: string; notes: string[] }
@@ -311,6 +313,8 @@ export interface OutcomeStat {
   // [YZ] sürüm, durum, ölçen soru sayısı, toplam puan, ilişkili öğrenci sayısı, hesap ayrıntısı
   outcomeId?: number; version?: number; isActive?: boolean; status?: OutcomeStatus;
   measuringQuestions?: number; totalPoints?: number; relatedStudents?: number; details?: OutcomeContribution[] | null;
+  /** [YZ] bookletQuestions ile aynı sırada her sorunun önceliği (1/2/3) */
+  bookletPriorities?: Record<string, number[]> | null;
 }
 export interface StudentAnswer { questionNo: number; given: string; correct: string; status: string; score: number; maxPoints: number }
 export interface ReportStudent {

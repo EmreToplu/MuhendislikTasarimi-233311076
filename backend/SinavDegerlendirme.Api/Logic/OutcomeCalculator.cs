@@ -2,8 +2,10 @@ using SinavDegerlendirme.Api.Domain;
 
 namespace SinavDegerlendirme.Api.Logic;
 
-/// <summary>Bir çıktıya bağlı (onaylı) soru bağlantısı. SuccessRate: o sorunun doğru/başarı oranı (0–100).</summary>
-public record OutcomeQuestionInput(string Booklet, int QuestionNo, OutcomeRelation Relation, double Weight, double Points, double SuccessRate);
+/// <summary>Bir çıktıya bağlı (onaylı) soru bağlantısı. SuccessRate: o sorunun doğru/başarı oranı (0–100).
+/// Weight öncelikten hesaplanmış ağırlıktır (<see cref="OutcomeWeights.FromPriorities"/>); Priority: 1/2/3.</summary>
+public record OutcomeQuestionInput(string Booklet, int QuestionNo, OutcomeRelation Relation, double Weight, double Points, double SuccessRate,
+    int Priority = 1);
 
 public record OutcomeBookletInfo(string Booklet, int StudentCount);
 
@@ -11,7 +13,7 @@ public enum OutcomeStatus { Ok = 0, NotMeasured = 1, InsufficientData = 2 }
 
 /// <summary>Başarının nasıl hesaplandığını gösteren satır. WeightedPoints = soru puanı × ağırlık; Contribution = WeightedPoints × oran / 100.</summary>
 public record OutcomeContribution(string Booklet, int QuestionNo, int Relation, double Weight, double QuestionPoints,
-    double WeightedPoints, double Rate, double Contribution);
+    double WeightedPoints, double Rate, double Contribution, int Priority = 1);
 
 public record OutcomeCalcResult(double? SuccessRate, int MeasuringQuestionCount, double TotalPoints, int RelatedStudentCount,
     OutcomeStatus Status, List<OutcomeContribution> Rows);
@@ -54,7 +56,7 @@ public static class OutcomeCalculator
             }
             foreach (var l in g.OrderBy(l => l.QuestionNo))
                 rows.Add(new OutcomeContribution(l.Booklet, l.QuestionNo, (int)l.Relation, l.Weight, l.Points,
-                    Math.Round(l.Points * l.Weight, 3), Math.Round(l.SuccessRate, 1), Math.Round(l.Points * l.Weight * l.SuccessRate / 100.0, 3)));
+                    Math.Round(l.Points * l.Weight, 3), Math.Round(l.SuccessRate, 1), Math.Round(l.Points * l.Weight * l.SuccessRate / 100.0, 3), l.Priority));
         }
 
         if (rows.Count == 0) return new OutcomeCalcResult(null, 0, 0, 0, OutcomeStatus.NotMeasured, rows);

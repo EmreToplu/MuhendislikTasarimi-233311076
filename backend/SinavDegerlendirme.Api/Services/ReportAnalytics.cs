@@ -138,7 +138,8 @@ public static class ReportAnalytics
 
     // ------------------------------------------------------------------ öğrenci çıktı başarısı
 
-    /// <summary>Her öğrencinin çıktı başarısı: kendi kitapçığının soru–çıktı eşleştirmesi (QuestionOutcome) kullanılır.</summary>
+    /// <summary>Her öğrencinin çıktı başarısı: kendi kitapçığının soru–çıktı eşleştirmesi (QuestionOutcome) kullanılır.
+    /// [YZ] Soru öncelikten hesaplanan ağırlıkla sayılır (sınıf düzeyindeki OutcomeCalculator ile aynı ağırlık).</summary>
     public static List<ReportStudentDto> WithOutcomeScores(Exam exam, List<ReportStudentDto> students, Dictionary<int, LearningOutcome> outcomes)
     {
         var codeOf = outcomes.ToDictionary(o => o.Key, o => o.Value.Code);
@@ -146,6 +147,9 @@ public static class ReportAnalytics
             .GroupBy(q => q.Booklet)
             .ToDictionary(g => g.Key, g => g.Select(q => (q.QuestionNo, codeOf[q.LearningOutcomeId])).ToList());
         if (maps.Count == 0) return students;
+        var weights = new Dictionary<(string B, string Code, int Q), double>();
+        foreach (var q in exam.QuestionOutcomes.Where(q => codeOf.ContainsKey(q.LearningOutcomeId)))
+            weights.TryAdd((q.Booklet, codeOf[q.LearningOutcomeId], q.QuestionNo), q.Weight);
 
         var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
         return students.Select(s =>
@@ -155,7 +159,8 @@ public static class ReportAnalytics
                 ? ExamService.KeyFor(keys, s.Booklet).Booklet : "A";
             if (!maps.TryGetValue(letter, out var map)) return s;
             var answers = s.Answers.ToDictionary(a => a.QuestionNo, a => (a.Score, a.MaxPoints));
-            return s with { OutcomeScores = StudentOutcomes.Compute(answers, map) };
+            return s with { OutcomeScores = StudentOutcomes.Compute(answers, map,
+                (code, q) => weights.TryGetValue((letter, code, q), out var w) && w > 0 ? w : 1.0) };
         }).ToList();
     }
 

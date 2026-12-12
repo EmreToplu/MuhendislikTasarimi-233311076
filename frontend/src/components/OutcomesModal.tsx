@@ -87,6 +87,7 @@ export function OutcomesModal({ courseId, open, onClose }: { courseId: number; o
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-stone-500">
               <b className="font-semibold text-stone-800">{d.courseCode}</b> ders koduna kayıtlı; bölüm kataloğuyla aynıdır ve bu dersin bütün sınavlarında kullanılır.
+              {" "}Sorularla eşleştirme sınav girişinin 5. adımında öncelikle yapılır (1 en çok eşleşen, 2 ikinci, 3 diğer uyuşan).
             </p>
           </div>
 

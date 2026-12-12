@@ -310,9 +310,10 @@ public class AutoMatchService
                     if (id == null || !byId.TryGetValue(id.Value, out var q)) { unknownIds++; continue; }
                     if (found.Count == 0) continue;
                     if (items.ContainsKey(id.Value)) { duplicates++; continue; }
-                    // [YZ] found[0] = birincil, kalanlar ikincil
+                    // [YZ] kod sırası (en güçlü önce) → öncelik: ilk 1, ikinci 2, kalanlar 3; birincil = ilk kod
                     items[id.Value] = new AutoOutcomeItemDto(id.Value, q.Mappings, found.Select(o => o.Code).ToList(), reason, found.Select(o => o.Id).ToList(),
-                        found[0].Code, found.Skip(1).Select(o => o.Code).ToList(), reason, found[0].Id, found.Skip(1).Select(o => o.Id).ToList());
+                        found[0].Code, found.Skip(1).Select(o => o.Code).ToList(), reason, found[0].Id, found.Skip(1).Select(o => o.Id).ToList(),
+                        found.Select((_, i) => OutcomePriorities.FromOrder(i)).ToList());
                 }
             }
         }
@@ -368,12 +369,12 @@ public class AutoMatchService
     private static string OutcomePrompt(Exam exam, List<LearningOutcome> outcomes, IReadOnlyCollection<MasterQuestionDto> questions)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Sen bir üniversite ölçme-değerlendirme uzmanısın. Görev: her sınav sorusunu, dersin öğrenme çıktılarıyla (ÖÇ) eşleştir: bir BİRİNCİL (ana) çıktı ve gerekiyorsa İKİNCİL çıktılar.");
+        sb.AppendLine("Sen bir üniversite ölçme-değerlendirme uzmanısın. Görev: her sınav sorusunu, dersin öğrenme çıktılarıyla (ÖÇ) ÖNCELİK SIRASIYLA eşleştir.");
         sb.AppendLine("Kurallar:");
         sb.AppendLine($"- Aşağıdaki {questions.Count} sorunun HER BİRİ için tam olarak bir sonuç döndür (toplam {questions.Count} öğe); hiçbir soruyu atlama. master_question_id değerini aynen kullan.");
-        sb.AppendLine("- primary_lo: sorunun esas olarak ölçtüğü TEK ana çıktının kodu (zorunlu).");
-        sb.AppendLine("- secondary_los: soru ayrıca başka çıktıların bilgi/becerisini doğrudan gerektiriyorsa ikincil çıktı kodları; yoksa boş liste.");
-        sb.AppendLine("  Yalnızca uzaktan ilgili çıktıları EKLEME; ikincil kod, sorunun çözümünde gerçekten kullanılan bir kazanıma karşılık gelmeli. primary_lo burada tekrar etmesin.");
+        sb.AppendLine("- matched_lo_codes: sorunun ölçtüğü çıktı kodları, EN GÜÇLÜ ÖNCE (en az bir kod). İlk kod 1. öncelik olacak (soruyla en çok eşleşen çıktı), " +
+                      "ikinci kod 2. öncelik olacak (en çok uyuşan ikinci çıktı), diğerleri 3. öncelik olacak (diğer uyuşan çıktılar).");
+        sb.AppendLine("  Yalnızca uzaktan ilgili çıktıları EKLEME; ilk koddan sonraki her kod, sorunun çözümünde gerçekten kullanılan bir kazanıma karşılık gelmeli. Bir kodu tekrar yazma.");
         sb.AppendLine("- Kodlar yalnızca aşağıdaki listeden olabilir (yazımı birebir aynı).");
         sb.AppendLine("- rationale Türkçe, en fazla 1 kısa cümle (15 kelimeyi geçmesin): neden bu çıktı(lar).");
         sb.AppendLine();
@@ -398,19 +399,18 @@ public class AutoMatchService
                 ["properties"] = new JsonObject
                 {
                     ["master_question_id"] = new JsonObject { ["type"] = "INTEGER" },
-                    ["primary_lo"] = CodeEnum(),
-                    ["secondary_los"] = new JsonObject { ["type"] = "ARRAY", ["items"] = CodeEnum() },
+                    ["matched_lo_codes"] = new JsonObject { ["type"] = "ARRAY", ["items"] = CodeEnum() },
                     ["rationale"] = new JsonObject { ["type"] = "STRING" },
                 },
-                ["required"] = new JsonArray("master_question_id", "primary_lo", "secondary_los", "rationale"),
-                ["propertyOrdering"] = new JsonArray("master_question_id", "primary_lo", "secondary_los", "rationale"),
+                ["required"] = new JsonArray("master_question_id", "matched_lo_codes", "rationale"),
+                ["propertyOrdering"] = new JsonArray("master_question_id", "matched_lo_codes", "rationale"),
             },
         };
     }
 
     /// <summary>
-    /// Bir yanıt öğesini okur: soru kimliği, geçerli çıktılar (ilki birincil), gerekçe, listede olmayan kodlar.
-    /// Yeni biçim (primary_lo + secondary_los + rationale) ve eski biçim (matched_lo_codes + confidence_reason) okunur.
+    /// Bir yanıt öğesini okur: soru kimliği, geçerli çıktılar (en güçlü önce: ilki 1., ikincisi 2., kalanlar 3. öncelik), gerekçe,
+    /// listede olmayan kodlar. matched_lo_codes (+ rationale / confidence_reason) ve önceki primary_lo + secondary_los biçimi okunur.
     /// </summary>
     private static (int? Id, List<LearningOutcome> Found, string Reason, List<string> Bad) ReadItem(JsonNode? it, Dictionary<string, LearningOutcome> byCode)
     {
@@ -432,7 +432,7 @@ public class AutoMatchService
         }
         else
         {
-            // eski biçim: ilk kod birincil
+            // matched_lo_codes: en güçlü önce
             rawCodes.AddRange(Strs(it?["matched_lo_codes"]));
             if (rawCodes.Count == 0 && Str(it?["matched_lo_code"]) is { } one) rawCodes.Add(one);
         }

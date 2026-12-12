@@ -1,39 +1,68 @@
-// [YZ] 5. adım: soru–çıktı bağlantılarının istemci durumu ve ağırlık yardımcıları (sunucudaki OutcomeWeights ile aynı kural).
+// [YZ] 5. adım: soru–çıktı bağlantılarının istemci durumu ve öncelik yardımcıları.
+// Ağırlık istemcide tutulmaz: sunucu öncelikten hesaplar (OutcomeWeights.FromPriorities).
 import type { OutcomeLink } from "../../api/yzTypes";
+import type { Priority } from "../../lib/outcomePriority";
 
 export interface LinkMeta {
-  relation: 0 | 1;
-  /** null = varsayılan ağırlık (sunucu hesaplar) */
-  weight: number | null;
+  priority: Priority;
   source: 0 | 1 | 2;
   approved: boolean;
   rationale: string;
 }
+/** bir sorunun bağlantıları: çıktı id → bağlantı */
+export type LinkRow = Record<number, LinkMeta>;
 /** kitapçık → soru no → çıktı id → bağlantı */
-export type LinkMap = Record<string, Record<number, Record<number, LinkMeta>>>;
+export type LinkMap = Record<string, Record<number, LinkRow>>;
 
-export const manualLink = (): LinkMeta => ({ relation: 0, weight: null, source: 0, approved: true, rationale: "" });
+export const manualLink = (priority: Priority): LinkMeta => ({ priority, source: 0, approved: true, rationale: "" });
 
-/** Birincil+ikincil varsa birincil toplam 0,7 / ikincil 0,3; yalnız biri varsa eşit. */
-export function defaultWeights(relations: number[]): number[] {
-  const n = relations.length;
-  const p = relations.filter((r) => r === 0).length;
-  const s = n - p;
-  return relations.map((r) => (p === 0 || s === 0 ? 1 / n : r === 0 ? 0.7 / p : 0.3 / s));
+/** Soruda boş olan en küçük öncelik (1 yoksa 1, 2 yoksa 2, ikisi de varsa 3). */
+export function freePriority(row: LinkRow): Priority {
+  const used = new Set(Object.values(row).map((l) => l.priority));
+  return !used.has(1) ? 1 : !used.has(2) ? 2 : 3;
 }
 
-/** Bir sorudaki bağlantıların geçerli ağırlıkları (sunucunun normalize edeceği değerlerin aynısı). */
-export function effectiveWeights(links: LinkMeta[]): number[] {
-  if (links.length === 0) return [];
-  if (links.some((l) => l.weight == null || l.weight < 0)) return defaultWeights(links.map((l) => l.relation));
-  const sum = links.reduce((a, l) => a + (l.weight as number), 0);
-  return sum <= 1e-9 ? defaultWeights(links.map((l) => l.relation)) : links.map((l) => (l.weight as number) / sum);
+/** Elle değişiklik: YZ önerisi düzenlenirse "YZ düzenlendi" ve kabul edilmiş sayılır. */
+const touched = (l: LinkMeta, p: Priority): LinkMeta => ({ ...l, priority: p, approved: true, source: l.source === 1 ? 2 : l.source });
+
+/**
+ * Çıktıyı doğrudan bir önceliğe koyar. 1 ya da 2 başka bir çıktıda doluysa o çıktı bir alt önceliğe kayar (1 → 2, 2 → 3),
+ * kayan çıktı da yerini doldurursa zincir devam eder.
+ */
+export function assign(row: LinkRow, id: number, p: Priority): LinkRow {
+  const next: LinkRow = { ...row };
+  let cur: number | undefined = id;
+  let level: Priority = p;
+  while (cur != null) {
+    const holder: number | undefined = level < 3
+      ? Object.keys(next).map(Number).find((k) => k !== cur && next[k].priority === level)
+      : undefined;
+    next[cur] = next[cur] ? touched(next[cur], level) : manualLink(level);
+    if (holder == null) break;
+    cur = holder;
+    level = (level + 1) as Priority;
+  }
+  return next;
 }
 
-export const resetWeights = (m: Record<number, LinkMeta>) => {
-  for (const l of Object.values(m)) l.weight = null;
-};
+/** Tıklama döngüsü: yoksa en küçük boş öncelik; varsa bir sonraki öncelik (1 → 2 → 3 → kaldır). */
+export function cycle(row: LinkRow, id: number): LinkRow {
+  const l = row[id];
+  if (!l) return assign(row, id, freePriority(row));
+  if (l.priority === 3) return remove(row, id);
+  return assign(row, id, (l.priority + 1) as Priority);
+}
+
+export function remove(row: LinkRow, id: number): LinkRow {
+  const next = { ...row };
+  delete next[id];
+  return next;
+}
+
+/** Bağlantılar öncelik sırasıyla (1, 2, 3; eşitlerde çıktı sırası korunur). */
+export const ordered = (row: LinkRow, order: number[]) =>
+  order.filter((id) => row[id]).sort((a, b) => row[a].priority - row[b].priority);
 
 export function toDto(id: number, l: LinkMeta): OutcomeLink {
-  return { outcomeId: id, relation: l.relation, weight: l.weight, rationale: l.rationale, source: l.source, approved: l.approved };
+  return { outcomeId: id, relation: l.priority === 1 ? 0 : 1, weight: null, priority: l.priority, rationale: l.rationale, source: l.source, approved: l.approved };
 }

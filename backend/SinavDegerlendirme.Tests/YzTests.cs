@@ -12,45 +12,106 @@ namespace SinavDegerlendirme.Tests;
 
 public class OutcomeWeightsTests
 {
+    // [YZ] Ağırlıklar öncelikten hesaplanır (eski ilişki/ağırlık varsayılanları yerine)
+    [Fact]
+    public void Yalniz_1_oncelik_tam_agirlik()
+    {
+        Assert.Equal(new[] { 1.0 }, OutcomeWeights.FromPriorities(new[] { 1 }));
+        Assert.Empty(OutcomeWeights.FromPriorities(Array.Empty<int>()));
+    }
+
+    [Fact]
+    public void Bir_ve_iki_06_04()
+    {
+        var w = OutcomeWeights.FromPriorities(new[] { 2, 1 });
+        Assert.Equal(0.4, w[0], 4);
+        Assert.Equal(0.6, w[1], 4);
+    }
+
+    [Fact]
+    public void Bir_ve_ucler_07_03_ucler_esit()
+    {
+        var w = OutcomeWeights.FromPriorities(new[] { 1, 3, 3 });
+        Assert.Equal(0.7, w[0], 4);
+        Assert.Equal(0.15, w[1], 4);
+        Assert.Equal(0.15, w[2], 4);
+        Assert.Equal(new[] { 0.7, 0.3 }, OutcomeWeights.FromPriorities(new[] { 1, 3 }));
+    }
+
+    [Fact]
+    public void Bir_iki_ucler_05_03_02()
+    {
+        var w = OutcomeWeights.FromPriorities(new[] { 3, 1, 2, 3 });
+        Assert.Equal(0.1, w[0], 4);
+        Assert.Equal(0.5, w[1], 4);
+        Assert.Equal(0.3, w[2], 4);
+        Assert.Equal(0.1, w[3], 4);
+        Assert.Equal(1.0, w.Sum(), 9);
+    }
+
+    [Fact]
+    public void Bir_yoksa_oncelikler_yukari_kayar()
+    {
+        Assert.Equal(new[] { 0.6, 0.4 }, OutcomeWeights.FromPriorities(new[] { 2, 3 }));
+        Assert.Equal(new[] { 1.0 }, OutcomeWeights.FromPriorities(new[] { 3 }));
+        var w = OutcomeWeights.FromPriorities(new[] { 3, 3, 3 });
+        Assert.All(w, x => Assert.InRange(x, 0.333, 0.334));
+        Assert.Equal(1.0, w.Sum(), 9);
+        var w2 = OutcomeWeights.FromPriorities(new[] { 2, 3, 3 });   // → 1 + 2'ler: 0,6 / 0,2 / 0,2
+        Assert.Equal(0.6, w2[0], 4);
+        Assert.Equal(0.2, w2[1], 4);
+    }
+}
+
+public class OutcomePriorityTests
+{
     private static readonly OutcomeRelation P = OutcomeRelation.Primary, S = OutcomeRelation.Secondary;
 
     [Fact]
-    public void Yalniz_birincil_varsa_esit_dagitilir()
+    public void Eski_veri_donusumu_birincillerden_en_agir_1_sonraki_2_digerleri_3()
     {
-        var w = OutcomeWeights.Defaults(new[] { P, P, P });
-        Assert.Equal(1.0, w.Sum(), 6);
-        Assert.All(w, x => Assert.InRange(x, 0.33, 0.34));
-        Assert.Equal(new[] { 1.0 }, OutcomeWeights.Defaults(new[] { P }));
+        // birincil 0,35 / birincil 0,35 / ikincil 0,3 → ilk birincil 1, ikinci birincil 2, ikincil 3
+        Assert.Equal(new[] { 1, 2, 3 }, OutcomePriorities.FromLegacy(new[] { (P, 0.35), (P, 0.35), (S, 0.3) }));
+        // birincil 0,7 / ikincil 0,1 / ikincil 0,2 → en ağır ikincil 2
+        Assert.Equal(new[] { 1, 3, 2 }, OutcomePriorities.FromLegacy(new[] { (P, 0.7), (S, 0.1), (S, 0.2) }));
+        // ağırlığı daha yüksek birincil 1 olur
+        Assert.Equal(new[] { 2, 1 }, OutcomePriorities.FromLegacy(new[] { (P, 0.2), (P, 0.8) }));
+        // birincil yoksa en ağır ikincil 1
+        Assert.Equal(new[] { 2, 1, 3 }, OutcomePriorities.FromLegacy(new[] { (S, 0.3), (S, 0.5), (S, 0.2) }));
+        Assert.Empty(OutcomePriorities.FromLegacy(Array.Empty<(OutcomeRelation, double)>()));
     }
 
     [Fact]
-    public void Birincil_ve_ikincil_varsa_birincil_07_ikincil_03()
+    public void Oncelik_dogrulamasi()
     {
-        var w = OutcomeWeights.Defaults(new[] { P, S, S });
-        Assert.Equal(0.7, w[0], 4);
-        Assert.Equal(0.15, w[1], 4);
-        Assert.Equal(1.0, w.Sum(), 6);
-        var w2 = OutcomeWeights.Defaults(new[] { P, P, S });
-        Assert.Equal(0.35, w2[0], 4);
-        Assert.Equal(0.3, w2[2], 4);
+        Assert.Null(OutcomePriorities.Validate(new[] { 1, 2, 3, 3 }));
+        Assert.NotNull(OutcomePriorities.Validate(new[] { 1, 1 }));
+        Assert.NotNull(OutcomePriorities.Validate(new[] { 1, 2, 2 }));
+        Assert.NotNull(OutcomePriorities.Validate(new[] { 0 }));
+        Assert.NotNull(OutcomePriorities.Validate(new[] { 4 }));
     }
 
     [Fact]
-    public void Kullanici_agirliklari_normalize_edilir_eksik_veya_gecersizse_varsayilan()
+    public void Yz_kod_sirasi_oncelige_cevrilir()
     {
-        var w = OutcomeWeights.Resolve(new[] { P, S }, new double?[] { 3, 1 });
-        Assert.Equal(0.75, w[0], 4);
-        Assert.Equal(1.0, w.Sum(), 6);
-        Assert.Equal(0.7, OutcomeWeights.Resolve(new[] { P, S }, new double?[] { null, 0.5 })[0], 4);
-        Assert.Equal(0.7, OutcomeWeights.Resolve(new[] { P, S }, new double?[] { 0, 0 })[0], 4);
-        Assert.Equal(0.7, OutcomeWeights.Resolve(new[] { P, S }, new double?[] { -1, 2 })[0], 4);
+        Assert.Equal(new[] { 1, 2, 3, 3 }, Enumerable.Range(0, 4).Select(OutcomePriorities.FromOrder).ToArray());
+        Assert.Equal(OutcomeRelation.Primary, OutcomePriorities.RelationOf(1));
+        Assert.Equal(OutcomeRelation.Secondary, OutcomePriorities.RelationOf(2));
+        Assert.Equal(OutcomeRelation.Secondary, OutcomePriorities.RelationOf(3));
     }
 
     [Fact]
-    public void Yuvarlama_toplami_tam_1_yapar()
+    public void Normalize_fazla_1_ve_2_alt_onceligine_iner()
     {
-        var w = OutcomeWeights.Resolve(new[] { P, P, P }, new double?[] { 1, 1, 1 });
-        Assert.Equal(1.0, w.Sum(), 9);
+        Assert.Equal(new[] { 1, 2, 3, 3 }, OutcomePriorities.Normalize(new[] { 1, 1, 2, 3 }));
+        Assert.Equal(new[] { 1, 2, 3 }, OutcomePriorities.Normalize(new[] { 1, 2, 2 }));
+    }
+
+    [Fact]
+    public void Soru_listesi_oncelikli_yazilir()
+    {
+        Assert.Equal("1(1), 5(2), 9(3)", OutcomePriorities.QuestionList(new[] { 1, 5, 9 }, new[] { 1, 2, 3 }));
+        Assert.Equal("1, 5", OutcomePriorities.QuestionList(new[] { 1, 5 }, null));
     }
 }
 
@@ -71,6 +132,25 @@ public class OutcomeCalculatorTests
         Assert.Equal(OutcomeStatus.Ok, r.Status);
         Assert.Equal(2, r.Rows.Count);
         Assert.Equal(Math.Round(10 * 0.3 * 40 / 100, 3), r.Rows[1].Contribution);
+    }
+
+    [Fact]
+    public void Oncelikten_gelen_agirliklarla_sonuc()
+    {
+        // S1 (10 puan, %50): ÖÇ1 1. öncelik, ÖÇ2 2. öncelik → 0,6 / 0,4. S2 (10 puan, %100): ÖÇ1 tek → 1,0
+        var w1 = OutcomeWeights.FromPriorities(new[] { 1, 2 });
+        var oc1 = OutcomeCalculator.Calculate(new[]
+        {
+            new OutcomeQuestionInput("A", 1, OutcomeRelation.Primary, w1[0], 10, 50, 1),
+            new OutcomeQuestionInput("A", 2, OutcomeRelation.Primary, 1.0, 10, 100, 1),
+        }, A30);
+        // (10*0,6*50 + 10*1*100) / (6 + 10) = 1300/16 = 81,25
+        Assert.Equal(Math.Round(1300.0 / 16, 1), oc1.SuccessRate);
+        Assert.Equal(16, oc1.TotalPoints);
+        var oc2 = OutcomeCalculator.Calculate(new[] { new OutcomeQuestionInput("A", 1, OutcomeRelation.Secondary, w1[1], 10, 50, 2) }, A30);
+        Assert.Equal(50, oc2.SuccessRate);
+        Assert.Equal(4, oc2.TotalPoints);
+        Assert.Equal(2, oc2.Rows[0].Priority);
     }
 
     [Fact]
@@ -557,7 +637,7 @@ public class YzSemaTests
         {
             (typeof(Course), new[] { "Credit", "Ects", "CurriculumSemester", "OutcomeThreshold" }),
             (typeof(LearningOutcome), new[] { "Version", "ValidFrom", "IsActive" }),
-            (typeof(QuestionOutcome), new[] { "Relation", "Weight", "Rationale", "Source", "ApprovedByUserId", "ApprovedAt" }),
+            (typeof(QuestionOutcome), new[] { "Priority", "Relation", "Weight", "Rationale", "Source", "ApprovedByUserId", "ApprovedAt" }),
             (typeof(Exam), new[] { "AnswerKeyAiSourced", "AnswerKeyApprovedAt", "AnswerKeyApprovedBy", "InstructorEvaluation" }),
             (typeof(SystemSettings), new[] { "OutcomeThreshold", "AiEnabled" }),
         };

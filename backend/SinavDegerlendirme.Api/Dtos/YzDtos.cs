@@ -5,8 +5,12 @@ namespace SinavDegerlendirme.Api.Dtos;
 // [YZ] Bologna sürümleme, soru–çıktı eşleştirmesi, YZ cevap anahtarı, öneriler, YZ ayarları.
 
 // ---------------------------------------------------------------- Soru–çıktı eşleştirmesi
-/// <summary>Relation: 0 birincil, 1 ikincil. Weight null ise sunucu varsayılanı uygular. Source: 0 elle, 1 YZ, 2 YZ düzenlendi. Approved: öneri kabul edildi mi.</summary>
-public record OutcomeLinkDto(int OutcomeId, int Relation, double? Weight, string? Rationale, int Source, bool Approved);
+/// <summary>
+/// Priority: 1 en çok eşleşen (soruda en fazla bir), 2 ikinci (en fazla bir), 3 diğer. Weight yanıtta öncelikten hesaplanan ağırlıktır;
+/// istekte yok sayılır. Priority verilmezse (eski istemci) ilişki türü + ağırlıktan türetilir. Relation: 0 birincil (öncelik 1), 1 ikincil.
+/// Source: 0 elle, 1 YZ, 2 YZ düzenlendi. Approved: öneri kabul edildi mi.
+/// </summary>
+public record OutcomeLinkDto(int OutcomeId, int Relation, double? Weight, string? Rationale, int Source, bool Approved, int? Priority = null);
 
 /// <summary>Eski (pasif) çıktı sürümüne bağlı eşleştirme özeti; 5. adımda yalnızca bilgi olarak gösterilir.</summary>
 public record RetiredLinkDto(string Code, int Version, string Booklet, int[] Questions);

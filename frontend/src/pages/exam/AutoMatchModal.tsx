@@ -6,6 +6,7 @@ import { useToast } from "../../components/feedback";
 import { Alert, ErrorDetails as ErrorBox } from "../../components/ui";
 import { AiDisclaimer } from "../../components/yz";
 import { AiModelNote, AiWaiting, formatElapsed, useElapsed } from "../../components/ai";
+import { asPriority, priorityStyle, PRIORITY_TITLE } from "../../lib/outcomePriority";
 
 /**
  * "Sınav ile Otomatik Eşleştir" penceresi — 3 adım:
@@ -230,6 +231,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
 
   const canGo2to3 = unresolved.length === 0;
   const outcomeCodeCount = (code: string) => result?.items.filter((i) => i.matched_lo_codes.includes(code)).length ?? 0;
+  const firstCount = (code: string) => result?.items.filter((i) => i.matched_lo_codes[0] === code).length ?? 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -515,10 +517,17 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                   <div className="flex flex-wrap gap-2">
                     {outcomes.map((o) => (
                       <span key={o.id} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 py-1 text-xs">
-                        <b className="text-orange-700">{o.code}</b><span className="tabular-nums text-stone-500">{outcomeCodeCount(o.code)} soru</span>
+                        <b className="text-orange-700">{o.code}</b><span className="tabular-nums text-stone-500">{outcomeCodeCount(o.code)} soru{firstCount(o.code) > 0 && ` · ${firstCount(o.code)}× 1. öncelik`}</span>
                       </span>
                     ))}
                   </div>
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500">
+                    {([1, 2, 3] as const).map((p) => (
+                      <span key={p} className="inline-flex items-center gap-1">
+                        <span className="inline-block h-3 w-3 rounded-sm border" style={priorityStyle(p)} />{PRIORITY_TITLE[p]}
+                      </span>
+                    ))}
+                  </p>
                   <div className="max-h-80 overflow-y-auto rounded-xl border border-stone-200">
                     <table className="w-full text-sm">
                       <thead className="sticky top-0 bg-stone-50 text-left text-xs text-stone-500">
@@ -532,7 +541,11 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                             </td>
                             <td className="px-2 py-2">
                               <div className="flex flex-wrap gap-1">
-                                {it.matched_lo_codes.map((c, ci) => <span key={c} title={ci === 0 ? "Birincil" : "İkincil"} className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${ci === 0 ? "bg-orange-500 text-white" : "border border-orange-400 bg-white text-orange-700"}`}>{c}</span>)}
+                                {it.matched_lo_codes.map((c, ci) => {
+                                  // [YZ] kod sırası → öncelik (ilk 1, ikinci 2, kalanlar 3)
+                                  const p = asPriority(it.priorities?.[ci] ?? ci + 1);
+                                  return <span key={c} title={PRIORITY_TITLE[p]} style={priorityStyle(p)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-semibold">{c}<span className="text-[10px] opacity-70">{p}</span></span>;
+                                })}
                               </div>
                             </td>
                             <td className="px-2 py-2 pr-4 text-xs text-stone-600">{it.confidence_reason}</td>

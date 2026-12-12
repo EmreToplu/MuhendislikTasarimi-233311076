@@ -139,15 +139,23 @@ public static class ReportBuilders
                     x == null ? F.Missing : x.StudentCount.ToString(), F.Num(o.SuccessRate, 1), x?.Status ?? F.Missing,
                 };
             }).ToList(), new[] { false, false, false, true, true, true, true, false });
+        yield return new ParagraphBlock("Sorular sütununda parantez içindeki sayı sorunun o çıktı için önceliğidir: 1 = en çok eşleşen çıktı, " +
+            "2 = en çok uyuşan ikinci çıktı, 3 = diğer uyuşan çıktılar. Ağırlıklar öncelikten hesaplanır.", Muted: true);
         yield return new BarChartBlock("Öğrenme çıktısı başarısı (%)",
             r.Outcomes.Select(o => new BarItem(o.Code, o.SuccessRate, F.Percent(o.SuccessRate), o.SuccessRate < 40)).ToList(), 100);
     }
 
-    /// <summary>Ekrandaki "Sorular: A: 1, 5 · B: 3, 9" metni.</summary>
-    private static string OutcomeQuestions(ReportDto r, OutcomeStatDto o) =>
-        r.Booklets.Count > 1 && o.BookletQuestions is { Count: > 0 }
-            ? string.Join("  ·  ", o.BookletQuestions.OrderBy(k => k.Key).Select(kv => $"{kv.Key}: {string.Join(", ", kv.Value)}"))
-            : string.Join(", ", o.Questions);
+    /// <summary>[YZ] Soru listesi, parantez içinde öncelik: "1(1), 5(2), 9(3)"; çok kitapçıkta "A: 1(1), 5(2) · B: 3(1)".</summary>
+    internal static string OutcomeQuestions(ReportDto r, OutcomeStatDto o) => OutcomeQuestions(r.Booklets.Count, o);
+
+    internal static string OutcomeQuestions(int bookletCount, OutcomeStatDto o)
+    {
+        int[]? Pri(string b) => o.BookletPriorities != null && o.BookletPriorities.TryGetValue(b, out var p) ? p : null;
+        if (bookletCount > 1 && o.BookletQuestions is { Count: > 0 })
+            return string.Join("  ·  ", o.BookletQuestions.OrderBy(k => k.Key).Select(kv => $"{kv.Key}: {OutcomePriorities.QuestionList(kv.Value, Pri(kv.Key))}"));
+        var first = o.BookletQuestions?.FirstOrDefault(kv => kv.Value.SequenceEqual(o.Questions)).Key;
+        return OutcomePriorities.QuestionList(o.Questions, first == null ? null : Pri(first));
+    }
 
     // ------------------------------------------------------------------ 1) Sınav raporu
 
