@@ -8,6 +8,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
 import { errorText, useToast } from "../components/feedback";
 import { courseRoleLabel, examTypeLabel, fmt, roleLabel, semesterLabel } from "../lib/labels";
+import { reportStatusLabel } from "../components/ReportFlow"; // [RAPOR]
 import DepartmentReportSection from "../components/DepartmentReportSection"; // [RAPOR2]
 
 const EXAMS = ["Vize", "Final", "Butunleme"] as const;
@@ -263,12 +264,20 @@ function Tile({ label, value, sub, warn }: { label: string; value: React.ReactNo
   );
 }
 
-/** Sınav durumu yalnızca renkle: gri girilmedi, sarı başlandı (tamamlanmadı), yeşil tamamlandı. */
+/** Sınav durumu: gri girilmedi, sarı başlandı (tamamlanmadı), yeşil tamamlandı. [RAPOR] Tamamlanmış sınavda rapor durumu da yazılır; Taslak raporun bağlantısı verilmez. */
 function ExamBadge({ type, exam }: { type: (typeof EXAMS)[number]; exam?: DeptCourse["exams"][number] }) {
   const name = examTypeLabel[type];
   if (!exam) return <span className="badge bg-stone-100 text-stone-500" title="Henüz girilmedi">{name}</span>;
-  if (exam.isCompleted)
-    return <span className="badge bg-emerald-100 text-emerald-800" title={`Tamamlandı · ${exam.studentCount} öğrenci${exam.average !== null ? ` · ortalama ${fmt(exam.average)}` : ""}`}>{name}</span>;
+  if (exam.isCompleted) {
+    const st = exam.reportStatus ?? "Draft";
+    const info = `Tamamlandı · ${exam.studentCount} öğrenci${exam.average !== null ? ` · ortalama ${fmt(exam.average)}` : ""}`;
+    if (!(exam.canOpenReport ?? st !== "Draft"))
+      return <span className="badge bg-stone-100 text-stone-600 ring-1 ring-emerald-200" title={`${info} · Rapor gönderilmedi`}>{name} · {reportStatusLabel.Draft}</span>;
+    return (
+      <Link to={`/sinav/${exam.examId}/rapor`} className={`badge hover:underline ${st === "RevisionRequested" ? "bg-orange-100 text-orange-800" : st === "Draft" ? "bg-stone-100 text-stone-600 ring-1 ring-emerald-200" : "bg-emerald-100 text-emerald-800"}`}
+        title={`${info} · Rapor: ${reportStatusLabel[st]}`}>{name} · {reportStatusLabel[st]}</Link>
+    );
+  }
   return <span className="badge bg-amber-100 text-amber-800" title="Sınav girişi başladı, tamamlanmadı">{name}</span>;
 }
 

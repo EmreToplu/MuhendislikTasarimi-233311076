@@ -15,7 +15,8 @@ public class TermGuard
     public const string ClosedCode = "TERM_CLOSED";
 
     private readonly AppDbContext _db;
-    public TermGuard(AppDbContext db) => _db = db;
+    private readonly IHttpContextAccessor? _http;
+    public TermGuard(AppDbContext db, IHttpContextAccessor? http = null) { _db = db; _http = http; }
 
     /// <summary>Dersin dönemi (yıl, yarıyıl, bölüm) kapalı ya da arşivliyse 409. Kaydı olmayan dönem açıktır.</summary>
     public async Task EnsureWritableAsync(int courseId)
@@ -26,7 +27,41 @@ public class TermGuard
         var term = await _db.AcademicTerms.AsNoTracking().FirstOrDefaultAsync(t =>
             t.Year == course.AcademicYear && t.Semester == course.Semester && t.DepartmentId == course.DepartmentId);
         if (term == null || AccessRules.IsTermWritable(term.Status)) return;
-        throw Closed(term);
+        throw new ApiException(409, MessageFor(term.Status, await CurrentRoleAsync())) { Code = ClosedCode };
+    }
+
+    /// <summary>
+    /// [ROLLER] Kapalı dönem iletisi (tek yer). Dönemleri yalnızca Dekanlık açar/kapatır/arşivler (Dekanlık &gt; Dönemler):
+    /// öğretim elemanı/yardımcı dersin bölüm başkanından, bölüm başkanı Dekanlıktan açtırmalıdır. Arşivden geri dönüş yoktur.
+    /// </summary>
+    public static string MessageFor(TermStatus status, UserRole? role)
+    {
+        if (status == TermStatus.Archived)
+            return "Bu dersin dönemi arşivlenmiştir; değişiklik yapılamaz, yalnızca görüntülenebilir.";
+        return role switch
+        {
+            UserRole.Dean => "Bu dönem kapalı. Değişiklik için önce dönemi açın.",
+            UserRole.DepartmentHead => "Bu dönem kapalı. Değişiklik için dekanlıktan dönemin açılmasını isteyin.",
+            _ => "Bu dersin dönemi kapalı. Değişiklik yapabilmek için dersin bölüm başkanından dönemi açtırmasını isteyin.",
+        };
+    }
+
+    /// <summary>Oturumdaki kullanıcının veritabanındaki rolü (oturum yoksa null).</summary>
+    private async Task<UserRole?> CurrentRoleAsync()
+    {
+        var principal = _http?.HttpContext?.User;
+        if (principal?.Identity?.IsAuthenticated != true) return null;
+        int id;
+        try { id = principal.UserId(); } catch { return null; }
+        return await _db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => (UserRole?)u.Role).FirstOrDefaultAsync();
+    }
+
+    /// <summary>Dersin dönemi kapalı/arşivli mi (okuma; arayüz bilgi kutusu için).</summary>
+    public async Task<bool> IsClosedAsync(Course course)
+    {
+        var term = await _db.AcademicTerms.AsNoTracking().FirstOrDefaultAsync(t =>
+            t.Year == course.AcademicYear && t.Semester == course.Semester && t.DepartmentId == course.DepartmentId);
+        return term != null && !AccessRules.IsTermWritable(term.Status);
     }
 
     /// <summary>Yeni ders yalnızca bölümünde açık döneme eklenebilir (kayıt yoksa dönem açıktır).</summary>

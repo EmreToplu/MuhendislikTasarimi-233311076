@@ -10,7 +10,7 @@ using SinavDegerlendirme.Api.Services;
 namespace SinavDegerlendirme.Api.Controllers;
 
 /// <summary>
-/// [ROLLER] Yardımcı öğretim elemanı: yalnızca dersin sorumlusu atar ve yetkisini kaldırır.
+/// [ROLLER] Yardımcı öğretim elemanı: dersin sorumlu öğretim elemanı ya da bölüm başkanı atar ve yetkisini kaldırır.
 /// Yardımcı sınav, puanlama, eşleştirme ve rapor işlemlerini yapar; başka yardımcı atayamaz, ders bilgilerini değiştiremez.
 /// </summary>
 [ApiController]
@@ -21,9 +21,11 @@ public class AssistantsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly CourseAccessService _access;
     private readonly AuditService _audit;
+    private readonly TermGuard _terms;
 
-    public AssistantsController(AppDbContext db, CourseAccessService access, AuditService audit)
+    public AssistantsController(AppDbContext db, CourseAccessService access, AuditService audit, TermGuard terms)
     {
+        _terms = terms;
         _db = db;
         _access = access;
         _audit = audit;
@@ -44,18 +46,18 @@ public class AssistantsController : ControllerBase
             r.AssignedByUserId != null ? assigners.GetValueOrDefault(r.AssignedByUserId.Value) : null)).ToList();
     }
 
-    /// <summary>Yardımcı olarak atanabilecek kullanıcıları arar (ad, e-posta, personel no): aktif, yönetici olmayan, derste henüz yer almayan.</summary>
-    /// <summary>Yardımcıyı yalnızca dersin bölümünün başkanı atar ya da kaldırır.</summary>
+    /// <summary>Yardımcıyı dersin sorumlu öğretim elemanı ya da dersin bölümünün başkanı atar / kaldırır.</summary>
     private async Task<(Course Course, Subject Actor)> EnsureCanManageAsync(int courseId)
     {
         var course = await _access.GetCourseForViewAsync(User, courseId);
         var actor = (await _access.GetSubjectAsync(User))!.Value;
         var scope = (await _access.GetScopeAsync(courseId, actor.UserId))!.Value;
         if (!AccessRules.CanManageAssistants(actor, scope))
-            throw ApiException.Forbidden("Derse yardımcıyı bölüm başkanı atar (Bölüm Yönetimi > Dersler).");
+            throw ApiException.Forbidden("Derse yardımcıyı dersin sorumlu öğretim elemanı ya da bölüm başkanı atar.");
         return (course, actor);
     }
 
+    /// <summary>Yardımcı olarak atanabilecek hesapları arar (ad, e-posta, personel no): aktif Yardımcı hesapları, derste henüz yer almayanlar.</summary>
     [HttpGet("candidates")]
     public async Task<List<AssistantCandidateDto>> Candidates(int courseId, [FromQuery] string? q)
     {
@@ -63,6 +65,7 @@ public class AssistantsController : ControllerBase
         var me = await _access.GetSubjectAsync(User);
         var inCourse = _db.CourseInstructors.Where(ci => ci.CourseId == courseId).Select(ci => ci.UserId);
         var courseDeptId = await _db.Courses.Where(c => c.Id == courseId).Select(c => c.DepartmentId).FirstOrDefaultAsync();
+        courseDeptId ??= me!.Value.DepartmentId;   // dersin bölümü yoksa atayan kişinin bölümü
         // Yardımcı olarak yalnızca Yardımcı Öğretim Elemanı hesapları (bölüm başkanı tarafından açılır) seçilebilir.
         var query = _db.Users.Where(u => u.IsActive && u.Role == UserRole.Assistant && !inCourse.Contains(u.Id)
                                          && (courseDeptId == null || u.DepartmentId == courseDeptId)
@@ -80,6 +83,7 @@ public class AssistantsController : ControllerBase
     public async Task<AssistantDto> Add(int courseId, AddAssistantRequest req)
     {
         var (course, actor) = await EnsureCanManageAsync(courseId);
+        await _terms.EnsureWritableAsync(courseId);   // [ROLLER] kapalı/arşivli dönemde atama yapılamaz
         var scope = (await _access.GetScopeAsync(courseId, actor.UserId))!.Value;
         var target = await _db.Users.FirstOrDefaultAsync(u => u.Id == req.UserId) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         var current = await _db.CourseInstructors.Where(ci => ci.CourseId == courseId && ci.UserId == target.Id)
@@ -101,6 +105,7 @@ public class AssistantsController : ControllerBase
     public async Task<IActionResult> Remove(int courseId, int userId)
     {
         var (course, _) = await EnsureCanManageAsync(courseId);
+        await _terms.EnsureWritableAsync(courseId);
         var ci = await _db.CourseInstructors.Include(x => x.User)
                      .FirstOrDefaultAsync(x => x.CourseId == courseId && x.UserId == userId && x.Role == CourseRole.Assistant)
                  ?? throw ApiException.NotFound("Bu kullanıcı dersin yardımcısı değil.");

@@ -1,16 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePageTour } from "../components/Tour";
 import { Link, useParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
-import { api } from "../api/client";
-import { OutcomeSection, SuggestionsSection } from "./report/YzSections";
-import { AiDisclaimer, AI_DISABLED_TEXT } from "../components/yz";
-import type { ExamAnalysis, QuestionStat, Report, ReportStudent } from "../api/types";
-import { useToast } from "../components/feedback";
-import { Alert, ErrorDetails, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
+import { api, ApiError } from "../api/client";
+import { EvaluationSection, OutcomeSection, SuggestionsSection } from "./report/YzSections";
+import type { QuestionStat, Report, ReportStudent } from "../api/types";
+import { Alert, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
+import { ReportFlowPanel } from "../components/ReportFlow"; // [RAPOR]
 import { GradeHistoryModal, HistoryButton } from "../components/GradeHistory"; // [SINAV]
-import { AiModelNote, AiWaiting } from "../components/ai";
 import { examHeading, fmt, methodLabel } from "../lib/labels";
 import { ClassSummaryTiles, DownloadMenu, ExemplarCard, ItemAnalysisCard, LetterDistribution, StudentOutcomeLine } from "./report/ReportExtras"; // [RAPOR]
 
@@ -41,7 +39,17 @@ export default function ReportPage() {
   const missing = useMemo(() => new Set(isAll ? r?.allMissing ?? [] : []), [isAll, r]);
 
   if (report.isLoading) return <Spinner />;
-  if (report.error) return <ErrorText error={report.error} />;
+  if (report.error) {
+    // [RAPOR] Başkan/dekan: rapor henüz gönderilmedi
+    if (report.error instanceof ApiError && report.error.code === "REPORT_NOT_SUBMITTED")
+      return (
+        <div className="space-y-4">
+          <Link to="/" className="inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900"><span aria-hidden>←</span> Geri dön</Link>
+          <Alert kind="warning">{report.error.message}</Alert>
+        </div>
+      );
+    return <ErrorText error={report.error} />;
+  }
   const e = r!.exam;
   const isMc = e.method !== "OpenEnded"; // [SINAV] karma de optik (ÇS) bölümü içerir
   const isMixed = e.method === "Mixed";
@@ -71,6 +79,8 @@ export default function ReportPage() {
           <h1>{examHeading(e)} Sonuç Raporu</h1>
           <p className="mt-1 text-sm text-stone-500">{e.courseCode} · {e.courseName} · {e.academicYear} · {methodLabel[e.method]} · {e.questionCount} soru</p>
         </div>
+        <div className="flex flex-col items-end gap-3">
+        {r!.flow && <ReportFlowPanel examId={e.id} flow={r!.flow} />}
         <div data-tour="rapor-islemler" className="no-print flex gap-2">
           <button className="btn-outline" onClick={() => window.print()}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
@@ -79,6 +89,7 @@ export default function ReportPage() {
             Yazdır
           </button>
           <DownloadMenu r={r!} />
+        </div>
         </div>
       </div>
 
@@ -96,7 +107,7 @@ export default function ReportPage() {
       {r!.class && <ClassSummaryTiles c={r!.class} />}
 
       {/* Yapay zekâ ile kısa sınav analizi */}
-      <div data-tour="rapor-analiz"><AnalysisCard examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} canWrite={r!.canWrite ?? true} /></div>
+      <div data-tour="rapor-analiz"><EvaluationSection examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} canWrite={r!.canWrite ?? true} /></div>
 
       {/* [RAPOR] harf notu ve başarı dağılımı */}
       {r!.class && <LetterDistribution c={r!.class} />}
@@ -165,119 +176,6 @@ export default function ReportPage() {
       <StudentCompare students={r!.students} selected={compare} onChange={setCompare} mc={isMc} onHistory={setHistoryOf} />
       <GradeHistoryModal examId={e.id} student={historyOf} onClose={() => setHistoryOf(null)} />
     </div>
-  );
-}
-
-// ------------------------------------------------------------------ sınav analizi
-
-function AnalysisCard({ examId, analysis, canAnalyze, aiEnabled, canWrite }: { examId: number; analysis: ExamAnalysis | null; canAnalyze: boolean; aiEnabled: boolean; canWrite: boolean }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [editing, setEditing] = useState(false);
-  const [summary, setSummary] = useState("");
-  const [action, setAction] = useState("");
-  const refresh = () => qc.invalidateQueries({ queryKey: ["report", String(examId)] });
-
-  const [lastNotes, setLastNotes] = useState<string[]>([]);
-  const generate = useMutation({
-    mutationFn: () => api.post<ExamAnalysis>(`/exams/${examId}/report/analysis`),
-    onSuccess: async (r) => {
-      setEditing(false);
-      setLastNotes(r.notes ?? []);
-      await refresh();
-      toast.success(r.model ? `Sınav analizi oluşturuldu (${r.model}).` : "Sınav analizi oluşturuldu.");
-    },
-  });
-  const save = useMutation({
-    mutationFn: () => api.put<ExamAnalysis>(`/exams/${examId}/report/analysis`, { summary, action }),
-    onSuccess: async () => {
-      setEditing(false);
-      await refresh();
-      toast.success("Analiz metni kaydedildi.");
-    },
-  });
-  const startEdit = () => {
-    setSummary(analysis?.summary ?? "");
-    setAction(analysis?.action ?? "");
-    setEditing(true);
-  };
-  const busy = generate.isPending || save.isPending;
-  const sparkle = (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-orange-500" aria-hidden>
-      <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
-    </svg>
-  );
-
-  return (
-    <section className={`card p-5 print:p-3 ${analysis ? "" : "no-print"}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2>Sınav analizi</h2>
-          <p className="text-xs text-stone-500 print:hidden">
-            {analysis
-              ? <>{analysis.model ? `${analysis.model} ile oluşturuldu` : "Yapay zekâ ile oluşturuldu"}{analysis.edited && " · öğretim üyesi tarafından düzenlendi"} · {new Date(analysis.generatedAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })} · Excel raporuna da yazılır</>
-              : "Öğrencilerin genel performansı ve en düşük oranda cevaplanan sorulara göre kısa değerlendirme. Excel raporuna da yazılır."}
-          </p>
-        </div>
-        {!editing && canWrite && (
-          <div className="no-print flex gap-2">
-            {analysis && <button className="btn-outline btn-sm" disabled={busy} onClick={startEdit}>Düzenle</button>}
-            <button className="btn-outline btn-sm gap-1.5" disabled={busy || !canAnalyze || !aiEnabled} onClick={() => generate.mutate()}
-              title={!aiEnabled ? AI_DISABLED_TEXT : canAnalyze ? undefined : "Sınava giren öğrenci yok"}>
-              {sparkle}
-              {generate.isPending ? "Analiz ediliyor…" : analysis ? "Yeniden oluştur" : "Analiz oluştur"}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {analysis?.stale && !editing && (
-        <p className="no-print mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Bu analizden sonra sınav verisi değişti.{canWrite && <> Güncel sonuçlara göre yorum için "Yeniden oluştur"u kullanın.</>}
-        </p>
-      )}
-
-      {generate.isPending && <div className="no-print mt-3"><AiWaiting active>Gemini sınav sonuçlarını yorumluyor…</AiWaiting></div>}
-      {!generate.isPending && lastNotes.length > 0 && analysis?.model && (
-        <div className="no-print mt-3"><AiModelNote what="Bu analizde" model={analysis.model} notes={lastNotes} /></div>
-      )}
-      {generate.error && <div className="mt-3"><ErrorDetails error={generate.error} /></div>}
-
-      {editing ? (
-        <div className="mt-3 space-y-3">
-          <label className="block">
-            <span className="label">Genel değerlendirme</span>
-            <textarea className="input min-h-[4.5rem]" value={summary} onChange={(ev) => setSummary(ev.target.value)} />
-          </label>
-          <label className="block">
-            <span className="label">İyileştirme</span>
-            <textarea className="input min-h-[4.5rem]" value={action} onChange={(ev) => setAction(ev.target.value)} />
-          </label>
-          {save.error && <ErrorDetails error={save.error} />}
-          <div className="flex justify-end gap-2">
-            <button className="btn-outline btn-sm" disabled={busy} onClick={() => setEditing(false)}>Vazgeç</button>
-            <button className="btn-primary btn-sm" disabled={busy || !summary.trim()} onClick={() => save.mutate()}>Kaydet</button>
-          </div>
-        </div>
-      ) : analysis ? (
-        <div className="mt-3 grid gap-3 md:grid-cols-2 print:grid-cols-2 print:gap-2">
-          <div className="rounded-xl bg-stone-50 px-4 py-3 print:px-2 print:py-1.5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-stone-500">Genel değerlendirme</div>
-            <p className="mt-1 text-sm leading-relaxed text-stone-800 print:text-[10px]">{analysis.summary}</p>
-          </div>
-          <div className="rounded-xl bg-orange-50/60 px-4 py-3 print:px-2 print:py-1.5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-orange-700">İyileştirme</div>
-            <p className="mt-1 text-sm leading-relaxed text-stone-800 print:text-[10px]">{analysis.action}</p>
-          </div>
-        </div>
-      ) : (
-        !generate.isPending && !generate.error && (
-          <p className="no-print mt-3 text-sm text-stone-500">Henüz analiz oluşturulmadı.{canWrite && <> <b>Analiz oluştur</b> ile tek tıkla hazırlayın.</>}</p>
-        )
-      )}
-      {analysis && <AiDisclaimer className="mt-2" />}
-      {!aiEnabled && canWrite && <p className="no-print mt-2 text-xs text-stone-500">{AI_DISABLED_TEXT}</p>}
-    </section>
   );
 }
 

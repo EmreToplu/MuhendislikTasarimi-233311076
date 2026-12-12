@@ -118,8 +118,9 @@ public class ExamsController : ControllerBase
     public async Task<ProjectImportResultDto> AddProject(int id, IFormFile? file, [FromForm] string? name,
         [FromForm] ProjectMode mode, [FromForm] double weight, [FromForm] string? reason = null, [FromForm] ExamType? kind = null)
     {
+        var exam = await LoadWritableAsync(id);   // [YETKI] yetki ve dönem denetimi dosya işlenmeden önce
         if (file == null || file.Length == 0) throw ApiException.BadRequest("Proje notu Excel dosyası seçilmelidir.");
-        return await _exams.AddProjectAsync(await LoadWritableAsync(id), file, name, mode, weight, reason, User, kind ?? ExamType.Proje); // [SINAV]
+        return await _exams.AddProjectAsync(exam, file, name, mode, weight, reason, User, kind ?? ExamType.Proje); // [SINAV]
     }
 
     [HttpPut("projects/{projectId:int}")]

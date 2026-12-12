@@ -41,7 +41,7 @@ public class DocxParseException : Exception
 /// Her dosya tek kitapçıktır; harf dosya adının sonundan alınır (…_A.docx). Dosyada farklı kitapçık başlıkları
 /// ("A KİTAPÇIĞI", "KİTAPÇIK TÜRÜ: B" …) ya da 1'den yeniden başlayan numaralar varsa dosya reddedilir.
 /// </summary>
-public static class DocxQuestionParser
+public static partial class DocxQuestionParser
 {
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private static readonly CultureInfo Tr = new("tr-TR");

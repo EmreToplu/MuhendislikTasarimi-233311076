@@ -8,6 +8,13 @@ export interface Tour { title: string; steps: TourStep[] }
 
 const MENU: TourStep = { target: "menu", title: "Sayfalar", text: "Sayfalar arasında soldaki menüden geçin. Her sayfanın kendi tanıtımı var." };
 
+/** [KAYIT] İşlem kayıtları turu (dekanlık, bölüm yönetimi ve öğretim elemanı sayfasında ortak). */
+const AUDIT_STEPS = (who: string): TourStep[] => [
+  { target: "islem-filtre", title: "Süzgeçler", text: "Tarih, kişi, işlem türü ve derse göre süzün." },
+  { target: "islem-tablo", title: "Kayıtlar", text: `${who} işlemleri. Ayrıntı için satıra tıklayın.` },
+  { target: "islem-indir", title: "İndir", text: "Süzülmüş kayıtları CSV ya da Excel olarak indirin." },
+];
+
 export const TOURS: Record<string, Tour> = {
   // ------------------------------------------------------------------ Dekanlık Yönetimi
   "dekanlik.bolum": { title: "Fakülte ve bölümler", steps: [
@@ -43,10 +50,7 @@ export const TOURS: Record<string, Tour> = {
     { target: "yz-ayar", title: "Ayarlar", text: "Yapay zekâyı açıp kapatın, çıktı başarı eşiğini belirleyin." },
     { target: "yz-gunluk", title: "İstek günlüğü", text: "Yapay zekâya yapılan isteklerin kaydı." },
   ] },
-  "dekanlik.islem": { title: "İşlem kayıtları", steps: [
-    { target: "islem-filtre", title: "Süzgeçler", text: "Tarih, kişi ve işlem türüne göre süzün." },
-    { target: "islem-tablo", title: "Kayıtlar", text: "Kim, ne zaman, ne yaptı. Ayrıntı için satıra tıklayın." },
-  ] },
+  "dekanlik.islem": { title: "İşlem kayıtları", steps: AUDIT_STEPS("Fakültedeki tüm kullanıcıların") },
   "dekanlik.yedek": { title: "Yedekler", steps: [
     { target: "yedek-al", title: "Yedek alma", text: "Veritabanının yedeğini hemen alın." },
     { target: "yedek-yukle", title: "Dosyadan geri yükleme", text: "Bilgisayarınızdaki bir yedek dosyasını geri yükleyin." },
@@ -69,6 +73,7 @@ export const TOURS: Record<string, Tour> = {
     { target: "ders-tablo", title: "Dersler", text: "Bölümdeki derslerin sınav durumu." },
     { target: "bolum-rapor", title: "Bölüm raporu", text: "Bölümün başarı özeti. Rapor buradan indirilir." },
   ] },
+  "bolum.kayitlar": { title: "İşlem kayıtları", steps: [{ target: "menu-kayitlar", title: "İşlem kayıtları", text: "Bölümünüzdeki kullanıcı ve derslerin işlem kayıtları." }, ...AUDIT_STEPS("Bölümünüzdeki")] },
   "bolum.sifre": { title: "Şifre talepleri", steps: [
     { target: "sifre-talepler", title: "Talepler", text: "Şifresini unutanların talepleri. Onaylayınca geçici şifre oluşur." },
   ] },
@@ -78,10 +83,12 @@ export const TOURS: Record<string, Tour> = {
   ] },
 
   // ------------------------------------------------------------------ Ders tarafı
+  islemkayitlari: { title: "İşlem kayıtları", steps: AUDIT_STEPS("Sizin ve derslerinize atadığınız yardımcıların") },
   panel: { title: "Ders Panosu", steps: [
     { target: "sayfa-islemler", title: "Akademik yıl", text: "Derslerini görmek istediğiniz yılı seçin." },
     { target: "panel-donem", title: "Dönem", text: "Güz, Bahar ya da Yaz derslerini süzün." },
     { target: "panel-dersler", title: "Dersleriniz", text: "Bir derse tıklayarak sınav girişine başlayın." },
+    { target: "nav-islem", title: "İşlem kayıtları", text: "Yaptığınız işlemleri görün ve indirin." },
   ] },
   ders: { title: "Ders sayfası", steps: [
     { target: "sayfa-islemler", title: "Ders işlemleri", text: "Ders bilgileri, yardımcılar, öğrenme çıktıları ve sürekli iyileştirme." },
@@ -100,7 +107,7 @@ export const TOURS: Record<string, Tour> = {
     { target: "sinav-adimlar", title: "Adımlar", text: "Sınav girişi beş adımdır. Tamamlanan adıma dönebilirsiniz." },
     { target: "optikten-sec", title: "Optikten seç", text: "Cevap anahtarı satırını optik dosyasından seçin." },
     { target: "kitapcik", title: "Kitapçıklar", text: "Her kitapçığın anahtarını ayrı girin." },
-    { target: "yz-anahtar-cikar", title: "Yapay zekâ", text: "Soru dosyası eklediyseniz anahtarı oradan çıkarabilirsiniz." },
+    { target: "yz-anahtar-cikar", title: "Yapay zekâ", text: "Soru dosyasında doğru cevaplar işaretliyse yapay zekâ bunları anahtara aktarır. Soruları çözmez." },
     { target: "adim-ileri", title: "Kaydedin", text: "Anahtarı kaydedip sonraki adıma geçin." },
   ] },
   "sinav.3": { title: "Sınav girişi · Eşleştirme", steps: [
@@ -125,7 +132,7 @@ export const TOURS: Record<string, Tour> = {
   rapor: { title: "Sınav raporu", steps: [
     { target: "rapor-islemler", title: "Yazdır ve indir", text: "Raporu yazdırın ya da Excel, PDF, Word olarak indirin." },
     { target: "rapor-kutular", title: "Özet", text: "Katılım, ortalama ve dağılımın özeti." },
-    { target: "rapor-analiz", title: "Sınav analizi", text: "Yapay zekânın kısa değerlendirmesi. Düzenleyebilirsiniz." },
+    { target: "rapor-analiz", title: "Genel değerlendirme", text: "Sınavın genel değerlendirmesini yapay zekâ ile oluşturabilir, düzenleyebilir ya da kendiniz yazabilirsiniz." },
     { target: "rapor-grafik", title: "Grafikler", text: "Puan dağılımı ve soru bazlı başarı." },
     { target: "rapor-ogrenci", title: "Öğrenci bazında", text: "Öğrencilerin cevaplarını yan yana karşılaştırın." },
   ] },

@@ -19,10 +19,12 @@ public class ReportsController : ControllerBase
     private readonly ExcelReportService _excel;
     private readonly ExamAnalysisService _analysis;
     private readonly TermGuard _terms;   // [ROLLER]
+    private readonly ReportFlowService _flow;   // [RAPOR]
 
     public ReportsController(CourseAccessService access, ReportService reports, TermService term, ExcelReportService excel,
-        ExamAnalysisService analysis, TermGuard terms)
+        ExamAnalysisService analysis, TermGuard terms, ReportFlowService flow)
     {
+        _flow = flow;
         _analysis = analysis;
         _terms = terms;
         _access = access;
@@ -36,8 +38,16 @@ public class ReportsController : ControllerBase
     {
         var exam = await _access.GetExamForViewAsync(User, id, ExamService.IncludeAll);   // [ROLLER] okuma
         var dto = await _reports.BuildAsync(exam);
-        return dto with { CanWrite = await _access.CanAccessAsync(User, exam.CourseId) };   // [RAPOR2]
+        return dto with { CanWrite = await _access.CanAccessAsync(User, exam.CourseId), Flow = await _flow.StatusAsync(exam, User) };   // [RAPOR2] [RAPOR]
     }
+
+    /// <summary>[RAPOR] Raporu bölüm başkanlığına gönderir (yalnızca sorumlu öğretim elemanı). Kapalı dönemde de yapılabilir.</summary>
+    [HttpPost("exams/{id:int}/report/submit")]
+    public async Task<ReportFlowDto> Submit(int id, ReportFlowRequest? req) => await _flow.SubmitAsync(User, id, req?.Note);
+
+    /// <summary>[RAPOR] Gönderilmiş raporun düzeltilmesini ister (bölüm başkanı/dekanlık; not zorunlu, en çok 1000 karakter).</summary>
+    [HttpPost("exams/{id:int}/report/request-revision")]
+    public async Task<ReportFlowDto> RequestRevision(int id, ReportFlowRequest? req) => await _flow.RequestRevisionAsync(User, id, req?.Note);
 
     /// <summary>Yapay zekâ ile kısa sınav analizi oluşturur ve kaydeder (tek Gemini isteği).</summary>
     [HttpPost("exams/{id:int}/report/analysis")]
@@ -63,18 +73,24 @@ public class ReportsController : ControllerBase
     {
         var exam = await _access.GetExamForViewAsync(User, id, ExamService.IncludeAll);   // [ROLLER] okuma
         var (bytes, file) = await _excel.BuildAsync(exam, User.UserId());
+        await this.LogReportDownloadAsync("Sınav raporu", "xlsx", exam.CourseId, exam.Id);   // [KAYIT]
         return File(bytes, XlsxType, file);
     }
 
     [HttpGet("courses/{id:int}/term")]
-    public async Task<TermDto> Term(int id) => await _term.BuildAsync(await _access.GetCourseForViewAsync(User, id));   // [ROLLER] okuma
+    public async Task<TermDto> Term(int id)
+    {
+        var course = await _access.GetCourseForViewAsync(User, id);   // [ROLLER] okuma
+        return await _term.BuildAsync(course, await _access.IsReviewerViewAsync(User, id));   // [RAPOR]
+    }
 
     [HttpGet("courses/{id:int}/term.xlsx")]
     public async Task<IActionResult> TermExcel(int id)
     {
         var course = await _access.GetCourseForViewAsync(User, id);   // [ROLLER] okuma
-        var term = await _term.BuildAsync(course);
+        var term = await _term.BuildAsync(course, await _access.IsReviewerViewAsync(User, id));   // [RAPOR]
         if (!term.Available) throw ApiException.BadRequest(term.Reason ?? "Dönem değerlendirmesi henüz açılmadı.");
+        await this.LogReportDownloadAsync("Dönem notları", "xlsx", course.Id);   // [KAYIT]
         return File(TermService.ToExcel(course, term), XlsxType, $"{course.Code}_{course.AcademicYear}_Donem_Notlari.xlsx");
     }
 

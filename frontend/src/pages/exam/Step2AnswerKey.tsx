@@ -399,7 +399,16 @@ function McAnswerKey({ exam, data, onDone, onBack }: StepProps & { data: AnswerK
       </div>
 
       <StepFooter onBack={onBack}>
-        <button className="btn-primary" disabled={missing.length > 0 || !tp || tp <= 0 || !pointsOk || save.isPending} onClick={() => save.mutate()}>
+        <button className="btn-primary" disabled={missing.length > 0 || !tp || tp <= 0 || !pointsOk || save.isPending} onClick={async () => {
+          // Doğrulamalar geçti; kaydetmeden önce son onay
+          const ok = await confirm({
+            title: "Cevap anahtarını kaydet",
+            message: "Tüm öğrenciler bu anahtara göre puanlanacak. Anahtarda hata olmadığından emin misiniz?",
+            confirmText: "Evet, kaydet",
+            cancelText: "Kontrol edeyim",
+          });
+          if (ok) save.mutate();
+        }}>
           Kaydet ve İlerle →
         </button>
       </StepFooter>

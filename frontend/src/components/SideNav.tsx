@@ -28,7 +28,7 @@ export function useSideNavHost() {
   return { ctx: { slot, open, setOpen, register } as SideNavCtx, setSlot, active: users > 0, open, setOpen, Provider: Ctx.Provider };
 }
 
-export interface SideNavItem { id: string; title: string; icon: IconName; badge?: ReactNode }
+export interface SideNavItem { id: string; title: string; icon: IconName; badge?: ReactNode; tour?: string }
 export interface SideNavGroup { title: string; items: SideNavItem[] }
 
 /** Sayfa: menüyü sol panele çizer. */
@@ -45,7 +45,7 @@ export function SideNav({ groups, active, onSelect }: { groups: SideNavGroup[]; 
             {g.items.map((it) => {
               const on = it.id === active;
               return (
-                <button key={it.id} onClick={() => onSelect(it.id)} aria-current={on ? "page" : undefined}
+                <button key={it.id} data-tour={it.tour} onClick={() => onSelect(it.id)} aria-current={on ? "page" : undefined}
                   className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${
                     on ? "bg-orange-500 font-medium text-white shadow-sm" : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
                   }`}>

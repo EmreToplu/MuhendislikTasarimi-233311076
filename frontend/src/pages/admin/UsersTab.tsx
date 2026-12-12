@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { AdminCourse, AdminUser, UserRole } from "../../api/types";
 import type { Department } from "../../api/rolesTypes"; // [ROLLER]
-import { TempPasswordModal } from "../../components/TempPasswordModal";
+import { TempPasswordModal, isExpired } from "../../components/TempPasswordModal";
 import { useAuth } from "../../auth/AuthContext";
 import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
 import { displayName, roleLabel, semesterLabel } from "../../lib/labels";
@@ -27,12 +27,23 @@ export default function UsersTab() {
   const courses = useQuery({ queryKey: ["admin-courses"], queryFn: () => api.get<AdminCourse[]>("/admin/courses") });
   const departments = useQuery({ queryKey: ["org-departments"], queryFn: () => api.get<Department[]>("/organization/departments") });
   const deptName = (id?: number | null) => departments.data?.find((d) => d.id === id)?.name ?? "—";
-  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null); // [ROLLER] şifre değiştirilene kadar yeniden açılabilir
+  type TempInfo = { name: string; password: string; expiresAt?: string | null; expired?: boolean; userId?: number };
+  const [temp, setTemp] = useState<TempInfo | null>(null); // [ROLLER] şifre değiştirilene kadar yeniden açılabilir
   const [tempError, setTempError] = useState<string | null>(null);
   const showTemp = useMutation({
-    mutationFn: (u: AdminUser) => api.get<{ password: string }>(`/admin/users/${u.id}/temp-password`).then((r) => ({ name: displayName(u), password: r.password })),
+    mutationFn: (u: AdminUser): Promise<TempInfo> => isExpired(u.tempPasswordExpiresAt)
+      ? Promise.resolve({ name: displayName(u), password: "", expired: true, userId: u.id }) // [SIFRE] süresi dolmuş: şifre gösterilmez
+      : api.get<{ password: string; expiresAt?: string | null }>(`/admin/users/${u.id}/temp-password`)
+        .then((r) => ({ name: displayName(u), password: r.password, expiresAt: r.expiresAt, userId: u.id })),
     onSuccess: (r) => { setTempError(null); setTemp(r); },
     onError: (e) => setTempError(e instanceof Error ? e.message : "Geçici şifre alınamadı."),
+  });
+  // [SIFRE] Yeni geçici şifre üret (süresi dolmuş ya da kaybolmuş şifre için)
+  const regenerate = useMutation({
+    mutationFn: (t: TempInfo) => api.post<{ password: string; expiresAt?: string | null }>(`/admin/users/${t.userId}/reset-password`)
+      .then((r): TempInfo => ({ name: t.name, password: r.password, expiresAt: r.expiresAt, userId: t.userId })),
+    onSuccess: (r) => { setTempError(null); setTemp(r); qc.invalidateQueries({ queryKey: ["admin-users"] }); },
+    onError: (e) => setTempError(e instanceof Error ? e.message : "Yeni geçici şifre üretilemedi."),
   });
 
   const [creating, setCreating] = useState(false);
@@ -90,7 +101,8 @@ export default function UsersTab() {
                   {!u.isActive && <span className="badge ml-2 bg-stone-200 text-stone-600">Pasif</span>}
                   {u.mustChangePassword && u.isActive && (u.hasTempPassword ? (
                     <button type="button" className="badge ml-2 bg-amber-100 text-amber-800 hover:bg-amber-200" disabled={showTemp.isPending}
-                      title="Geçici şifreyi göster" onClick={() => showTemp.mutate(u)}>Şifre bekliyor</button>
+                      title="Geçici şifreyi göster" onClick={() => showTemp.mutate(u)}>
+                      {isExpired(u.tempPasswordExpiresAt) ? "Şifre süresi doldu" : "Şifre bekliyor"}</button>
                   ) : (
                     <span className="badge ml-2 bg-amber-100 text-amber-800" title="İlk girişte şifre değiştirecek">Şifre bekliyor</span>
                   ))}
@@ -121,7 +133,8 @@ export default function UsersTab() {
         <UserFormModal open user={editing} onClose={() => setEditing(null)} courses={courses.data ?? []}
           onSaved={(msg) => { setInfo(msg); refresh(); if (editing?.id === me?.id) void refreshUser(); }} />
       )}
-      <TempPasswordModal open={temp !== null} name={temp?.name ?? ""} password={temp?.password ?? ""} onClose={() => setTemp(null)} />
+      <TempPasswordModal open={temp !== null} name={temp?.name ?? ""} password={temp?.password ?? ""} expiresAt={temp?.expiresAt} expired={temp?.expired}
+        busy={regenerate.isPending} onRegenerate={temp?.userId ? () => regenerate.mutate(temp) : undefined} onClose={() => setTemp(null)} />
       <DeleteModal user={deleting} onClose={() => setDeleting(null)} onDone={(msg) => { setInfo(msg); refresh(); }} />
     </div>
   );
@@ -132,7 +145,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
   user?: AdminUser;
   courses: AdminCourse[];
   onClose: () => void;
-  onSaved: (msg: string, temp?: { name: string; password: string }) => void;
+  onSaved: (msg: string, temp?: { name: string; password: string; expiresAt?: string | null; userId?: number }) => void;
 }) {
   const [fullName, setFullName] = useState(user?.fullName ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
@@ -161,10 +174,10 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
         if (user.role !== "Dean") await api.put(`/admin/users/${user.id}/courses`, { courseIds: [...courseIds] });
         return `${displayName({ title, fullName })} güncellendi.`;
       }
-      const res = await api.post<{ user: AdminUser; initialPassword: string }>("/admin/users", body);
+      const res = await api.post<{ user: AdminUser; initialPassword: string; expiresAt?: string | null }>("/admin/users", body);
       if (role !== "Dean" && courseIds.size > 0) await api.put(`/admin/users/${res.user.id}/courses`, { courseIds: [...courseIds] });
       return { msg: `${displayName({ title, fullName })} eklendi. Geçici şifre bir kez gösterilir; ilk girişte değiştirmesi istenecek.`,
-        temp: { name: displayName({ title, fullName }), password: res.initialPassword } };
+        temp: { name: displayName({ title, fullName }), password: res.initialPassword, expiresAt: res.expiresAt, userId: res.user.id } };
     },
     onSuccess: (res) => {
       if (typeof res === "string") onSaved(res);

@@ -130,6 +130,7 @@ public class SinavController : ControllerBase
     public async Task<TermDto> Finalize(int id, FinalizeTermRequest req)
     {
         var course = await _access.EnsureResponsibleAsync(User, id);
+        await _terms.EnsureWritableAsync(id);   // [ROLLER] kapalı/arşivli dönemde kesinleştirilemez
         var dto = await _term.FinalizeAsync(course, req.Reason, await RuleService.UserLabelAsync(_db, User.UserId()));
         await _termReport.StoreOutcomesAsync(course); // [RAPOR2] dönem sonu çıktı başarısı da kesinleşir
         return dto;
@@ -150,9 +151,7 @@ public class SinavController : ControllerBase
     [HttpGet("admin/rule-versions")]
     public async Task<List<RuleVersionDto>> RuleVersions()
     {
-        var role = User.Role();
-        if (role != UserRole.Dean)
-            throw ApiException.Forbidden("Yönetim paneline yalnızca yöneticiler erişebilir.");
+        await _access.EnsureDeanAsync(User, "Yönetim paneline yalnızca dekanlık yönetimi erişebilir."); // [YETKI] rol veritabanından
         return (await _db.RuleVersions.AsNoTracking().ToListAsync())
             .OrderByDescending(v => RuleVersioning.PeriodOrder(v.EffectiveYear, v.EffectiveSemester)).ThenByDescending(v => v.Id)
             .Select(v => new RuleVersionDto(v.Id, v.Kind, v.JsonValue, v.EffectiveYear, v.EffectiveSemester, v.EffectiveFrom, v.CreatedBy, v.CreatedAt)).ToList();

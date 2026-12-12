@@ -34,9 +34,11 @@ public class OrgReportService
 
     private async Task<OrgCourseRowDto> RowAsync(Course c, string instructors, Dictionary<string, Dictionary<(string, Semester), int>> improvements)
     {
-        var exams = await _db.Exams.AsNoTracking().Where(e => e.CourseId == c.Id).Select(e => e.CompletedStep).ToListAsync();
-        int completed = exams.Count(s => s >= 5);
-        var term = await _term.BuildAsync(c);
+        // [RAPOR] Bölüm/fakülte raporu bölüm başkanlığı bakışıdır: yalnızca gönderilmiş sınavlar "tamamlanmış" sayılır, Taslak sınavlar
+        // dönem notuna, ortalamaya, geçme oranına ve çıktı başarısına katılmaz.
+        var exams = await _db.Exams.AsNoTracking().Where(e => e.CourseId == c.Id).Select(e => new { e.CompletedStep, e.ReportStatus }).ToListAsync();
+        int completed = exams.Count(e => e.CompletedStep >= 5 && ReportFlow.IsReleased(e.ReportStatus));
+        var term = await _term.BuildAsync(c, reviewerView: true);
         int students = 0, passed = 0;
         double? avg = null, pass = null;
         if (term.Available)
@@ -44,7 +46,7 @@ public class OrgReportService
             var s = Rapor2Logic.Summarize(term.Rows, TermReportService.ToRanges(term.Ranges));
             students = s.Graded; passed = s.Passed; avg = s.Average; pass = s.PassRate;
         }
-        var (outcomes, _) = completed > 0 ? await _termReport.OutcomesAsync(c) : (new List<CombinedOutcome>(), false);
+        var (outcomes, _) = completed > 0 ? await _termReport.OutcomesAsync(c, releasedOnly: true) : (new List<CombinedOutcome>(), false);
         double threshold = await _termReport.ThresholdAsync(c);
         int impr = improvements.TryGetValue(c.Code, out var d) && d.TryGetValue((c.AcademicYear, c.Semester), out var n) ? n : 0;
         return new OrgCourseRowDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester, instructors, exams.Count, completed,

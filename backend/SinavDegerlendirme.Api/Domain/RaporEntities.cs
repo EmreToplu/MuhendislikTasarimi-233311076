@@ -13,6 +13,8 @@ public class ImprovementAction
     public string CourseCode { get; set; } = "";
     public string AcademicYear { get; set; } = "";
     public Semester Semester { get; set; }
+    /// <summary>[RAPOR] Kaydın bağlı olduğu ders. Eski kayıtlarda boş olabilir (bkz. ImprovementAccessRules).</summary>
+    public int? CourseId { get; set; }
     public int? ExamId { get; set; }
     public string? OutcomeCode { get; set; }
     public string Problem { get; set; } = "";

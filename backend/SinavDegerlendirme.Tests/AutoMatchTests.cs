@@ -335,6 +335,65 @@ public class GeminiServiceTests
         return (svc, calls);
     }
 
+    private sealed class FakeOrder : SinavDegerlendirme.Api.Services.IAiModelSource
+    {
+        public IReadOnlyList<string>? Order; public int? Delay;
+        public Task<IReadOnlyList<string>?> GetModelOrderAsync() => Task.FromResult(Order);
+        public Task<int?> GetRetryDelayAsync() => Task.FromResult(Delay);
+    }
+
+    private static (SinavDegerlendirme.Api.Services.GeminiService, List<string>) WithOrder(FakeOrder src, Func<string, (int, string)> f)
+    {
+        var calls = new List<string>();
+        var h = new FakeHandler(r =>
+        {
+            var model = System.Text.RegularExpressions.Regex.Match(r.RequestUri!.ToString(), @"models/([^:]+):").Groups[1].Value;
+            calls.Add(model);
+            var (st, body) = f(model);
+            return new HttpResponseMessage((System.Net.HttpStatusCode)st) { Content = new StringContent(body) };
+        });
+        var svc = new SinavDegerlendirme.Api.Services.GeminiService(new HttpClient(h),
+            new SinavDegerlendirme.Api.Services.GeminiOptions { ApiKey = "k", Model = "m1", FallbackModels = "m2", RetryDelaySeconds = 0 },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SinavDegerlendirme.Api.Services.GeminiService>.Instance, null, null, src);
+        return (svc, calls);
+    }
+
+    [Fact]
+    public async Task Ayarlanan_sira_options_sirasinin_yerine_uygulanir()
+    {
+        var (svc, calls) = WithOrder(new FakeOrder { Order = new[] { "x2", "x1" }, Delay = 0 },
+            m => m == "x2" ? (429, DailyQuota) : (200, Ok));
+        var res = await svc.GenerateJsonAsync("x", Schema);
+        Assert.Equal(new[] { "x2", "x1" }, calls);
+        Assert.Equal("x1", res.Model);
+    }
+
+    [Fact]
+    public async Task Kapali_model_listede_olmadigindan_atlanir()
+    {
+        // Sağlayıcı yalnızca etkin olanları döndürür: m1 kapalı → doğrudan m2
+        var (svc, calls) = WithOrder(new FakeOrder { Order = new[] { "m2" }, Delay = 0 }, _ => (200, Ok));
+        await svc.GenerateJsonAsync("x", Schema);
+        Assert.Equal(new[] { "m2" }, calls);
+    }
+
+    [Fact]
+    public async Task Kayit_yoksa_options_sirasi_kullanilir()
+    {
+        var (svc, calls) = WithOrder(new FakeOrder(), m => m == "m1" ? (429, DailyQuota) : (200, Ok));
+        await svc.GenerateJsonAsync("x", Schema);
+        Assert.Equal(new[] { "m1", "m2" }, calls);
+    }
+
+    [Fact]
+    public async Task Etkin_model_yoksa_GEMINI_NO_MODEL()
+    {
+        var (svc, calls) = WithOrder(new FakeOrder { Order = Array.Empty<string>() }, _ => (200, Ok));
+        var ex = await Assert.ThrowsAsync<SinavDegerlendirme.Api.Services.ApiException>(() => svc.GenerateJsonAsync("x", Schema));
+        Assert.Equal("GEMINI_NO_MODEL", ex.Code);
+        Assert.Empty(calls);
+    }
+
     [Fact]
     public async Task Kota_dolunca_beklemeden_siradaki_modele_gecilir()
     {

@@ -23,9 +23,13 @@ public class AdminController : ControllerBase
     private readonly OrganizationService _org;      // [ROLLER]
 
     private readonly IDataProtector _tempPw;
+    private readonly SessionGate _gate;             // [SIFRE]
+    private readonly TermGuard _terms;              // [ROLLER]
 
-    public AdminController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org, IDataProtectionProvider dp)
+    public AdminController(AppDbContext db, CourseAccessService access, AuditService audit, OrganizationService org, IDataProtectionProvider dp, SessionGate gate, TermGuard terms)
     {
+        _terms = terms;
+        _gate = gate;
         _tempPw = dp.CreateProtector("SinavDegerlendirme.TempPasswords.v1");
         _db = db;
         _access = access;
@@ -34,12 +38,7 @@ public class AdminController : ControllerBase
     }
 
     /// <summary>Dekanlık (Admin / Admin + Öğretim Elemanı) yönetim paneli uçları.</summary>
-    private void EnsureAdmin()
-    {
-        var role = User.Role();
-        if (role != UserRole.Dean)
-            throw ApiException.Forbidden("Yönetim paneline yalnızca yöneticiler erişebilir.");
-    }
+    private Task EnsureAdminAsync() => _access.EnsureDeanAsync(User, "Yönetim paneline yalnızca dekanlık yönetimi erişebilir."); // [YETKI] rol veritabanından
 
     // [ROLLER] İşlemi yapan kullanıcı (veritabanındaki güncel rol/bölüm). Kullanıcı ve şifre uçları Bölüm Başkanına da açıktır.
     private Subject _actor;
@@ -101,12 +100,15 @@ public class AdminController : ControllerBase
         req.User.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
         req.User.MustChangePassword = true;
         req.User.TempPasswordProtected = _tempPw.Protect(password);
+        req.User.TempPasswordExpiresAt = PasswordRules.NewTempExpiry();
+        req.User.SessionsValidAfter = DateTime.UtcNow;   // [SIFRE] açık oturumlar kapanır
         req.Status = ResetStatus.Approved;
         req.ResolvedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        _gate.Invalidate(req.User.Id);
         await _audit.LogAsync(AuditActions.PasswordResetApproved, "User", req.UserId.ToString(), null,
             new { req.User.Email, MustChangePassword = true }, "Şifre sıfırlama talebi onaylandı", req.User.DepartmentId);
-        return new ApproveResultDto(password);
+        return new ApproveResultDto(password, req.User.TempPasswordExpiresAt);
     }
 
     [HttpPost("password-requests/{id:int}/reject")]
@@ -131,7 +133,7 @@ public class AdminController : ControllerBase
 
     private static AdminUserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.IsActive,
         u.MustChangePassword, u.Courses.Where(c => c.Role == RoleIn(u)).Select(c => c.CourseId).ToList(), u.DepartmentId,
-        u.MustChangePassword && u.TempPasswordProtected != null);
+        u.MustChangePassword && u.TempPasswordProtected != null, u.MustChangePassword ? u.TempPasswordExpiresAt : null);
 
     /// <summary>
     /// Kullanıcı ilk girişte şifresini değiştirene kadar geçici şifresi yeniden gösterilir ("Şifre bekliyor" etiketi).
@@ -145,11 +147,33 @@ public class AdminController : ControllerBase
         EnsureCanManage(user);
         if (!user.MustChangePassword || user.TempPasswordProtected == null)
             throw ApiException.NotFound("Bu kullanıcı için gösterilecek geçici şifre yok (şifre değiştirilmiş ya da hesap bu özellikten önce açılmış).");
+        if (PasswordRules.IsTempExpired(user.MustChangePassword, user.TempPasswordExpiresAt, DateTime.UtcNow))
+            throw new ApiException(410, "Geçici şifrenin süresi doldu, yeni geçici şifre üretin.") { Code = "TEMP_PASSWORD_EXPIRED" };
         string password;
         try { password = _tempPw.Unprotect(user.TempPasswordProtected); }
         catch (CryptographicException) { throw ApiException.NotFound("Geçici şifre çözülemedi. Kullanıcıya şifre sıfırlama talebi açtırın."); }
         await _audit.LogAsync(AuditActions.TempPasswordViewed, "User", user.Id.ToString(), null, new { user.Email }, "Geçici şifre görüntülendi", user.DepartmentId);
-        return new TempPasswordDto(password);
+        return new TempPasswordDto(password, user.TempPasswordExpiresAt);
+    }
+
+    /// <summary>[SIFRE] Yeni geçici şifre üretir (kullanıcı şifresini unuttuysa ya da geçici şifrenin süresi dolduysa). Açık oturumlar kapanır.</summary>
+    [HttpPost("users/{id:int}/reset-password")]
+    public async Task<TempPasswordDto> ResetPassword(int id)
+    {
+        await EnsureUserManagerAsync();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+        EnsureCanManage(user);
+        var password = PasswordRules.GenerateTemporaryPassword();
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
+        user.MustChangePassword = true;
+        user.TempPasswordProtected = _tempPw.Protect(password);
+        user.TempPasswordExpiresAt = PasswordRules.NewTempExpiry();
+        user.SessionsValidAfter = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        _gate.Invalidate(user.Id);
+        await _audit.LogAsync(AuditActions.TempPasswordReset, "User", user.Id.ToString(), null,
+            new { user.Email, MustChangePassword = true, user.TempPasswordExpiresAt }, "Yeni geçici şifre üretildi", user.DepartmentId);
+        return new TempPasswordDto(password, user.TempPasswordExpiresAt);
     }
 
     [HttpGet("users")]
@@ -205,6 +229,7 @@ public class AdminController : ControllerBase
             Title = (req.Title ?? "").Trim(), DepartmentId = dept?.Id, FacultyId = dept?.FacultyId ?? _actor.FacultyId,
             MustChangePassword = true, PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
             TempPasswordProtected = _tempPw.Protect(password),
+            TempPasswordExpiresAt = PasswordRules.NewTempExpiry(),
         };
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
@@ -214,7 +239,7 @@ public class AdminController : ControllerBase
             await _db.SaveChangesAsync();
         }
         await _audit.LogAsync(AuditActions.UserCreated, "User", user.Id.ToString(), null, Snapshot(user), null, user.DepartmentId);
-        return new CreateUserResultDto(ToDto(user), password);
+        return new CreateUserResultDto(ToDto(user), password, user.TempPasswordExpiresAt);
     }
 
     [HttpPut("users/{id:int}")]
@@ -296,6 +321,10 @@ public class AdminController : ControllerBase
 
         var role = RoleIn(user);
         var before = user.Courses.Where(c => c.Role == role).Select(c => c.CourseId).OrderBy(x => x).ToList();
+        // [ROLLER] Ataması değişecek derslerden birinin dönemi kapalıysa hiçbir şey değişmez (409)
+        var touched = wanted.Where(cid => user.Courses.FirstOrDefault(c => c.CourseId == cid)?.Role != role)
+            .Concat(before.Where(cid => !wanted.Contains(cid))).Distinct().ToList();
+        foreach (var cid in touched) await _terms.EnsureWritableAsync(cid);
         // Bölüm başkanı bölüm dışındaki ders kayıtlarını değiştiremez
         var scopeIds = _actor.Role == UserRole.DepartmentHead
             ? (await _db.Courses.Where(c => c.DepartmentId == _actor.DepartmentId).Select(c => c.Id).ToListAsync()).ToHashSet()
@@ -341,6 +370,7 @@ public class AdminController : ControllerBase
         {
             user.IsActive = false;
             await _db.SaveChangesAsync();
+            _gate.Invalidate(id);   // [YETKI] pasif kullanıcının açık oturumu hemen kapanır
             await _audit.LogAsync(AuditActions.UserDeactivated, "User", id.ToString(), before, Snapshot(user), "Sınav verisi bulunan derslerin eğitmeni olduğu için silinmeyip pasifleştirildi", user.DepartmentId);
             return new DeleteUserResultDto(true);
         }
@@ -349,6 +379,7 @@ public class AdminController : ControllerBase
         _db.CourseInstructors.RemoveRange(user.Courses);
         _db.Users.Remove(user);
         await _db.SaveChangesAsync();
+        _gate.Invalidate(id);
         await _audit.LogAsync(AuditActions.UserDeleted, "User", id.ToString(), before, null, null, user.DepartmentId);
         return new DeleteUserResultDto(false);
     }
@@ -361,6 +392,7 @@ public class AdminController : ControllerBase
         EnsureCanManage(user);
         user.IsActive = true;
         await _db.SaveChangesAsync();
+        _gate.Invalidate(id);
         await _audit.LogAsync(AuditActions.UserActivated, "User", id.ToString(), new { IsActive = false }, new { IsActive = true }, null, user.DepartmentId);
         return NoContent();
     }
@@ -381,7 +413,7 @@ public class AdminController : ControllerBase
     [HttpGet("grading")]
     public async Task<GradingDto> Grading()
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var s = await Seed.SettingsAsync(_db);
         var schemes = await _db.GradingSchemes.Include(x => x.Ranges).OrderBy(x => x.Id).ToListAsync();
         return new GradingDto(s.MidtermWeight, s.FinalWeight, s.MakeupRule,
@@ -393,7 +425,7 @@ public class AdminController : ControllerBase
     [HttpPut("grading/weights")]
     public async Task<IActionResult> SaveWeights(SaveWeightsRequest req)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var err = GradeCalculator.ValidateWeights(req.MidtermWeight, req.FinalWeight);
         if (err != null) throw ApiException.BadRequest(err);
         if (!string.IsNullOrWhiteSpace(req.EffectiveYear)) CoursesController.NormalizeYear(req.EffectiveYear); // [SINAV] geçersiz yılı baştan reddet
@@ -431,7 +463,7 @@ public class AdminController : ControllerBase
     [HttpPost("grading/schemes")]
     public async Task<IActionResult> CreateScheme(SaveSchemeRequest req)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         _db.GradingSchemes.Add(new GradingScheme { Name = req.Name.Trim(), Ranges = ToRanges(req) });
         await _db.SaveChangesAsync();
         return NoContent();
@@ -440,7 +472,7 @@ public class AdminController : ControllerBase
     [HttpPut("grading/schemes/{id:int}")]
     public async Task<IActionResult> UpdateScheme(int id, SaveSchemeRequest req)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var scheme = await _db.GradingSchemes.Include(s => s.Ranges).FirstOrDefaultAsync(s => s.Id == id) ?? throw ApiException.NotFound("Şema bulunamadı.");
         var ranges = ToRanges(req);
         _db.GradeRanges.RemoveRange(scheme.Ranges.ToList());
@@ -458,7 +490,7 @@ public class AdminController : ControllerBase
     [HttpPost("grading/schemes/{id:int}/activate")]
     public async Task<IActionResult> ActivateScheme(int id, [FromBody] ActivateSchemeRequest? req = null)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var all = await _db.GradingSchemes.Include(s => s.Ranges).ToListAsync();
         if (all.All(s => s.Id != id)) throw ApiException.NotFound("Şema bulunamadı.");
         foreach (var s in all) s.IsActive = s.Id == id;
@@ -472,7 +504,7 @@ public class AdminController : ControllerBase
     [HttpDelete("grading/schemes/{id:int}")]
     public async Task<IActionResult> DeleteScheme(int id)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var scheme = await _db.GradingSchemes.FindAsync(id) ?? throw ApiException.NotFound("Şema bulunamadı.");
         if (scheme.IsActive) throw ApiException.BadRequest("Seçili (aktif) şema silinemez. Önce başka bir şemayı seçin.");
         _db.GradingSchemes.Remove(scheme);
@@ -485,7 +517,7 @@ public class AdminController : ControllerBase
     [HttpGet("optical-layouts")]
     public async Task<List<OpticalLayout>> Layouts()
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         return await _db.OpticalLayouts.OrderBy(l => l.Id).ToListAsync();
     }
 
@@ -530,7 +562,7 @@ public class AdminController : ControllerBase
     [HttpPost("optical-layouts")]
     public async Task<OpticalLayout> CreateLayout(OpticalLayout req)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         ValidateLayout(req);
         var l = new OpticalLayout();
         Copy(req, l);
@@ -543,7 +575,7 @@ public class AdminController : ControllerBase
     [HttpPut("optical-layouts/{id:int}")]
     public async Task<OpticalLayout> UpdateLayout(int id, OpticalLayout req)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         ValidateLayout(req);
         var l = await _db.OpticalLayouts.FindAsync(id) ?? throw ApiException.NotFound("Ayar bulunamadı.");
         Copy(req, l);
@@ -554,7 +586,7 @@ public class AdminController : ControllerBase
     [HttpPost("optical-layouts/{id:int}/activate")]
     public async Task<IActionResult> ActivateLayout(int id)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var all = await _db.OpticalLayouts.ToListAsync();
         if (all.All(l => l.Id != id)) throw ApiException.NotFound("Ayar bulunamadı.");
         foreach (var l in all) l.IsActive = l.Id == id;
@@ -565,7 +597,7 @@ public class AdminController : ControllerBase
     [HttpDelete("optical-layouts/{id:int}")]
     public async Task<IActionResult> DeleteLayout(int id)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var l = await _db.OpticalLayouts.FindAsync(id) ?? throw ApiException.NotFound("Ayar bulunamadı.");
         if (l.IsActive) throw ApiException.BadRequest("Aktif ayar silinemez.");
         _db.OpticalLayouts.Remove(l);

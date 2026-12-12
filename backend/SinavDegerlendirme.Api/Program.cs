@@ -51,8 +51,25 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 return Task.CompletedTask;
             },
         };
+        // [SIFRE] Şifre değişimi/sıfırlamasından önce açılmış oturumlar geçersiz
+        var prev = o.Events.OnTokenValidated;
+        o.Events.OnTokenValidated = async ctx =>
+        {
+            await prev(ctx);
+            if (ctx.Result != null || ctx.Principal == null) return;
+            var sp = ctx.HttpContext.RequestServices;
+            var idStr = ctx.Principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (!int.TryParse(idStr, out var uid)) return;
+            var ok = await sp.GetRequiredService<SessionGate>()
+                .IsTokenValidAsync(sp.GetRequiredService<SinavDegerlendirme.Api.Data.AppDbContext>(), uid, ctx.Principal.FindFirst("iat")?.Value);
+            if (!ok) ctx.Fail("Şifre değiştirildiği için oturum sonlandırıldı.");
+        };
     });
-builder.Services.AddAuthorization();
+// [YETKI] Varsayılan politika: [AllowAnonymous] olmayan her uç oturum ister (yeni bir uçta [Authorize] unutulsa bile).
+builder.Services.AddAuthorization(o =>
+{
+    o.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+});
 
 // Girişe basit hız sınırı: aynı IP'den dakikada 20 deneme
 builder.Services.AddRateLimiter(o =>
@@ -64,6 +81,8 @@ builder.Services.AddRateLimiter(o =>
 });
 
 // ---------------------------------------------------------------- Servisler
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<SessionGate>();   // [SIFRE]
 builder.Services.AddScoped<CourseAccessService>();
 builder.Services.AddScoped<ExamService>();
 builder.Services.AddScoped<ReportService>();
@@ -93,11 +112,14 @@ builder.Services.AddScoped<SinavDegerlendirme.Api.Services.Reports.ReportExportS
 builder.Services.AddScoped<ImprovementService>();
 builder.Services.AddScoped<TermReportService>(); // [RAPOR2]
 builder.Services.AddScoped<OrgReportService>();   // [RAPOR2]
+builder.Services.AddScoped<ReportFlowService>();  // [RAPOR] gönderim akışı
 
 // Google Gemini (öğrenme çıktısı otomatik eşleştirme). Anahtar: .env → GEMINI_API_KEY (bkz. README)
 builder.Services.AddSingleton(builder.Configuration.GetSection("Gemini").Get<GeminiOptions>() ?? new GeminiOptions());
 builder.Services.AddHttpClient<GeminiService>();
 builder.Services.AddScoped<AiKeyStore>();
+builder.Services.AddScoped<AiModelStore>();
+builder.Services.AddScoped<IAiModelSource>(sp => sp.GetRequiredService<AiModelStore>());
 // [YZ] Gemini anahtarları DataProtection ile şifrelenir; anahtar halkası konteyner yeniden kurulunca kaybolmasın diye klasöre yazılır.
 builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(
     builder.Configuration["DataProtection:KeysDirectory"] ?? Path.Combine(AppContext.BaseDirectory, "dpkeys")));
@@ -150,7 +172,7 @@ app.UseMiddleware<MustChangePasswordMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
 app.Run();
 

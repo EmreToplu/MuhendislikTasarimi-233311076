@@ -41,6 +41,7 @@ export default function DepartmentReportSection({ deptId, year }: { deptId: numb
           <OrgTotalsTiles t={r.totals} />
           <OrgCoursesTable rows={r.courses} totals={r.totals} totalLabel="Bölüm toplamı" />
           <p className="text-xs text-stone-500">
+            <b>Bölüm başkanlığına gönderilmemiş (Taslak) sınav raporları bu rapora katılmaz.</b>{" "}
             Ortalama ve geçme oranı, dönem değerlendirmesi açılmış derslerin harf notu verilen öğrencilerinden hesaplanır (kesinleşmiş derslerde kayıtlı değerler).
             <b> Öğrenme çıktılarına ulaşma:</b> öğrencilerin, bir öğrenme çıktısıyla eşleştirilen sorulardan aldığı puanın bu soruların toplam puanına oranı (çıktıların ortalaması).
             <b> Hedefe ulaşmayan çıktı:</b> bu oranı dersin başarı hedefinin altında kalan öğrenme çıktısı sayısıdır; kalan öğrenci sayısı değildir.

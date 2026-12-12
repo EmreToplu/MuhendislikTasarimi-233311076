@@ -19,9 +19,11 @@ public class ReportExportController : ControllerBase
     private readonly CourseAccessService _access;
     private readonly ReportExportService _export;
     private readonly ImprovementService _improvement;
+    private readonly TermGuard _terms;   // [ROLLER]
 
-    public ReportExportController(CourseAccessService access, ReportExportService export, ImprovementService improvement)
+    public ReportExportController(CourseAccessService access, ReportExportService export, ImprovementService improvement, TermGuard terms)
     {
+        _terms = terms;
         _access = access;
         _export = export;
         _improvement = improvement;
@@ -34,6 +36,8 @@ public class ReportExportController : ControllerBase
         var exam = await _access.GetExamForViewAsync(User, id, ExamService.IncludeAll);
         var doc = await _export.BuildExamDocumentAsync(exam, kind);
         var suffix = OpticalParser.ExamTypeName(exam.Type).Replace("ü", "u");
+        await this.LogReportDownloadAsync(kind switch { ReportKind.Students => "Öğrenci performans raporu", ReportKind.Outcomes => "Öğrenme çıktısı raporu", _ => "Sınav raporu" },
+            f.ToString().ToLowerInvariant(), exam.CourseId, exam.Id);   // [KAYIT]
         return File(ReportExportService.Render(doc, f), ReportExportService.ContentType(f),
             ReportExportService.FileName(exam.Course, suffix, doc, f));
     }
@@ -56,7 +60,7 @@ public class ReportExportController : ControllerBase
     {
         ReportExportService.TryParseFormat(format, out var f);
         var course = await _access.GetCourseForViewAsync(User, id);
-        var doc = await _export.BuildImprovementDocumentAsync(course);
+        var doc = await _export.BuildImprovementDocumentAsync(course, await _access.IsReviewerViewAsync(User, id));
         return File(ReportExportService.Render(doc, f), ReportExportService.ContentType(f),
             ReportExportService.FileName(course, null, doc, f));
     }
@@ -64,20 +68,34 @@ public class ReportExportController : ControllerBase
     // ------------------------------------------------------------------ sürekli iyileştirme
 
     [HttpGet("courses/{id:int}/improvement")]
-    public async Task<ImprovementDto> Improvement(int id) => await _improvement.GetAsync(await _access.GetCourseForViewAsync(User, id));
+    public async Task<ImprovementDto> Improvement(int id)
+    {
+        var course = await _access.GetCourseForViewAsync(User, id);
+        return await _improvement.GetAsync(course, await _access.IsReviewerViewAsync(User, id));   // [RAPOR] başkan/dekan: Taslak sınavlar katılmaz
+    }
 
     [HttpPost("courses/{id:int}/improvement")]
     public async Task<ImprovementActionDto> CreateAction(int id, SaveImprovementRequest req)
-        => await _improvement.CreateAsync(await _access.GetCourseAsync(User, id), User, req);
+    {
+        var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);
+        return await _improvement.CreateAsync(course, User, req);
+    }
 
     [HttpPut("courses/{id:int}/improvement/{actionId:int}")]
     public async Task<ImprovementActionDto> UpdateAction(int id, int actionId, SaveImprovementRequest req)
-        => await _improvement.UpdateAsync(await _access.GetCourseAsync(User, id), actionId, req);
+    {
+        var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);
+        return await _improvement.UpdateAsync(course, actionId, req);
+    }
 
     [HttpDelete("courses/{id:int}/improvement/{actionId:int}")]
     public async Task<IActionResult> DeleteAction(int id, int actionId)
     {
-        await _improvement.DeleteAsync(await _access.GetCourseAsync(User, id), actionId);
+        var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);
+        await _improvement.DeleteAsync(course, actionId);
         return NoContent();
     }
 }

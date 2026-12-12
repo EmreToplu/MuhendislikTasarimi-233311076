@@ -171,11 +171,27 @@ public static class ReportBuilders
         if (oc.Length > 0) doc.Add("Öğrenme çıktısı başarısı", oc);
 
         if (r.Analysis is { } a)
-            doc.Add("Sınav analizi (yapay zekâ değerlendirmesi)",
-                new ParagraphBlock("Genel değerlendirme", Bold: true), new ParagraphBlock(a.Summary),
-                new ParagraphBlock("İyileştirme", Bold: true), new ParagraphBlock(a.Action),
-                new ParagraphBlock(a.Edited ? "Metin öğretim elemanı tarafından düzenlenmiştir." : (a.Model != null ? $"{a.Model} ile oluşturulmuştur; öneri niteliğindedir." : "Yapay zekâ ile oluşturulmuştur; öneri niteliğindedir."), Muted: true));
+            doc.Add("Genel değerlendirme", EvaluationBlocks(a).ToArray());
         return doc;
+    }
+
+    /// <summary>[YZ] Genel değerlendirme: beş alt başlık (boş bölümler atlanır) + kaynak notu.</summary>
+    public static List<ReportBlock> EvaluationBlocks(ExamAnalysisDto a)
+    {
+        var blocks = new List<ReportBlock>();
+        var sec = a.Sections ?? new EvaluationSections(a.Summary, IyilestirmeOnerileri: a.Action);
+        foreach (var (title, text) in sec.NonEmpty())
+        {
+            blocks.Add(new ParagraphBlock(title, Bold: true));
+            blocks.Add(new ParagraphBlock(text));
+        }
+        blocks.Add(new ParagraphBlock(a.Source switch
+        {
+            "manual" => "Öğretim elemanının değerlendirmesidir.",
+            "ai_edited" => "Yapay zekâ ile oluşturulmuş, öğretim elemanı tarafından düzenlenmiştir.",
+            _ => a.Model != null ? $"{a.Model} ile oluşturulmuştur; öneri niteliğindedir." : "Yapay zekâ ile oluşturulmuştur; öneri niteliğindedir.",
+        }, Muted: true));
+        return blocks;
     }
 
     // ------------------------------------------------------------------ 2) Öğrenci performans raporu (toplu, kimlik gizli)
@@ -261,9 +277,7 @@ public static class ReportBuilders
             ai.Add(new ParagraphBlock(e.ExamLabel, Bold: true));
             if (e.Analysis is { } a)
             {
-                ai.Add(new ParagraphBlock("Genel değerlendirme: " + a.Summary));
-                ai.Add(new ParagraphBlock("İyileştirme: " + a.Action));
-                ai.Add(new ParagraphBlock(a.Edited ? "Metin öğretim elemanı tarafından düzenlenmiştir." : "Yapay zekâ önerisidir; nihai karar öğretim elemanına aittir.", Muted: true));
+                ai.AddRange(EvaluationBlocks(a));
             }
             else ai.Add(new ParagraphBlock("Bu sınav için henüz yapay zekâ değerlendirmesi oluşturulmamıştır.", Muted: true));
         }

@@ -371,11 +371,16 @@ public class ExcelReportService
         const string Indent = "\u00A0\u00A0\u00A0\u00A0\u00A0";
         // [YZ] Kutuda: sınav analizi (YZ/öğretim üyesi) + kabul/düzenlenen iyileştirme önerileri + öğretim elemanının kendi değerlendirmesi
         var evalParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(c.Exam.AiSummary)) evalParts.Add(c.Exam.AiSummary!);
-        if (!string.IsNullOrWhiteSpace(c.Exam.AiAction)) evalParts.Add(c.Exam.AiAction!);
+        // [YZ] Genel değerlendirme bölümleri varsa kısa başlıklı satırlar; yoksa eski AiSummary + AiAction
+        if (Logic.ExamEvaluation.Parse(c.Exam.EvaluationJson) is { IsEmpty: false } secs) evalParts.AddRange(Logic.ExamEvaluation.ExcelLines(secs));
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(c.Exam.AiSummary)) evalParts.Add(c.Exam.AiSummary!);
+            if (!string.IsNullOrWhiteSpace(c.Exam.AiAction)) evalParts.Add(c.Exam.AiAction!);
+        }
         var decided = (c.Report.Suggestions ?? new()).Where(x => x.Status is 1 or 2).ToList();
         if (decided.Count > 0)
-            evalParts.Add("İyileştirme önerileri: " + string.Join(" ", decided.Select(x =>
+            evalParts.Add("Kabul edilen öneriler: " + string.Join(" ", decided.Select(x =>
                 "• " + (x.Status == 2 && !string.IsNullOrWhiteSpace(x.InstructorText) ? x.InstructorText : x.Text) + (x.Evidence.Length > 0 ? $" ({x.Evidence})" : ""))));
         if (!string.IsNullOrWhiteSpace(c.Report.InstructorEvaluation))
             evalParts.Add("Öğretim elemanının değerlendirmesi: " + c.Report.InstructorEvaluation);

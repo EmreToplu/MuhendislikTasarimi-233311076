@@ -20,7 +20,8 @@ public record MessageResponse(string Message);
 public record ExamSummaryDto(int Id, ExamType Type, ExamMethod Method, int CompletedStep, bool IsCompleted,
     int StudentCount, double? Average, DateTime UpdatedAt, string? Title = null, int Sequence = 0, // [SINAV] Title/Sequence
     ExamType? ParentType = null, double ParentWeight = 0, // [SINAV] bağlı olduğu ana sınav ve o sınavdaki yüzdesi
-    List<ExamProjectSummaryDto>? Projects = null);        // 4. adımda sınava eklenen proje notları (ad, yöntem, etki)
+    List<ExamProjectSummaryDto>? Projects = null,         // 4. adımda sınava eklenen proje notları (ad, yöntem, etki)
+    ReportStatus ReportStatus = ReportStatus.Draft, DateTime? ReportSubmittedAt = null, string? ReportReviewNote = null); // [RAPOR] gönderim durumu
 /// <summary>4. adımdaki proje notu: Mode AddOnTop = sınav notunun üzerine eklenir, Include = sınav notuna dahil edilir; Weight = etki (%).</summary>
 public record ExamProjectSummaryDto(string Name, ProjectMode Mode, double Weight, int Id = 0, ExamType Kind = ExamType.Proje, int ScoreCount = 0);
 
@@ -29,7 +30,8 @@ public record CourseDto(int Id, string Code, string Name, string AcademicYear, S
     List<string> Instructors, List<ExamSummaryDto> Exams, bool CanEvaluateTerm, bool IsMine,
     // [ROLLER] MyRole: Responsible/Assistant (dersi verenler) ya da null (yalnızca görüntüleyen: bölüm başkanı / dekanlık)
     CourseRole? MyRole = null, bool CanWrite = true, bool IsResponsible = false, int? DepartmentId = null,
-    double? Credit = null, double? Ects = null, int? CurriculumSemester = null, double? OutcomeThreshold = null); // [YZ]
+    double? Credit = null, double? Ects = null, int? CurriculumSemester = null, double? OutcomeThreshold = null, // [YZ]
+    bool TermClosed = false /* [ROLLER] dersin dönemi kapalı/arşivli */);
 
 /// <summary>Ders ekleme/düzenleme. Title: dersi açan öğretim üyesinin unvanı (kullanıcıya kaydedilir).</summary>
 public record CreateCourseRequest(string Code, string Name, string AcademicYear, Semester Semester,
@@ -155,12 +157,23 @@ public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, Lis
     ClassAnalysisResult? Class = null, ExemplarsDto? Exemplars = null,
     List<OutcomeExtraDto>? OutcomeExtras = null, List<UnmeasuredOutcomeDto>? Unmeasured = null,
     // [RAPOR2] Kullanıcı bu derse yazabiliyor mu (sorumlu/yardımcı)? Salt-okuma (bölüm başkanı, dekanlık) için false; analiz ve öneri düğmeleri gizlenir.
-    bool CanWrite = true);
+    bool CanWrite = true,
+    ReportFlowDto? Flow = null);   // [RAPOR] gönderim durumu ve bu kullanıcının yapabilecekleri
+
+/// <summary>[RAPOR] Sınav raporunun gönderim durumu. CanSubmit: sorumlu için gönder / düzeltip yeniden gönder; CanRequestRevision: başkan/dekan için.</summary>
+public record ReportFlowDto(ReportStatus Status, DateTime? SubmittedAt, string? SubmittedBy, string? ReviewNote, DateTime? ReviewedAt,
+    string? ReviewedBy, bool CanSubmit, bool CanRequestRevision);
+public record ReportFlowRequest(string? Note);
 
 /// <summary>Yapay zekâ sınav analizi. Stale: analizden sonra sınav verisi değişti. Edited: öğretim üyesi metni düzenledi.</summary>
 public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited,
-    string? Model = null, List<string>? Notes = null);
-public record SaveExamAnalysisRequest(string Summary, string Action);
+    string? Model = null, List<string>? Notes = null,
+    // [YZ] genel değerlendirme bölümleri ve kaynak (ai | ai_edited | manual)
+    SinavDegerlendirme.Api.Logic.EvaluationSections? Sections = null, string Source = "ai");
+/// <summary>Eski alanlar (Summary/Action) ve yeni bölümler birlikte kabul edilir. Manual: "Kendi değerlendirmemi yazacağım".</summary>
+public record SaveExamAnalysisRequest(string? Summary = null, string? Action = null,
+    string? GenelBasari = null, string? ZorlanilanKonular = null, string? BasariliCiktilar = null,
+    string? EksikKazanimlar = null, string? IyilestirmeOnerileri = null, bool? Manual = null);
 
 // ---------------------------------------------------------------- Dönem
 public record GradeRangeDto(string Letter, int Min, int Max, string Description, double Coefficient);
@@ -180,14 +193,14 @@ public record TermComponentDto(string Key, string Label, double Weight);
 public record PasswordRequestDto(int Id, int UserId, string FullName, string Email, string StaffNo,
     ResetStatus Status, DateTime CreatedAt, DateTime? ResolvedAt);
 
-public record ApproveResultDto(string NewPassword);
+public record ApproveResultDto(string NewPassword, DateTime? ExpiresAt = null);
 
 public record AdminUserDto(int Id, string FullName, string Email, string StaffNo, string Title, UserRole Role, bool IsActive,
-    bool MustChangePassword, List<int> CourseIds, int? DepartmentId = null /* [ROLLER] */, bool HasTempPassword = false);
-public record TempPasswordDto(string Password);
+    bool MustChangePassword, List<int> CourseIds, int? DepartmentId = null /* [ROLLER] */, bool HasTempPassword = false, DateTime? TempPasswordExpiresAt = null);
+public record TempPasswordDto(string Password, DateTime? ExpiresAt = null);
 
 public record SaveUserRequest(string FullName, string Email, string StaffNo, UserRole Role, string? Title, int? DepartmentId = null /* [ROLLER] */);
-public record CreateUserResultDto(AdminUserDto User, string InitialPassword);
+public record CreateUserResultDto(AdminUserDto User, string InitialPassword, DateTime? ExpiresAt = null);
 public record SetRoleRequest(UserRole Role);
 public record SetCoursesRequest(List<int> CourseIds);
 public record DeleteUserResultDto(bool Deactivated);

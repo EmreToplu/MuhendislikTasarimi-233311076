@@ -27,6 +27,21 @@ export interface UserInfo {
 }
 export interface LoginResponse { token: string; user: UserInfo }
 
+/** [RAPOR] Sınav raporunun bölüm başkanlığına gönderim durumu */
+export type ReportStatus = "Draft" | "Submitted" | "RevisionRequested";
+export interface ReportFlow {
+  status: ReportStatus;
+  submittedAt?: string | null;
+  submittedBy?: string | null;
+  reviewNote?: string | null;
+  reviewedAt?: string | null;
+  reviewedBy?: string | null;
+  /** Sorumlu öğretim elemanı: gönder / düzeltip yeniden gönder */
+  canSubmit: boolean;
+  /** Bölüm başkanı / dekanlık: revizyon iste */
+  canRequestRevision: boolean;
+}
+
 export interface ExamSummary {
   id: number;
   type: ExamType;
@@ -44,6 +59,10 @@ export interface ExamSummary {
   parentWeight?: number;
   /** 4. adımda sınava eklenen proje notları: AddOnTop = üzerine eklenir, Include = sınav notuna dahil; weight = etki (%) */
   projects?: { id?: number; name: string; mode: "None" | "AddOnTop" | "Include"; weight: number; kind?: ExamType; scoreCount?: number }[];
+  /** [RAPOR] gönderim durumu, gönderim tarihi, revizyon notu */
+  reportStatus?: ReportStatus;
+  reportSubmittedAt?: string | null;
+  reportReviewNote?: string | null;
 }
 
 export interface Course {
@@ -69,6 +88,8 @@ export interface Course {
   ects?: number | null;
   curriculumSemester?: number | null;
   outcomeThreshold?: number | null;
+  /** [ROLLER] Dersin dönemi kapalı/arşivli: hiçbir veri değiştirilemez. */
+  termClosed?: boolean;
 }
 
 export interface Exam {
@@ -270,7 +291,12 @@ export interface ExamAnalysis {
   model?: string | null;
   /** Yalnızca yeni üretimde: yeniden denemeler / model geçişleri. */
   notes?: string[] | null;
+  /** [YZ] Genel değerlendirme bölümleri (eski analizlerde summary/action'dan türetilir) ve kaynağı. */
+  sections?: EvaluationSections | null;
+  source?: EvaluationSource;
 }
+export interface EvaluationSections { genelBasari: string; zorlanilanKonular: string; basariliCiktilar: string; eksikKazanimlar: string; iyilestirmeOnerileri: string }
+export type EvaluationSource = "ai" | "ai_edited" | "manual";
 export interface QuestionStat {
   questionNo: number;
   correctAnswer: string;
@@ -333,6 +359,8 @@ export interface Report {
   unmeasured?: UnmeasuredOutcome[] | null;
   /** [RAPOR2] Kullanıcı bu derse yazabiliyor mu? false (bölüm başkanı/dekanlık): analiz ve öneri düğmeleri gizlenir. */
   canWrite?: boolean;
+  /** [RAPOR] gönderim durumu ve bu kullanıcının yapabilecekleri */
+  flow?: ReportFlow | null;
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }
@@ -396,6 +424,8 @@ export interface AdminUser {
   departmentId?: number | null; // [ROLLER]
   /** Kullanıcı şifresini değiştirene kadar geçici şifre yeniden görüntülenebilir. */
   hasTempPassword?: boolean;
+  /** Geçici şifrenin son geçerlilik zamanı (UTC); null: süresiz. */
+  tempPasswordExpiresAt?: string | null;
 }
 export interface AdminCourse { id: number; code: string; name: string; academicYear: string; semester: Semester; departmentId?: number | null }
 export interface GradingScheme { id: number; name: string; isActive: boolean; ranges: GradeRange[] }

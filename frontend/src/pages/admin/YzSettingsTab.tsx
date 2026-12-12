@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { AiLogRow, YzSettings } from "../../api/yzTypes";
+import type { AiLogRow, AiModelRow, AiModels, YzSettings } from "../../api/yzTypes";
 import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
 import { errorText, useConfirm, useToast } from "../../components/feedback";
 
@@ -99,6 +99,109 @@ function AiKeysCard() {
   );
 }
 
+/**
+ * [YZ] Model sırası: tüm yapay zekâ işlemleri önce ilk açık modeli dener, hata olursa sıradakine geçer.
+ * Sıra ve bekleme süresi burada ayarlanır; kodda ya da .env dosyasında tutulmaz.
+ */
+function ModelOrderCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["ai-models"], queryFn: () => api.get<AiModels>("/admin/ai-models") });
+  const [rows, setRows] = useState<AiModelRow[]>([]);
+  const [delay, setDelay] = useState("8");
+  const [adding, setAdding] = useState("");
+
+  useEffect(() => {
+    if (q.data) { setRows(q.data.order); setDelay(String(q.data.retryDelaySeconds)); }
+  }, [q.data]);
+
+  const noteOf = (id: string) => q.data?.catalog.find((c) => c.id === id)?.note ?? "";
+  const d = Number(delay);
+  const delayOk = delay.trim() !== "" && Number.isInteger(d) && d >= 0 && d <= 60;
+  const anyOn = rows.some((r) => r.enabled);
+  const changed = !!q.data && (q.data.isDefault || d !== q.data.retryDelaySeconds
+    || rows.length !== q.data.order.length
+    || rows.some((r, i) => r.model !== q.data!.order[i].model || r.enabled !== q.data!.order[i].enabled));
+  const available = (q.data?.catalog ?? []).filter((c) => !rows.some((r) => r.model === c.id));
+
+  const move = (i: number, by: number) => {
+    const j = i + by;
+    if (j < 0 || j >= rows.length) return;
+    const next = [...rows];
+    [next[i], next[j]] = [next[j], next[i]];
+    setRows(next);
+  };
+
+  const save = useMutation({
+    mutationFn: () => api.put<AiModels>("/admin/ai-models", { order: rows.map((r) => ({ model: r.model, enabled: r.enabled })), retryDelaySeconds: d }),
+    onSuccess: (res) => {
+      toast.success("Model sırası kaydedildi.");
+      qc.setQueryData(["ai-models"], res);
+      qc.invalidateQueries({ queryKey: ["yz-settings"] });
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  return (
+    <div data-tour="yz-model" className="card space-y-4 p-5">
+      <div>
+        <h2 className="text-lg font-semibold">Model sırası</h2>
+        <p className="mt-1 text-sm text-stone-600">Yapay zekâ işlemleri önce ilk modeli dener; hata alırsa kısa bir beklemeden sonra bir kez daha dener, yine olmazsa sıradaki modele geçer.</p>
+      </div>
+      {q.isLoading ? <Spinner /> : q.error ? <ErrorText error={q.error} /> : (
+        <>
+          {q.data!.isDefault && <Alert kind="info">Varsayılan sıra kullanılıyor; kaydedince bu sıra geçerli olur.</Alert>}
+          {!anyOn && <Alert kind="warning">En az bir model açık olmalı.</Alert>}
+          <ol className="divide-y divide-stone-100 rounded-lg border border-stone-200">
+            {rows.map((r, i) => (
+              <li key={r.model} className={`flex items-center gap-3 px-3 py-2 ${r.enabled ? "" : "opacity-50"}`}>
+                <span className="w-6 text-center text-sm font-semibold text-stone-500">{i + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">{r.name}</div>
+                  <div className="truncate text-xs text-stone-500">{noteOf(r.model)}</div>
+                </div>
+                <button type="button" role="switch" aria-checked={r.enabled}
+                  aria-label={`${r.name} ${r.enabled ? "açık" : "kapalı"}`}
+                  className={`btn-sm rounded-full border px-3 text-xs font-medium ${r.enabled ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-300 bg-stone-100 text-stone-600"}`}
+                  onClick={() => setRows(rows.map((x, k) => (k === i ? { ...x, enabled: !x.enabled } : x)))}>
+                  {r.enabled ? "Açık" : "Kapalı"}
+                </button>
+                <button type="button" className="btn-outline btn-sm" disabled={i === 0} aria-label="Yukarı taşı" onClick={() => move(i, -1)}>↑</button>
+                <button type="button" className="btn-outline btn-sm" disabled={i === rows.length - 1} aria-label="Aşağı taşı" onClick={() => move(i, 1)}>↓</button>
+                <button type="button" className="btn-outline btn-sm" aria-label="Kaldır" onClick={() => setRows(rows.filter((_, k) => k !== i))}>Kaldır</button>
+              </li>
+            ))}
+            {rows.length === 0 && <li className="px-3 py-4 text-center text-sm text-stone-500">Listede model yok.</li>}
+          </ol>
+          <div className="flex flex-wrap items-end gap-4">
+            <div>
+              <label className="label">Model ekle</label>
+              <select className="input" value={adding} disabled={available.length === 0}
+                onChange={(e) => {
+                  const c = available.find((x) => x.id === e.target.value);
+                  if (c) setRows([...rows, { model: c.id, name: c.name, enabled: true }]);
+                  setAdding("");
+                }}>
+                <option value="">{available.length === 0 ? "Eklenecek model kalmadı" : "Model seçin…"}</option>
+                {available.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">Hata sonrası bekleme</label>
+              <div className="flex items-center gap-2">
+                <input className="input w-20" inputMode="numeric" value={delay} onChange={(e) => setDelay(e.target.value)} />
+                <span className="text-sm text-stone-600">sn</span>
+              </div>
+            </div>
+            <button className="btn-primary" disabled={!changed || !anyOn || !delayOk || save.isPending} onClick={() => save.mutate()}>Kaydet</button>
+          </div>
+          {!delayOk && <p className="text-xs text-red-700">Bekleme 0 ile 60 saniye arasında olmalı.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function YzSettingsTab() {
   const qc = useQueryClient();
   const s = useQuery({ queryKey: ["yz-settings"], queryFn: () => api.get<YzSettings>("/admin/yz-settings") });
@@ -126,6 +229,7 @@ export default function YzSettingsTab() {
   return (
     <div className="space-y-6">
       <AiKeysCard />
+      <ModelOrderCard />
       <div data-tour="yz-ayar" className="card space-y-4 p-5">
         <h2 className="text-lg font-semibold">Yapay Zekâ ve Çıktı Ayarları</h2>
         {!s.data!.geminiConfigured && <Alert kind="warning">Gemini anahtarı yapılandırılmamış.</Alert>}
@@ -138,7 +242,7 @@ export default function YzSettingsTab() {
           <label className="label">Öğrenme çıktısı başarı eşiği (%)</label>
           <input className="input" inputMode="decimal" value={threshold} onChange={(e) => { setThreshold(e.target.value); setSaved(false); }} />
         </div>
-        <p className="text-xs text-stone-500">Model: {s.data!.model} (yedekler: {s.data!.fallbackModels || "—"}). Ders bazlı eşik çıktılar penceresinden verilebilir.</p>
+        <p className="text-xs text-stone-500">Ders bazlı eşik çıktılar penceresinden verilebilir.</p>
         <ErrorText error={save.error} />
         {saved && <Alert kind="success">Kaydedildi.</Alert>}
         <button className="btn-primary" disabled={!valid || save.isPending} onClick={() => save.mutate()}>Kaydet</button>

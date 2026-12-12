@@ -98,13 +98,13 @@ export default function ImprovementPage() {
                   <span className="text-stone-500">Başlangıç: <b className="tabular-nums text-stone-800">{a.baselineRate === null ? "—" : `%${fmt(a.baselineRate, 1)}`}</b></span>
                   <span className="text-stone-500">Bu dönem ({a.outcomeCode ?? "—"}): <b className="tabular-nums text-stone-800">{a.suggestedFollowUpRate === null ? "ölçülmedi" : `%${fmt(a.suggestedFollowUpRate, 1)}`}</b></span>
                   <div className="ml-auto flex gap-2">
-                    {a.suggestedFollowUpRate !== null && (
+                    {a.suggestedFollowUpRate !== null && !a.readOnly && (
                       <button className="btn-gold btn-sm" disabled={update.isPending}
                         onClick={() => update.mutate({ a, patch: { followUpRate: a.suggestedFollowUpRate, status: "Evaluated" } })}>
                         Takip oranını uygula ve değerlendirildi say
                       </button>
                     )}
-                    <button className="btn-outline btn-sm" onClick={() => setEditing(a)}>Düzenle</button>
+                    {!a.readOnly && <button className="btn-outline btn-sm" onClick={() => setEditing(a)}>Düzenle</button>}
                   </div>
                 </div>
               </div>
@@ -145,8 +145,12 @@ export default function ImprovementPage() {
                       </td>
                       <td className="max-w-[12rem] whitespace-normal text-stone-600">{a.effectNote || "—"}</td>
                       <td className="whitespace-nowrap text-right">
-                        <button className="btn-outline btn-sm" onClick={() => setEditing(a)}>Düzenle</button>{" "}
-                        <button className="btn-danger btn-sm" onClick={() => askDelete(a)}>Sil</button>
+                        {a.readOnly ? <span className="text-xs text-stone-400">Salt okunur</span> : (
+                          <>
+                            <button className="btn-outline btn-sm" onClick={() => setEditing(a)}>Düzenle</button>{" "}
+                            <button className="btn-danger btn-sm" onClick={() => askDelete(a)}>Sil</button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   );

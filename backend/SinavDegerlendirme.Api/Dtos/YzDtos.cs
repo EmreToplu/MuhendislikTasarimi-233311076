@@ -43,3 +43,10 @@ public record AiKeyDto(int Id, string Label, string Hint, DateTime CreatedAt, bo
 public record AddAiKeyRequest(string Label, string Key);
 public record AiLogDto(long Id, DateTime At, int? UserId, string Feature, string Model, string? ModelVersion,
     int PromptChars, int ResponseChars, bool Success, string? ErrorCode);
+
+// ---------------------------------------------------------------- [YZ] Model sırası
+public record AiModelInfoDto(string Id, string Name, string Note);
+public record AiModelOrderDto(string Model, string Name, bool Enabled);
+public record AiModelsDto(List<AiModelInfoDto> Catalog, List<AiModelOrderDto> Order, int RetryDelaySeconds, bool IsDefault);
+public record SaveAiModelItem(string Model, bool Enabled);
+public record SaveAiModelsRequest(List<SaveAiModelItem> Order, int RetryDelaySeconds);

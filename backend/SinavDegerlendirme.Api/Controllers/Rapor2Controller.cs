@@ -53,6 +53,7 @@ public class Rapor2Controller : ControllerBase
     {
         var r = await _termReport.BuildAsync(await _access.GetCourseForViewAsync(User, id), User);
         var doc = Rapor2Builders.Term(r, Rapor2Builders.TermHeader(r));
+        await this.LogReportDownloadAsync("Dönem değerlendirme raporu", format.ToLowerInvariant(), id);   // [KAYIT]
         return Render(doc, format, $"{Ascii(r.CourseCode)}_{r.AcademicYear}_{ReportBuilders.SemesterName(r.Semester).Replace("ü", "u")}_{doc.FileName}");
     }
 

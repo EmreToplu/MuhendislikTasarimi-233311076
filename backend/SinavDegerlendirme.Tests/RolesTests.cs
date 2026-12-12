@@ -105,7 +105,34 @@ public class AccessRulesTests
         var target = new Subject(UserRole.Assistant, 2, DeptBil, Faculty1);   // yardımcı yalnızca Yardımcı hesabıdır
         Assert.Null(AccessRules.CheckAssistantAssignment(head, Course(null), target, true, null));
         Assert.NotNull(AccessRules.CheckAssistantAssignment(head, Course(null), Instr(2), true, null));     // öğretim elemanı yardımcı olamaz
-        Assert.NotNull(AccessRules.CheckAssistantAssignment(Instr(1), Course(CourseRole.Responsible), target, true, null)); // sorumlu atayamaz
+    }
+
+    [Fact]
+    public void Sorumlu_kendi_dersine_yardimci_atayabilir()
+    {
+        var target = new Subject(UserRole.Assistant, 2, DeptBil, Faculty1);
+        var scope = Course(CourseRole.Responsible);
+        Assert.True(AccessRules.CanManageAssistants(Instr(1), scope));
+        Assert.Null(AccessRules.CheckAssistantAssignment(Instr(1), scope, target, true, null));
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(Instr(1), scope, Instr(3), true, null));   // yalnızca Yardımcı hesabı
+    }
+
+    [Fact]
+    public void Baska_dersin_sorumlusu_yardimci_atayamaz()
+    {
+        var target = new Subject(UserRole.Assistant, 2, DeptBil, Faculty1);
+        var scope = Course(null);   // bu derste kaydı yok
+        Assert.False(AccessRules.CanManageAssistants(Instr(1), scope));
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(Instr(1), scope, target, true, null));
+    }
+
+    [Fact]
+    public void Yardimci_hesabi_baska_yardimci_atayamaz()
+    {
+        var helper = new Subject(UserRole.Assistant, 7, DeptBil, Faculty1);
+        var scope = Course(CourseRole.Assistant);
+        Assert.False(AccessRules.CanManageAssistants(helper, scope));
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(helper, scope, new Subject(UserRole.Assistant, 8, DeptBil, Faculty1), true, null));
     }
 
     [Fact]
@@ -278,7 +305,7 @@ public class PasswordGeneratorTests
     [InlineData("kisa1", false)]
     [InlineData("sadeceharfler", false)]
     [InlineData("12345678", false)]
-    [InlineData("abcdefg1", true)]
+    [InlineData("kalem4731", true)]
     [InlineData("Sifre2026x", true)]
     [InlineData("        ", false)]
     public void Sifre_kurali_en_az_8_karakter_harf_ve_rakam(string pw, bool ok)

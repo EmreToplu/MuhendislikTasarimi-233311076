@@ -93,4 +93,6 @@ public class AuditLog
     public string? Reason { get; set; }
     public string? Ip { get; set; }
     public int? DepartmentId { get; set; }
+    /// <summary>[KAYIT] Kaydın ilgili olduğu ders (öğretim elemanı kapsamı ve ders süzgeci için).</summary>
+    public int? CourseId { get; set; }
 }

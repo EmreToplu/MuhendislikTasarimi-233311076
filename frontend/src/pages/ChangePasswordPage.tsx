@@ -16,7 +16,7 @@ export default function ChangePasswordPage() {
   if (!user) return <Navigate to="/giris" replace />;
 
   const mismatch = again.length > 0 && next !== again;
-  // [ROLLER] şifre kuralı: en az 8 karakter, harf + rakam
+  // [ROLLER] şifre kuralı: en az 8 karakter, harf + rakam (yaygın şifre, e-posta/personel no içermez: sunucu denetler)
   const weak = next.length > 0 && (next.length < 8 || !/\p{L}/u.test(next) || !/\d/.test(next));
 
   const submit = async (e: FormEvent) => {
@@ -43,7 +43,7 @@ export default function ChangePasswordPage() {
         <AuthField id="current" label="Mevcut şifre" icon="lock" type="password" required autoFocus
           value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
         <AuthField id="next" label="Yeni şifre" icon="lock" type="password" required minLength={8}
-          value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" error={weak ? "Şifre en az 8 karakter olmalı; harf ve rakam içermelidir." : undefined} hint="En az 8 karakter; en az bir harf ve bir rakam içermelidir." />
+          value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" error={weak ? "Şifre en az 8 karakter olmalı; harf ve rakam içermelidir." : undefined} hint="En az 8 karakter, harf ve rakam içermeli; yaygın bir şifre olmamalı, e-posta adresinizi ya da personel numaranızı içermemeli." />
         <AuthField id="again" label="Yeni şifre (tekrar)" icon="lock" type="password" required
           value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password"
           error={mismatch ? "Şifreler aynı değil." : undefined} />

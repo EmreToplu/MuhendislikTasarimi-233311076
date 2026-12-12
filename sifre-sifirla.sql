@@ -1,33 +1,63 @@
--- Şifre kurtarma: yönetici (ve örnek öğretim üyesi) hesabını, aşağıda yazılı BİLİNEN GEÇİCİ şifreye döndürür.
+-- Şifre kurtarma: yönetici (Id 1) ve örnek öğretim üyesi (Id 2) hesaplarına
+-- her çalıştırmada RASTGELE, ayrı birer geçici şifre atar.
 --
---   Geçici şifre : Gecici2026Sifre
---   (aşağıdaki "PasswordHash" değeri bu şifrenin BCrypt özetidir; şifre veritabanında açık metin tutulmaz)
---
--- ÖNEMLİ — güvenlik:
---   * Bu şifre bu dosyada herkesçe okunabilir olduğu için YALNIZCA kurtarma anında, kısa süre kullanılır.
---     "MustChangePassword" = true olduğundan ilk girişte yeni şifre belirlemeniz zorunlu tutulur
---     (yeni şifre en az 8 karakter, en az bir harf ve bir rakam içermelidir).
---   * Dosyayı çalıştırdıktan sonra hemen giriş yapıp şifreyi değiştirin; hesabı geçici şifreyle açık bırakmayın.
---   * Kendi geçici şifrenizi kullanmak isterseniz yeni bir BCrypt özeti üretip aşağıdaki iki
---     "PasswordHash" değerini değiştirin (örn. https://bcrypt-generator.com, maliyet 11, "$2a$" ile başlayan çıktı).
---   * Yeni kurulumda hesapların ilk şifresi rastgele üretilir ve API günlüğüne (docker compose logs api) bir kez yazılır;
---     bu betik yalnızca o şifre kaybolduysa gerekir.
+--   * Şifreler bu dosyada yazılı değildir; her çalıştırmada yeniden üretilir.
+--   * Şifreler yalnızca bu betiği çalıştıran kişiye RAISE NOTICE ile gösterilir;
+--     veritabanına açık metin olarak yazılmaz (yalnızca BCrypt özeti saklanır).
+--   * Geçici şifre 72 saat geçerlidir.
+--   * İlk girişte yeni şifre belirlenmesi zorunludur (MustChangePassword = true).
+--   * Çalıştırma (şifreler çıktıdaki NOTICE satırlarında görünür):
+--       docker compose exec -T db psql -U postgres -d sinav < sifre-sifirla.sql
 -- Diğer kullanıcılar ve sınav verileri etkilenmez.
 
-UPDATE "Users" SET
-  "Email" = 'admin@selcuk.edu.tr',
-  "StaffNo" = '00001',
-  "PasswordHash" = '$2a$11$KgOtJEedOk.o9sjJ6oFOTOuoX583Prt0JEJoA0Busg2Ky55Xn.tLW',
-  "MustChangePassword" = true,
-  "IsActive" = true
-WHERE "Id" = 1;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-UPDATE "Users" SET
-  "Email" = 'ogretim@selcuk.edu.tr',
-  "StaffNo" = '12345',
-  "PasswordHash" = '$2a$11$KgOtJEedOk.o9sjJ6oFOTOuoX583Prt0JEJoA0Busg2Ky55Xn.tLW',
-  "MustChangePassword" = true,
-  "IsActive" = true
-WHERE "Id" = 2;
+DO $$
+DECLARE
+  -- 56 karakter. Bayt değeri 224 (= 56 * 4) altındaysa karakter eşit olasılıkla seçilir.
+  karakterler constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  hedef record;
+  sifre text;
+  bayt int;
+  n int;
+BEGIN
+  FOR hedef IN
+    SELECT * FROM (VALUES
+      (1, 'admin@selcuk.edu.tr', '00001'),
+      (2, 'ogretim@selcuk.edu.tr', '12345')
+    ) AS v(id, email, staff_no)
+  LOOP
+    -- En az bir büyük harf, bir küçük harf ve bir rakam içerene kadar üret.
+    LOOP
+      sifre := '';
+      n := 0;
+      WHILE n < 12 LOOP
+        bayt := get_byte(gen_random_bytes(1), 0);
+        IF bayt < 224 THEN
+          sifre := sifre || substr(karakterler, (bayt % 56) + 1, 1);
+          n := n + 1;
+        END IF;
+      END LOOP;
+      EXIT WHEN sifre ~ '[ABCDEFGHJKLMNPQRSTUVWXYZ]'
+            AND sifre ~ '[abcdefghijkmnopqrstuvwxyz]'
+            AND sifre ~ '[23456789]';
+    END LOOP;
 
-SELECT "Id", "FullName", "Email", "MustChangePassword" FROM "Users" WHERE "Id" IN (1, 2) ORDER BY "Id";
+    UPDATE "Users" SET
+      "Email" = hedef.email,
+      "StaffNo" = hedef.staff_no,
+      "PasswordHash" = crypt(sifre, gen_salt('bf', 11)),
+      "MustChangePassword" = true,
+      "IsActive" = true,
+      "TempPasswordExpiresAt" = now() + interval '72 hours',
+      "SessionsValidAfter" = now(),
+      "TempPasswordProtected" = NULL
+    WHERE "Id" = hedef.id;
+
+    RAISE NOTICE '% geçici şifre: %', hedef.email, sifre;
+  END LOOP;
+END
+$$;
+
+SELECT "Id", "FullName", "Email", "MustChangePassword", "TempPasswordExpiresAt"
+FROM "Users" WHERE "Id" IN (1, 2) ORDER BY "Id";

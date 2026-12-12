@@ -149,9 +149,6 @@ public static class ClaimsExtensions
         return int.Parse(v ?? throw new ApiException(401, "Oturum bulunamadı."));
     }
 
-    public static UserRole Role(this ClaimsPrincipal user)
-    {
-        var v = user.FindFirstValue(ClaimTypes.Role) ?? user.FindFirstValue("role");
-        return Enum.TryParse<UserRole>(v, out var r) ? r : UserRole.Instructor;
-    }
+    // [YETKI] Belirteçteki rol iddiası (ClaimTypes.Role) yetki kararında kullanılmaz: rol değişince 8 saat eski kalabilir.
+    // Rol her zaman veritabanından okunur (CourseAccessService.GetSubjectAsync / EnsureDeanAsync).
 }

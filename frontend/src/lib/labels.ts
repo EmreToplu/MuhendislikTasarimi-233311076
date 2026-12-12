@@ -79,6 +79,11 @@ export const termStatusLabel: Record<TermStatus, string> = { Open: "Açık", Clo
 /** İşlem kayıtlarındaki işlem adları. */
 export const auditActionLabel: Record<string, string> = {
   GradesUndone: "Not değişikliği geri alındı", // [KABUL]
+  ReportSubmitted: "Rapor bölüm başkanlığına gönderildi", // [RAPOR]
+  ReportRevisionRequested: "Rapordan revizyon istendi",
+  ReportReturnedToDraft: "Rapor değişiklik nedeniyle taslağa döndü",
+  TempPasswordReset: "Yeni geçici şifre üretildi",
+  ExamEvaluationEdited: "Sınav değerlendirmesi düzenlendi",
   TermFinalized: "Dönem notları kesinleştirildi",
   TermRefinalized: "Dönem notları yeniden kesinleştirildi",
   ComponentWeightChanged: "Bileşenin payı değiştirildi",
@@ -125,8 +130,17 @@ export const auditActionLabel: Record<string, string> = {
   SuggestionDecided: "YZ önerisi karara bağlandı",
   AiAnalysisGenerated: "YZ analizi oluşturuldu",
   AiSettingsChanged: "YZ ayarları değiştirildi",
+  AiModelsChanged: "Yapay zekâ model sırası değiştirildi",
   AiKeyAdded: "YZ API anahtarı eklendi",
   AiKeyDeleted: "YZ API anahtarı silindi",
+  ExamCreated: "Sınav girişi oluşturuldu", // [KAYIT]
+  ExamFilesUploaded: "Sınav dosyaları yüklendi",
+  StudentMatchingSaved: "Öğrenci eşleştirmesi kaydedildi",
+  GradesSaved: "Notlar kaydedildi",
+  ExamCompleted: "Sınav tamamlandı",
+  ExamReset: "Sınav girişi sıfırlandı",
+  ReportDownloaded: "Rapor indirildi",
+  AuditExported: "İşlem kayıtları indirildi",
 };
 
 export const auditEntityLabel: Record<string, string> = {
@@ -146,6 +160,7 @@ export const auditEntityLabel: Record<string, string> = {
   AiApiKey: "YZ API anahtarı",
   SystemSettings: "Sistem ayarları",
   Bologna: "Bologna",
+  AuditLog: "İşlem kayıtları",
 };
 
 /** Harf notunun açıklaması: "BA = 80–87 Çok İyi" */

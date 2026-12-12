@@ -94,10 +94,15 @@ public class ReportService
         return scheme?.Ranges.OrderByDescending(r => r.Min).ToList() ?? new List<GradeRange>();
     }
 
-    public static ExamAnalysisDto? AnalysisOf(Exam exam) =>
-        exam.AiGeneratedAt is { } at && !string.IsNullOrWhiteSpace(exam.AiSummary)
-            ? new ExamAnalysisDto(exam.AiSummary!, exam.AiAction ?? "", at, exam.UpdatedAt > at.AddSeconds(1), exam.AiEdited, exam.AiModel)
-            : null;
+    public static ExamAnalysisDto? AnalysisOf(Exam exam)
+    {
+        if (exam.AiGeneratedAt is not { } at) return null;
+        var sec = SinavDegerlendirme.Api.Logic.ExamEvaluation.Read(exam.EvaluationJson, exam.AiSummary, exam.AiAction);
+        if (sec.IsEmpty) return null;
+        var src = SinavDegerlendirme.Api.Logic.ExamEvaluation.SourceOf(exam.EvaluationSource, exam.AiEdited, true);
+        return new ExamAnalysisDto(sec.GenelBasari, sec.IyilestirmeOnerileri, at, exam.UpdatedAt > at.AddSeconds(1), src != "ai",
+            src == "manual" ? null : exam.AiModel, null, sec, src);
+    }
 
     /// <summary>
     /// "Tümü": ilk kitapçığın (A) soru sırasıyla tüm öğrenciler. Diğer kitapçıktaki karşılık soru, Sınav ile Otomatik

@@ -49,16 +49,18 @@ public class GeminiService
     private readonly ILogger<GeminiService> _log;
     private readonly AiSupport? _support;   // [YZ] yapay zekâ açık/kapalı denetimi ve istek kaydı (testlerde null)
     private readonly AiKeyStore? _keys;     // [YZ] veritabanındaki anahtarlar (testlerde null: yalnızca .env/appsettings anahtarı)
+    private readonly IAiModelSource? _models;  // [YZ] Dekanlık panelindeki model sırası (testlerde null: options sırası)
     private string? _activeKey;             // bu istek için çözülmüş anahtar
     private static readonly TimeZoneInfo Istanbul = FindTz("Europe/Istanbul", "Turkey Standard Time");
 
-    public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log, AiSupport? support = null, AiKeyStore? keys = null)
+    public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log, AiSupport? support = null, AiKeyStore? keys = null, IAiModelSource? models = null)
     {
         _http = http;
         _opt = opt;
         _log = log;
         _support = support;
         _keys = keys;
+        _models = models;
         _http.Timeout = TimeSpan.FromSeconds(Math.Max(5, opt.TimeoutSeconds) + 10); // asıl sınır deneme başına CancelAfter ile
     }
 
@@ -137,7 +139,12 @@ public class GeminiService
             throw Fail(503, "GEMINI_KEY_MISSING",
                 "Gemini API anahtarı tanımlı değil. Yapay Zekâ sekmesinden bir anahtar ekleyin (ya da proje klasöründeki .env dosyasına GEMINI_API_KEY=... yazın).");
 
-        var models = Models;
+        // [YZ] Sıra ve bekleme süresi her istekte veritabanından çözülür; ayar yoksa options kullanılır
+        IReadOnlyList<string> models = (_models == null ? null : await _models.GetModelOrderAsync()) ?? Models;
+        var retryDelay = Math.Clamp((_models == null ? null : await _models.GetRetryDelayAsync()) ?? _opt.RetryDelaySeconds, 0, 60);
+        if (models.Count == 0)
+            throw Fail(503, "GEMINI_NO_MODEL",
+                "Etkin yapay zekâ modeli yok. Dekanlık > Yapay Zekâ > Model sırası bölümünden en az bir model açın.");
         var started = DateTime.UtcNow;
         var notes = new List<string>();
         var failures = new List<(string Model, ApiException Ex)>();
@@ -165,11 +172,11 @@ public class GeminiService
                     var next = Classify(ex.Code);
                     var name = DisplayName(model);
                     if (next == Next.Stop) throw ex;
-                    if (next == Next.Retry && attempt == 0 && Left() > _opt.RetryDelaySeconds + 15)
+                    if (next == Next.Retry && attempt == 0 && Left() > retryDelay + 15)
                     {
-                        notes.Add($"{name} {Reason(ex)}; {_opt.RetryDelaySeconds} sn sonra yeniden denendi.");
-                        _log.LogWarning("Gemini {Model}: {Code}; {Delay} sn sonra yeniden deneniyor", model, ex.Code, _opt.RetryDelaySeconds);
-                        await Task.Delay(TimeSpan.FromSeconds(_opt.RetryDelaySeconds), ct);
+                        notes.Add($"{name} {Reason(ex)}; {retryDelay} sn sonra yeniden denendi.");
+                        _log.LogWarning("Gemini {Model}: {Code}; {Delay} sn sonra yeniden deneniyor", model, ex.Code, retryDelay);
+                        await Task.Delay(TimeSpan.FromSeconds(retryDelay), ct);
                         continue;
                     }
                     var isLast = model == models[^1];
@@ -463,7 +470,7 @@ public class GeminiService
             401 or 403 => Fail(403, "GEMINI_FORBIDDEN",
                 "Gemini erişimi reddedildi. Anahtarın Generative Language API için yetkili olduğundan emin olun.", detail),
             404 => Fail(502, "GEMINI_MODEL_NOT_FOUND",
-                $"Gemini modeli bulunamadı ya da artık kullanılamıyor ({model}). .env dosyasındaki GEMINI_MODEL / GEMINI_FALLBACK_MODELS satırlarını kontrol edin.", detail),
+                $"Gemini modeli bulunamadı ya da artık kullanılamıyor ({model}). Dekanlık > Yapay Zekâ > Model sırası bölümünden modeli kapatın ya da kaldırın.", detail),
             429 => Fail(429, "GEMINI_QUOTA", "Gemini kotası doldu ya da çok sık istek gönderildi. Bir süre bekleyip tekrar deneyin.", detail, retryAfter),
             >= 500 => Fail(502, "GEMINI_SERVER", "Gemini sunucusunda geçici bir hata oluştu (yoğunluk). Biraz sonra tekrar deneyin.", detail),
             _ => Fail(502, "GEMINI_ERROR", $"Gemini isteği başarısız oldu (HTTP {(int)status}).", detail),

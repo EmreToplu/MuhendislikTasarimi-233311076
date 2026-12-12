@@ -31,7 +31,7 @@ public record UnmeasuredOutcomeDto(string Code, string Description);
 public record ImprovementActionDto(int Id, string CourseCode, string AcademicYear, Semester Semester, int? ExamId,
     string? ExamLabel, string? OutcomeCode, string Problem, string Action, string DecidedBy, DateTime DecidedAt,
     ImprovementStatus Status, string EffectNote, double? BaselineRate, double? FollowUpRate,
-    double? SuggestedFollowUpRate, bool OpenFromPreviousTerm);
+    double? SuggestedFollowUpRate, bool OpenFromPreviousTerm, bool ReadOnly = false);
 
 public record SaveImprovementRequest(int? ExamId, string? OutcomeCode, string Problem, string Action,
     ImprovementStatus Status, string? EffectNote, double? BaselineRate, double? FollowUpRate);

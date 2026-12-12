@@ -17,9 +17,11 @@ public class AuthController : ControllerBase
     private readonly AppDbContext _db;
     private readonly TokenService _tokens;
     private readonly AuditService _audit;   // [ROLLER]
+    private readonly SessionGate _gate;     // [SIFRE]
 
-    public AuthController(AppDbContext db, TokenService tokens, AuditService audit)
+    public AuthController(AppDbContext db, TokenService tokens, AuditService audit, SessionGate gate)
     {
+        _gate = gate;
         _db = db;
         _tokens = tokens;
         _audit = audit;
@@ -50,6 +52,11 @@ public class AuthController : ControllerBase
             throw new ApiException(401, "E-posta veya şifre hatalı.");
         }
 
+        // [SIFRE] Geçici şifrenin süresi dolduysa giriş yapılamaz; yeni şifre istenmelidir
+        if (PasswordRules.IsTempExpired(user.MustChangePassword, user.TempPasswordExpiresAt, DateTime.UtcNow))
+            throw new ApiException(401, "Geçici şifrenizin süresi doldu. Giriş ekranındaki 'Şifremi unuttum' ile yeni şifre isteyin.")
+            { Code = "TEMP_PASSWORD_EXPIRED" };
+
         return new LoginResponse(_tokens.Create(user), await InfoAsync(user));
     }
 
@@ -70,7 +77,7 @@ public class AuthController : ControllerBase
         if (!BCrypt.Net.BCrypt.Verify(req.CurrentPassword ?? "", user.PasswordHash))
             throw ApiException.BadRequest("Mevcut şifreniz hatalı.");
 
-        var error = PasswordRules.Validate(req.NewPassword);
+        var error = PasswordRules.Validate(req.NewPassword ?? "", user.Email, user.StaffNo);
         if (error != null) throw ApiException.BadRequest(error);
         if (req.NewPassword == req.CurrentPassword)
             throw ApiException.BadRequest("Yeni şifre mevcut şifreyle aynı olamaz.");
@@ -78,7 +85,10 @@ public class AuthController : ControllerBase
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword);
         user.MustChangePassword = false;
         user.TempPasswordProtected = null;   // geçici şifre artık geçersiz; yöneticiye gösterilmez
+        user.TempPasswordExpiresAt = null;
+        user.SessionsValidAfter = DateTime.UtcNow;   // [SIFRE] eski oturumlar kapanır; aşağıdaki yeni anahtar geçerli kalır (iat >= bu an, saniye hassasiyeti)
         await _db.SaveChangesAsync();
+        _gate.Invalidate(user.Id);
         await _audit.LogAsync(AuditActions.PasswordChanged, "User", user.Id.ToString(), null, null, null, user.DepartmentId);
         return new LoginResponse(_tokens.Create(user), await InfoAsync(user));
     }

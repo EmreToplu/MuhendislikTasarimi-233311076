@@ -18,6 +18,98 @@ public class AuditPresenter
     private readonly AppDbContext _db;
     public AuditPresenter(AppDbContext db) => _db = db;
 
+    /// <summary>[KAYIT] İşlem ve kayıt türü Türkçe adları (arayüzdeki lib/labels.ts ile aynı; açılır liste ve dışa aktarma için).</summary>
+    public static readonly Dictionary<string, string> ActionLabels = new()
+    {
+        ["GradesUndone"] = "Not değişikliği geri alındı",
+        ["TermFinalized"] = "Dönem notları kesinleştirildi",
+        ["TermRefinalized"] = "Dönem notları yeniden kesinleştirildi",
+        ["ComponentWeightChanged"] = "Bileşenin payı değiştirildi",
+        ["UserCreated"] = "Kullanıcı eklendi",
+        ["TempPasswordViewed"] = "Geçici şifre görüntülendi",
+        ["UserUpdated"] = "Kullanıcı düzenlendi",
+        ["UserDeleted"] = "Kullanıcı silindi",
+        ["UserDeactivated"] = "Kullanıcı pasifleştirildi",
+        ["UserActivated"] = "Kullanıcı etkinleştirildi",
+        ["UserRoleChanged"] = "Rol değiştirildi",
+        ["UserCoursesChanged"] = "Kullanıcının dersleri değiştirildi",
+        ["PasswordResetApproved"] = "Şifre sıfırlama onaylandı",
+        ["PasswordResetRejected"] = "Şifre sıfırlama reddedildi",
+        ["PasswordChanged"] = "Şifre değiştirildi",
+        ["LoginFailed"] = "Başarısız giriş denemesi",
+        ["AssistantAssigned"] = "Yardımcı atandı",
+        ["AssistantRemoved"] = "Yardımcı yetkisi kaldırıldı",
+        ["InstructorsAssigned"] = "Öğretim elemanı atandı",
+        ["CourseUpdated"] = "Ders bilgisi değiştirildi",
+        ["CourseDeleted"] = "Ders silindi",
+        ["TermOpened"] = "Dönem açıldı",
+        ["TermReopened"] = "Dönem yeniden açıldı",
+        ["TermClosed"] = "Dönem kapatıldı",
+        ["TermArchived"] = "Dönem arşivlendi",
+        ["DepartmentCreated"] = "Bölüm eklendi",
+        ["DepartmentUpdated"] = "Bölüm düzenlendi",
+        ["DepartmentDeleted"] = "Bölüm silindi",
+        ["DepartmentHeadAssigned"] = "Bölüm başkanı atandı",
+        ["FacultyUpdated"] = "Fakülte düzenlendi",
+        ["BackupCreated"] = "Yedek alındı",
+        ["BackupUploaded"] = "Yedek dosyası yüklendi",
+        ["BackupRestored"] = "Yedek geri yüklendi",
+        ["BackupScheduleChanged"] = "Otomatik yedek ayarı değişti",
+        ["AnswerKeySaved"] = "Cevap anahtarı kaydedildi",
+        ["GradesChanged"] = "Not değiştirildi",
+        ["ProjectScoresChanged"] = "Bileşen notları değiştirildi",
+        ["OutcomeMappingSaved"] = "Soru–çıktı eşleştirmesi kaydedildi",
+        ["OutcomeVersioned"] = "Öğrenme çıktısı güncellendi",
+        ["EvaluationPlanChanged"] = "Değerlendirme planı değiştirildi",
+        ["BolognaApplied"] = "Bologna değişiklikleri uygulandı",
+        ["ImprovementCreated"] = "İyileştirme kaydı eklendi",
+        ["ImprovementUpdated"] = "İyileştirme kaydı düzenlendi",
+        ["ImprovementDeleted"] = "İyileştirme kaydı silindi",
+        ["SuggestionDecided"] = "YZ önerisi karara bağlandı",
+        ["AiAnalysisGenerated"] = "YZ analizi oluşturuldu",
+        ["AiSettingsChanged"] = "YZ ayarları değiştirildi",
+        ["AiKeyAdded"] = "YZ API anahtarı eklendi",
+        ["AiKeyDeleted"] = "YZ API anahtarı silindi",
+        ["ExamCreated"] = "Sınav girişi oluşturuldu",
+        ["ExamFilesUploaded"] = "Sınav dosyaları yüklendi",
+        ["StudentMatchingSaved"] = "Öğrenci eşleştirmesi kaydedildi",
+        ["GradesSaved"] = "Notlar kaydedildi",
+        ["ExamCompleted"] = "Sınav tamamlandı",
+        ["ExamReset"] = "Sınav girişi sıfırlandı",
+        ["ReportDownloaded"] = "Rapor indirildi",
+        ["AuditExported"] = "İşlem kayıtları indirildi",
+        ["ReportSubmitted"] = "Rapor bölüm başkanlığına gönderildi",
+        ["ReportRevisionRequested"] = "Rapordan revizyon istendi",
+        ["ReportReturnedToDraft"] = "Rapor değişiklik nedeniyle taslağa döndü",
+        ["AiModelsChanged"] = "Yapay zekâ model sırası değiştirildi",
+        ["TempPasswordReset"] = "Yeni geçici şifre üretildi",
+        ["ExamEvaluationEdited"] = "Sınav değerlendirmesi düzenlendi",
+    };
+
+    public static readonly Dictionary<string, string> EntityLabels = new()
+    {
+        ["User"] = "Kullanıcı",
+        ["Course"] = "Ders",
+        ["CourseInstructor"] = "Derse atama",
+        ["Department"] = "Bölüm",
+        ["Faculty"] = "Fakülte",
+        ["Backup"] = "Yedek",
+        ["AcademicTerm"] = "Akademik dönem",
+        ["Auth"] = "Oturum",
+        ["Exam"] = "Sınav",
+        ["DepartmentCatalogCourse"] = "Katalog dersi",
+        ["LearningOutcome"] = "Öğrenme çıktısı",
+        ["ImprovementAction"] = "İyileştirme kaydı",
+        ["ImprovementSuggestion"] = "YZ önerisi",
+        ["AiApiKey"] = "YZ API anahtarı",
+        ["SystemSettings"] = "Sistem ayarları",
+        ["Bologna"] = "Bologna",
+        ["AuditLog"] = "İşlem kayıtları",
+    };
+
+    public static string ActionLabel(string a) => ActionLabels.TryGetValue(a, out var v) ? v : a;
+    public static string EntityLabel(string e) => EntityLabels.TryGetValue(e, out var v) ? v : e;
+
     private Dictionary<int, string> _users = new(), _courses = new(), _exams = new(), _depts = new(), _terms = new(),
         _faculties = new(), _catalog = new(), _outcomes = new();
 
@@ -33,6 +125,7 @@ public class AuditPresenter
             if (l.Entity == "CourseInstructor" && l.EntityId?.Split(':') is [var c, var u])
             { Need("Course", ToInt(c)); Need("User", ToInt(u)); }
             else Need(l.Entity, ToInt(l.EntityId));
+            Need("Course", l.CourseId);
             foreach (var doc in new[] { o, n })
                 if (doc is { } d) CollectRefs(d, Need);
         }
@@ -69,7 +162,8 @@ public class AuditPresenter
 
         return parsed.Select(p => new AuditLogDto(p.Log.Id, p.Log.At, p.Log.UserId, p.Log.UserName, p.Log.Action, p.Log.Entity, p.Log.EntityId,
             p.Log.OldValue, p.Log.NewValue, p.Log.Reason, p.Log.Ip, p.Log.DepartmentId,
-            EntityName(p.Log, p.Old, p.New), Details(p.Log, p.Old, p.New))).ToList();
+            EntityName(p.Log, p.Old, p.New), Details(p.Log, p.Old, p.New),
+            p.Log.CourseId, p.Log.CourseId is { } cid ? (_courses.TryGetValue(cid, out var cn) ? cn : "silinmiş ders") : null)).ToList();
     }
 
     // ------------------------------------------------------------------ varlık adı
@@ -156,6 +250,12 @@ public class AuditPresenter
         ["FromCatalog"] = "Katalogdan", ["KeptEdited"] = "Korunan (elle düzenlenmiş) dersler", ["OutcomeFailures"] = "Çıktısı okunamayan dersler",
         ["InstructorText"] = "Öğretim elemanının metni", ["weights"] = "Ağırlıklar", ["Student"] = "Öğrenci", ["Field"] = "Alan",
         ["From"] = "Eski", ["To"] = "Yeni", ["OldValue"] = "Eski", ["NewValue"] = "Yeni", ["Booklet"] = "Kitapçık", ["Answers"] = "Cevaplar",
+        ["Order"] = "Model sırası", ["RetryDelaySeconds"] = "Hata sonrası bekleme (sn)",
+        ["Report"] = "Rapor", ["Format"] = "Biçim", ["Rows"] = "Satır sayısı", ["FromDate"] = "Başlangıç tarihi", ["ToDate"] = "Bitiş tarihi",
+        ["UserFilter"] = "Kullanıcı süzgeci", ["ActionFilter"] = "İşlem süzgeci", ["Type"] = "Tür", ["Method"] = "Yöntem", ["ClassListFile"] = "Sınıf listesi dosyası",
+        ["OpticalFile"] = "Optik dosyası", ["ClassListStudents"] = "Sınıf listesindeki öğrenci", ["OpticalStudents"] = "Optik dosyadaki öğrenci", ["Matched"] = "Eşleşen öğrenci",
+        ["Unmatched"] = "Eşleşmeyen öğrenci", ["Absent"] = "Sınava girmeyen", ["Manual"] = "Elle ya da onayla eşleşen", ["ChangedStudents"] = "Değişen öğrenci sayısı",
+        ["ChangedFields"] = "Değişen alan sayısı", ["CompletedStep"] = "Tamamlanan adım", ["StudentCount"] = "Öğrenci sayısı", ["Sequence"] = "Sıra", ["ParentType"] = "Bağlı olduğu sınav",
         ["IntervalHours"] = "Sıklık (saat)", ["Time"] = "Saat", ["RetentionDays"] = "Saklama (gün)",
     };
 
@@ -239,9 +339,16 @@ public class AuditPresenter
             "Status" => v switch
             {
                 "Open" or "0" => "Açık", "Closed" or "1" => "Kapalı", "Archived" or "2" => "Arşivlendi",
-                "Accepted" => "Kabul edildi", "Rejected" => "Reddedildi", "Edited" => "Düzenlenerek kabul edildi", "Pending" => "Bekliyor", _ => v,
+                "Accepted" => "Kabul edildi", "Rejected" => "Reddedildi", "Edited" => "Düzenlenerek kabul edildi", "Pending" => "Bekliyor",
+                "Draft" => "Taslak", "Submitted" => "Gönderildi", "RevisionRequested" => "Revizyon istendi", _ => v,   // [RAPOR]
             },
             "MakeupRule" => v switch { "MakeupReplacesFinal" or "0" => "Bütünleme esas alınır", "HigherOfBoth" or "1" => "Yüksek olan alınır", _ => v },
+            "Method" => v switch { "0" or "MultipleChoice" => "Çoktan seçmeli (optik)", "1" or "OpenEnded" => "Açık uçlu", "2" or "Mixed" => "Karma", _ => v },
+            "Type" or "ParentType" => v switch
+            {
+                "0" or "Vize" => "Vize", "1" or "Final" => "Final", "2" or "Butunleme" => "Bütünleme", "3" or "Proje" => "Proje", "4" or "Odev" => "Ödev",
+                "5" or "Uygulama" => "Uygulama", "6" or "KisaSinav" => "Kısa sınav", _ => v,
+            },
             "Parent" => v switch { "Vize" => "Vize", "Final" => "Final", "Butunleme" => "Bütünleme", _ => v },
             _ => ProjectText(v),
         };

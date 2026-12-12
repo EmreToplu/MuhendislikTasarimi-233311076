@@ -28,6 +28,17 @@ public class CourseAccessService
         return u is { IsActive: true } ? new Subject(u.Role, id, u.DepartmentId, u.FacultyId) : null;
     }
 
+    /// <summary>
+    /// [YETKI] Dekanlık yetkisi: rol veritabanından okunur (belirteçteki rol eski olabilir). Pasif/silinmiş hesap ya da
+    /// başka rol → 403. Yan etkili her işlemden önce çağrılmalıdır.
+    /// </summary>
+    public async Task<Subject> EnsureDeanAsync(ClaimsPrincipal user, string message = "Bu işlemi yalnızca dekanlık yönetimi yapabilir.")
+    {
+        var s = await GetSubjectAsync(user);
+        if (s == null || !AccessRules.IsDean(s.Value.Role)) throw ApiException.Forbidden(message);
+        return s.Value;
+    }
+
     /// <summary>Dersin bölümü, fakültesi ve kullanıcının dersteki rolü.</summary>
     public async Task<CourseScope?> GetScopeAsync(int courseId, int userId)
     {
@@ -51,6 +62,9 @@ public class CourseAccessService
         return (s, await GetScopeAsync(courseId, s.Value.UserId));
     }
 
+    /// <summary>Kullanıcı ve dersteki kapsamı (rapor akışı kuralları için).</summary>
+    public Task<(Subject? s, CourseScope? c)> GetContextAsync(ClaimsPrincipal user, int courseId) => LoadAsync(user, courseId);
+
     /// <summary>Yazma yetkisi: sorumlu ya da yardımcı.</summary>
     public async Task<bool> CanAccessAsync(ClaimsPrincipal user, int courseId)
     {
@@ -63,6 +77,16 @@ public class CourseAccessService
     {
         var (s, c) = await LoadAsync(user, courseId);
         return s != null && c != null && AccessRules.CanView(s.Value, c.Value);
+    }
+
+    /// <summary>
+    /// [RAPOR] Dersi yalnızca görüntüleyen mi (başkan/dekan)? Böyle bakışta Taslak sınavlar toplu rapor verisine katılmaz.
+    /// Okuma yetkisi yoksa false.
+    /// </summary>
+    public async Task<bool> IsReviewerViewAsync(ClaimsPrincipal user, int courseId)
+    {
+        var (s, c) = await LoadAsync(user, courseId);
+        return s != null && c != null && AccessRules.CanView(s.Value, c.Value) && !AccessRules.CanWrite(s.Value, c.Value);
     }
 
     public async Task<bool> IsResponsibleAsync(ClaimsPrincipal user, int courseId)
@@ -122,12 +146,16 @@ public class CourseAccessService
         return exam;
     }
 
-    /// <summary>Sınavı yükler ve okuma erişimini doğrular (rapor, Excel).</summary>
+    /// <summary>Sınavı yükler ve okuma erişimini doğrular (rapor, Excel). Başkan/dekan için rapor gönderilmiş olmalıdır.</summary>
     public async Task<Exam> GetExamForViewAsync(ClaimsPrincipal user, int examId, Func<IQueryable<Exam>, IQueryable<Exam>>? include = null)
     {
         var exam = await LoadExamAsync(examId, include);
-        if (!await CanViewAsync(user, exam.CourseId))
+        var (s, c) = await LoadAsync(user, exam.CourseId);
+        if (s == null || c == null || !AccessRules.CanView(s.Value, c.Value))
             throw ApiException.Forbidden("Bu sınava erişim yetkiniz yok. Sadece kendi derslerinizi (Bölüm Başkanı için bölümünüzün derslerini) görebilirsiniz.");
+        // [RAPOR] Başkan/dekan taslak raporu göremez; öğretim elemanı gönderince açılır.
+        if (!ReportFlow.CanViewReport(s.Value, c.Value, exam.ReportStatus))
+            throw new ApiException(403, ReportFlow.NotSubmittedMessage) { Code = ReportFlow.NotSubmittedCode };
         return exam;
     }
 }

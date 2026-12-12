@@ -48,6 +48,8 @@ export default function Layout() {
             {isDeanRole(user?.role) && <NavLink to="/dekanlik" className={navCls}>Dekanlık Yönetimi</NavLink>}
             {head && <NavLink to="/bolum-yonetimi" className={navCls}>Bölüm Yönetimi</NavLink>}
             <NavLink to="/panel" className={navCls}>Ders Panosu</NavLink>
+            {/* [KAYIT] Dekan ve başkanın kayıtları kendi yönetim sayfasında; öğretim elemanı ve yardımcı için ayrı sayfa */}
+            {!isDeanRole(user?.role) && !head && <NavLink to="/islem-kayitlari" data-tour="nav-islem" className={navCls}>İşlem Kayıtları</NavLink>}
           </nav>
 
           <div className="ml-auto flex items-center gap-3">

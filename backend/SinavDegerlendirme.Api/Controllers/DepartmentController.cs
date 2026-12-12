@@ -210,11 +210,14 @@ public class DepartmentController : ControllerBase
             c.Instructors.OrderBy(i => i.Role).ThenBy(i => i.User.FullName).Select(i => new DeptInstructorDto(i.UserId, i.User.DisplayName, i.User.Email, i.Role)).ToList(),
             c.Exams.OrderBy(e => e.Type).Select(e =>
             {
+                // [RAPOR] Taslak sınav: ortalama gösterilmez, rapora bağlantı verilmez (dersi veren kendi dersinde her zaman görür)
+                bool open = ReportFlow.CountsInAggregate(c.Instructors.Any(i => i.UserId == s.UserId), e.ReportStatus);
                 var present = e.Results.Where(r => !r.Absent).ToList();
-                double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
-                return new DeptExamDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg);
+                double? avg = e.CompletedStep >= 5 && present.Count > 0 && open ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
+                return new DeptExamDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.ReportStatus, e.ReportSubmittedAt, open);
             }).ToList(),
-            TermService.CanEvaluate(c.Exams), c.CurriculumSemester, closed.Contains((c.AcademicYear, c.Semester)))).ToList();
+            TermService.CanEvaluate(c.Exams) && (c.Instructors.Any(i => i.UserId == s.UserId) || !c.Exams.Any(e => e.CompletedStep >= 5 && !ReportFlow.IsReleased(e.ReportStatus))),
+            c.CurriculumSemester, closed.Contains((c.AcademicYear, c.Semester)))).ToList();
 
         var people = (await _db.Users.Where(u => u.IsActive && u.DepartmentId == dept.Id && u.Role != UserRole.Dean).OrderBy(u => u.FullName).ToListAsync())
             .Select(u => new DeptPersonDto(u.Id, u.DisplayName, u.Email, u.Role)).ToList();
@@ -386,6 +389,7 @@ public class DepartmentController : ControllerBase
         var course = await _db.Courses.Include(c => c.Instructors).FirstOrDefaultAsync(c => c.Id == courseId) ?? throw ApiException.NotFound("Ders bulunamadı.");
         if (!AccessRules.CanAssignInstructors(s, course.DepartmentId))
             throw ApiException.Forbidden("Öğretim elemanını yalnızca dersin bölümünün başkanı atayabilir; bölüm dışındaki derslere atama yapılamaz.");
+        await _terms.EnsureWritableAsync(courseId);   // [ROLLER] kapalı/arşivli dönemde atama yapılamaz
 
         var before = course.Instructors.Where(i => i.Role == CourseRole.Responsible).Select(i => i.UserId).OrderBy(x => x).ToList();
         await ApplyInstructorsAsync(course, req, s);
@@ -403,7 +407,7 @@ public class DepartmentController : ControllerBase
             .FirstAsync(c => c.Id == courseId);
         return new DeptCourseDto(fresh.Id, fresh.Code, fresh.Name, fresh.AcademicYear, fresh.Semester, fresh.ClassLevel,
             fresh.Instructors.OrderBy(i => i.Role).ThenBy(i => i.User.FullName).Select(i => new DeptInstructorDto(i.UserId, i.User.DisplayName, i.User.Email, i.Role)).ToList(),
-            fresh.Exams.OrderBy(e => e.Type).Select(e => new DeptExamDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, null)).ToList(),
+            fresh.Exams.OrderBy(e => e.Type).Select(e => new DeptExamDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, null, e.ReportStatus, e.ReportSubmittedAt, ReportFlow.IsReleased(e.ReportStatus))).ToList(),
             TermService.CanEvaluate(fresh.Exams), fresh.CurriculumSemester);
     }
 

@@ -49,10 +49,11 @@ public class TermReportService
     // ------------------------------------------------------------------ çıktılar
 
     /// <summary>Dersin tamamlanmış sınavlarından canlı hesaplanan, puan ağırlıklı birleşik çıktı başarısı.</summary>
-    public async Task<List<CombinedOutcome>> LiveOutcomesAsync(Course course)
+    public async Task<List<CombinedOutcome>> LiveOutcomesAsync(Course course, bool releasedOnly = false)
     {
+        // [RAPOR] releasedOnly (başkan/dekan bakışı): Taslak sınavlar çıktı başarısına katılmaz
         var exams = await ExamService.IncludeAll(_db.Exams.Include(e => e.Course))
-            .Where(e => e.CourseId == course.Id && e.CompletedStep >= 5).OrderBy(e => e.Type).ThenBy(e => e.Sequence).ToListAsync();
+            .Where(e => e.CourseId == course.Id && e.CompletedStep >= 5 && (!releasedOnly || e.ReportStatus != ReportStatus.Draft)).OrderBy(e => e.Type).ThenBy(e => e.Sequence).ToListAsync();
         var validFrom = await _db.LearningOutcomes.AsNoTracking().Where(o => o.CourseCode == course.Code).ToDictionaryAsync(o => o.Id, o => o.ValidFrom);
         var inputs = new List<ExamOutcomeInput>();
         foreach (var e in exams)
@@ -65,9 +66,11 @@ public class TermReportService
     }
 
     /// <summary>Kesinleşmiş dönemde kayıtlı (snapshot) çıktı sonuçları; kayıt yoksa (eski kesinleştirme) canlı hesap.</summary>
-    public async Task<(List<CombinedOutcome> Outcomes, bool FromSnapshot)> OutcomesAsync(Course course)
+    public async Task<(List<CombinedOutcome> Outcomes, bool FromSnapshot)> OutcomesAsync(Course course, bool releasedOnly = false)
     {
-        var snap = await _term.LatestSnapshotAsync(course.Id);
+        // [RAPOR] Taslak sınav varken başkan/dekan bakışında kayıtlı (kesinleşmiş) sonuç kullanılmaz; yalnızca gönderilmiş sınavlardan canlı hesap
+        bool hasDraft = releasedOnly && await _db.Exams.AnyAsync(e => e.CourseId == course.Id && e.CompletedStep >= 5 && e.ReportStatus == ReportStatus.Draft);
+        var snap = hasDraft ? null : await _term.LatestSnapshotAsync(course.Id);
         if (snap != null && !string.IsNullOrWhiteSpace(snap.OutcomesJson))
         {
             try
@@ -77,7 +80,7 @@ public class TermReportService
             }
             catch (JsonException) { /* bozuk kayıt: canlı hesapla */ }
         }
-        return (await LiveOutcomesAsync(course), false);
+        return (await LiveOutcomesAsync(course, releasedOnly), false);
     }
 
     /// <summary>Kesinleştirme sonrası: en son snapshot'a dönem sonu çıktı sonuçlarını yazar (hata kesinleştirmeyi bozmaz).</summary>
@@ -93,16 +96,17 @@ public class TermReportService
 
     public async Task<TermReportDto> BuildAsync(Course course, ClaimsPrincipal user)
     {
-        var term = await _term.BuildAsync(course);
+        bool rv = await _access.IsReviewerViewAsync(user, course.Id);   // [RAPOR] başkan/dekan: Taslak sınavlar katılmaz
+        var term = await _term.BuildAsync(course, rv);
         if (!term.Available) throw ApiException.BadRequest(term.Reason ?? "Dönem değerlendirmesi henüz açılmadı.");
         var ranges = ToRanges(term.Ranges);
         var summary = ToDto(Rapor2Logic.Summarize(term.Rows, ranges));
-        var (outcomes, fromSnap) = await OutcomesAsync(course);
+        var (outcomes, fromSnap) = await OutcomesAsync(course, rv);
         double threshold = await ThresholdAsync(course);
         var outcomeDtos = outcomes.Select(o => new TermOutcomeDto(o.Code, o.Description, o.Version, o.Rate, o.Status, o.ExamCount, o.TotalPoints,
             o.RelatedStudents, o.MeasuringQuestions, o.Status == nameof(OutcomeStatus.Ok) && o.Rate is { } r && r < threshold)).ToList();
         var comparison = await ComparisonAsync(course, user, term, outcomes, threshold);
-        var examCounts = await _db.Exams.Where(e => e.CourseId == course.Id).Select(e => e.CompletedStep).ToListAsync();
+        var examCounts = await _db.Exams.Where(e => e.CourseId == course.Id && (!rv || e.ReportStatus != ReportStatus.Draft)).Select(e => e.CompletedStep).ToListAsync();
         return new TermReportDto(course.Id, course.Code, course.Name, course.AcademicYear, course.Semester, course.Department,
             await InstructorsAsync(course.Id), DateTime.Now, term, summary, outcomeDtos, threshold, fromSnap,
             examCounts.Count(s => s >= 5), examCounts.Count, comparison);
@@ -130,7 +134,11 @@ public class TermReportService
             TermDto t;
             List<CombinedOutcome> oc;
             if (isCurrent && currentTerm != null && currentOutcomes != null) { t = currentTerm; oc = currentOutcomes; }
-            else { t = await _term.BuildAsync(c); oc = (await OutcomesAsync(c)).Outcomes; }
+            else
+            {
+                bool rvC = await _access.IsReviewerViewAsync(user, c.Id);   // [RAPOR]
+                t = await _term.BuildAsync(c, rvC); oc = (await OutcomesAsync(c, rvC)).Outcomes;
+            }
 
             bool hasOutcomes = oc.Any(o => o.Status != nameof(OutcomeStatus.NotMeasured));
             if (!isCurrent && !t.Available && !hasOutcomes) continue; // karşılaştıracak veri yok

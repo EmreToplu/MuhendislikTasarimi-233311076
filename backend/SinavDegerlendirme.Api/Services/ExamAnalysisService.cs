@@ -46,8 +46,12 @@ public class ExamAnalysisService
             ["type"] = "OBJECT",
             ["properties"] = new JsonObject
             {
-                ["genel_degerlendirme"] = new JsonObject { ["type"] = "STRING" },
-                ["iyilestirme"] = new JsonObject { ["type"] = "STRING" },
+                // [YZ] genel değerlendirme: beş bölüm
+                ["genel_basari"] = new JsonObject { ["type"] = "STRING" },
+                ["zorlanilan_konular"] = new JsonObject { ["type"] = "STRING" },
+                ["basarili_ciktilar"] = new JsonObject { ["type"] = "STRING" },
+                ["eksik_kazanimlar"] = new JsonObject { ["type"] = "STRING" },
+                ["iyilestirme_onerileri"] = new JsonObject { ["type"] = "STRING" },
                 // [YZ] yapılandırılmış öneriler (sunucu gerçek istatistikle doğrular)
                 ["oneriler"] = new JsonObject
                 {
@@ -68,23 +72,14 @@ public class ExamAnalysisService
                     },
                 },
             },
-            ["required"] = new JsonArray("genel_degerlendirme", "iyilestirme", "oneriler"),
-            ["propertyOrdering"] = new JsonArray("genel_degerlendirme", "iyilestirme", "oneriler"),
+            ["required"] = new JsonArray("genel_basari", "zorlanilan_konular", "basarili_ciktilar", "eksik_kazanimlar", "iyilestirme_onerileri", "oneriler"),
+            ["propertyOrdering"] = new JsonArray("genel_basari", "zorlanilan_konular", "basarili_ciktilar", "eksik_kazanimlar", "iyilestirme_onerileri", "oneriler"),
         };
 
-        static string? Get(JsonNode node, string k) => (node[k] as JsonValue)?.TryGetValue<string>(out var v) == true ? v.Trim() : null;
-        var ai = await _gemini.GenerateJsonAsync(prompt, schema, node =>
-            string.IsNullOrWhiteSpace(Get(node, "genel_degerlendirme")) || string.IsNullOrWhiteSpace(Get(node, "iyilestirme"))
-                ? throw new ApiException(502, "Gemini analiz metnini eksik döndürdü. Tekrar deneyin.") { Code = "GEMINI_BAD_SHAPE", Detail = node.ToJsonString() }
-                : node, feature: "sinav_analizi", studentNames: exam.Results.Select(r => r.FullName));
-        var summary = Get(ai.Json, "genel_degerlendirme")!;
-        var action = Get(ai.Json, "iyilestirme")!;
-
-        exam.AiSummary = Clip(summary);
-        exam.AiAction = Clip(action);
-        exam.AiGeneratedAt = DateTime.UtcNow;
-        exam.AiEdited = false;
+        var ai = await _gemini.GenerateJsonAsync(prompt, schema, ValidateShape, feature: "sinav_analizi", studentNames: exam.Results.Select(r => r.FullName));
+        ApplySections(exam, SectionsFrom(ai.Json), ExamEvaluation.SourceAi);
         exam.AiModel = ai.ModelName;
+        exam.AiGeneratedAt = DateTime.UtcNow;
 
         // [YZ] Öneriler: gerçek istatistikle doğrulanır; doğrulanamayanlar atılır ve notlara yazılır
         var notes = new List<string>(ai.Notes);
@@ -203,20 +198,61 @@ public class ExamAnalysisService
         await _db.SaveChangesAsync();
     }
 
+    private static string? Get(JsonNode node, string k) => (node[k] as JsonValue)?.TryGetValue<string>(out var v) == true ? v.Trim() : null;
+
+    /// <summary>Genel başarı ve iyileştirme önerileri boşsa yanıt geçersiz sayılır (sıradaki model denenir).</summary>
+    public static JsonNode ValidateShape(JsonNode node) =>
+        string.IsNullOrWhiteSpace(Get(node, "genel_basari")) || string.IsNullOrWhiteSpace(Get(node, "iyilestirme_onerileri"))
+            ? throw new ApiException(502, "Gemini analiz metnini eksik döndürdü. Tekrar deneyin.") { Code = "GEMINI_BAD_SHAPE", Detail = node.ToJsonString() }
+            : node;
+
+    public static EvaluationSections SectionsFrom(JsonNode json) => new(
+        Clip(Get(json, "genel_basari") ?? ""), Clip(Get(json, "zorlanilan_konular") ?? ""), Clip(Get(json, "basarili_ciktilar") ?? ""),
+        Clip(Get(json, "eksik_kazanimlar") ?? ""), Clip(Get(json, "iyilestirme_onerileri") ?? ""));
+
+    /// <summary>Bölümleri sınava yazar; eski alanlar (AiSummary = genel başarı, AiAction = iyileştirme önerileri) da güncellenir.</summary>
+    public static void ApplySections(Exam exam, EvaluationSections sec, string source)
+    {
+        exam.EvaluationJson = ExamEvaluation.ToJson(sec);
+        exam.EvaluationSource = source;
+        exam.AiSummary = sec.GenelBasari.Trim();
+        exam.AiAction = sec.IyilestirmeOnerileri.Trim();
+        exam.AiEdited = source != ExamEvaluation.SourceAi;
+        if (source == ExamEvaluation.SourceManual) exam.AiModel = null;
+    }
+
     public async Task<ExamAnalysisDto> SaveAsync(Exam exam, SaveExamAnalysisRequest req)
     {
-        var summary = (req.Summary ?? "").Trim();
-        var action = (req.Action ?? "").Trim();
-        if (summary.Length == 0) throw ApiException.BadRequest("Genel değerlendirme boş olamaz.");
-        if (summary.Length > MaxChars || action.Length > MaxChars) throw ApiException.BadRequest("Metin çok uzun; kısa ve öz tutun.");
-        exam.AiSummary = summary;
-        exam.AiAction = action;
+        var current = ExamEvaluation.Read(exam.EvaluationJson, exam.AiSummary, exam.AiAction);
+        var hasCurrent = exam.AiGeneratedAt != null && !current.IsEmpty;
+        // Yeni bölümlerden biri verildiyse onlar; yalnızca eski alanlar geldiyse genel başarı + iyileştirme güncellenir, kalanlar korunur
+        var anySection = req.GenelBasari != null || req.ZorlanilanKonular != null || req.BasariliCiktilar != null || req.EksikKazanimlar != null || req.IyilestirmeOnerileri != null;
+        var next = anySection
+            ? new EvaluationSections(req.GenelBasari ?? "", req.ZorlanilanKonular ?? "", req.BasariliCiktilar ?? "", req.EksikKazanimlar ?? "", req.IyilestirmeOnerileri ?? "")
+            : current with { GenelBasari = req.Summary ?? current.GenelBasari, IyilestirmeOnerileri = req.Action ?? current.IyilestirmeOnerileri };
+        next = ExamEvaluation.Trim(next);
+        if (ExamEvaluation.Validate(next) is { } err) throw ApiException.BadRequest(err);
+
+        var before = hasCurrent ? ExamEvaluation.Read(exam.EvaluationJson, exam.AiSummary, exam.AiAction) : null;
+        var curSource = hasCurrent ? ExamEvaluation.SourceOf(exam.EvaluationSource, exam.AiEdited, true) : ExamEvaluation.SourceManual;
+        var changed = before == null || ExamEvaluation.ToJson(before) != ExamEvaluation.ToJson(next);
+        var source = ExamEvaluation.SourceOnSave(curSource, req.Manual == true, changed);
+        ApplySections(exam, next, source);
         exam.AiGeneratedAt ??= DateTime.UtcNow;
         if (exam.UpdatedAt > exam.AiGeneratedAt) exam.AiGeneratedAt = DateTime.UtcNow; // elle onaylanan metin güncel sayılır
-        exam.AiEdited = true;
+        if (_audit != null)
+            await _audit.LogAsync("ExamEvaluationEdited", "Exam", exam.Id.ToString(),
+                before == null ? null : Brief(before), Brief(next), "Sınav değerlendirmesi düzenlendi", exam.Course?.DepartmentId);
         await _db.SaveChangesAsync();
         return ReportService.AnalysisOf(exam)!;
     }
+
+    private static object Brief(EvaluationSections s) => new
+    {
+        genelBasari = ExamEvaluation.Brief(s.GenelBasari), zorlanilanKonular = ExamEvaluation.Brief(s.ZorlanilanKonular),
+        basariliCiktilar = ExamEvaluation.Brief(s.BasariliCiktilar), eksikKazanimlar = ExamEvaluation.Brief(s.EksikKazanimlar),
+        iyilestirmeOnerileri = ExamEvaluation.Brief(s.IyilestirmeOnerileri),
+    };
 
     private static string Clip(string s) => s.Length <= MaxChars ? s : s[..MaxChars].TrimEnd();
     private static string F(double v) => v.ToString("0.#", Tr);
@@ -241,13 +277,16 @@ public class ExamAnalysisService
         var s = r.Summary;
         var sb = new StringBuilder();
         sb.AppendLine("Sen bir üniversitede ölçme-değerlendirme uzmanısın. Aşağıdaki sınav sonuçlarını, dersin öğretim üyesi adına resmi bir sınav analiz formuna yazılacak biçimde yorumla.");
-        sb.AppendLine("Üç alan üret, hepsi Türkçe, resmî ve sade dille:");
-        sb.AppendLine("1) genel_degerlendirme: Öğrencilerin sınavdaki genel performansını 1–2 cümlede yorumla (en fazla 350 karakter). Ortalama/dağılım düzeyini değerlendir; " +
-                      "yanlış bir şıkkın doğru şıktan daha çok seçildiği sorular varsa öğrencilerin çeldiricilere yöneldiğini belirt. Gereksiz sayı yığma, en önemli 1–2 bulguyu söyle.");
-        sb.AppendLine("2) iyilestirme: 1–2 cümle (en fazla 350 karakter). En düşük oranda doğru cevaplanan soruların numaralarını ve ilgili konuları (öğrenme çıktısı açıklamalarından kısa konu adı çıkararak) belirt; " +
+        sb.AppendLine("Aşağıdaki alanları üret, hepsi Türkçe, resmî ve sade dille. Her metin bölümü 1–3 cümle olsun (en fazla 450 karakter) ve SOMUT olsun: " +
+                      "soru numaralarını (S numaraları), doğru oranlarını, öğrenme çıktısı kodlarını ve ulaşma yüzdelerini YALNIZCA aşağıdaki verilerden al; olmayan sayı, soru ya da çıktı uydurma.");
+        sb.AppendLine("1) genel_basari: Sınavın genel başarı durumu. Ortalama/dağılım düzeyini değerlendir; yanlış bir şıkkın doğru şıktan daha çok seçildiği sorular varsa öğrencilerin çeldiricilere yöneldiğini belirt. Gereksiz sayı yığma, en önemli 1–2 bulguyu söyle.");
+        sb.AppendLine("2) zorlanilan_konular: Öğrencilerin zorlandığı konular. \"EN DÜŞÜK ORANDA DOĞRU CEVAPLANAN SORULAR\" bölümündeki soruların numaralarını, doğru oranlarını ve bağlı olduğu öğrenme çıktısı açıklamalarından çıkardığın kısa konu adlarını yaz. Eşleştirilmiş çıktı yoksa yalnızca soru numaralarını ve oranlarını yaz.");
+        sb.AppendLine("3) basarili_ciktilar: Başarılı olunan öğrenme çıktıları. YALNIZCA \"HEDEFİ AŞAN ÖĞRENME ÇIKTILARI\" listesindekileri (kod ve ulaşma yüzdesiyle) yaz; liste boşsa hedefi aşan çıktı bulunmadığını belirt.");
+        sb.AppendLine("4) eksik_kazanimlar: Eksik kalan kazanımlar. YALNIZCA \"HEDEFİN ALTINDAKİ VEYA ÖLÇÜLMEYEN ÖĞRENME ÇIKTILARI\" listesindekileri yaz (hedefin altındakileri ulaşma yüzdesiyle, ölçülmeyenleri \"bu sınavda ölçülmedi\" diyerek); liste boşsa eksik kazanım bulunmadığını belirt. Listede olmayan bir çıktıyı ekleme, listedekini başarılı sayma.");
+        sb.AppendLine("5) iyilestirme_onerileri: Öğretim sürecine yönelik iyileştirme önerileri. En düşük oranda doğru cevaplanan soruların numaralarını ve ilgili konuları (öğrenme çıktısı açıklamalarından kısa konu adı çıkararak) belirt; " +
                       "bu konuların derste tekrar edileceğini ve ders içi performans çalışmalarına yer verileceğini gelecek zaman, edilgen yapıyla yaz. " +
                       "Örnek kalıp: \"Sınavda en düşük oranda doğru cevaplanan 4., 11. ve 16. soruların yer aldığı ... konuları derste tekrar edilecek ve ders içi performans çalışmalarına yer verilecektir.\"");
-        sb.AppendLine("3) oneriler: 2–6 somut iyileştirme önerisi. Her öneri: tur (konu_tekrari | ornek_soru | soru_ifadesi | diger), metin (Türkçe, tek cümle, en fazla 200 karakter), " +
+        sb.AppendLine("6) oneriler: 2–6 somut iyileştirme önerisi. Her öneri: tur (konu_tekrari | ornek_soru | soru_ifadesi | diger), metin (Türkçe, tek cümle, en fazla 200 karakter), " +
                       "soru_nolari (ilgili soruların numaraları, aşağıdaki S numaraları), oran (bu soruların doğru oranının ortalaması, 0–100, aşağıdaki verilerden), " +
                       "cikti_kodlari (YALNIZCA bu sorulara bağlı ÖÇ kodları; yoksa boş liste). Yalnızca aşağıdaki verilere dayan; olmayan soru, oran ya da çıktı uydurma. " +
                       "soru_ifadesi türünü YALNIZCA \"(doğru şıktan fazla seçilmiş)\" notu olan sorular için kullan (sorunun ifadesinin gözden geçirilmesi önerisi). " +
@@ -298,11 +337,25 @@ public class ExamAnalysisService
             sb.AppendLine($"S{q.QuestionNo} (%{F(q.CorrectRate)})" + (qOutcomes.TryGetValue(q.QuestionNo, out var os)
                 ? " → " + string.Join("; ", os.Select(o => $"{o.Code}: {o.Description}")) : " → (öğrenme çıktısı eşleştirilmemiş)"));
 
-        if (r.Outcomes.Count > 0)
+        if (r.Outcomes.Count > 0 || (r.Unmeasured?.Count ?? 0) > 0)
         {
+            var th = r.OutcomeThreshold;
+            bool NotMeasured(OutcomeStatDto o) => o.Status == "NotMeasured";
+            var good = r.Outcomes.Where(o => !NotMeasured(o) && o.SuccessRate >= th).ToList();
+            var weak = r.Outcomes.Where(o => !NotMeasured(o) && o.SuccessRate < th).ToList();
             sb.AppendLine();
-            sb.AppendLine("### ÖĞRENME ÇIKTISI BAŞARILARI");
-            foreach (var o in r.Outcomes) sb.AppendLine($"{o.Code} (%{F(o.SuccessRate)}): {o.Description}");
+            sb.AppendLine($"### ÖĞRENME ÇIKTISI BAŞARILARI (başarı hedefi %{F(th)})");
+            foreach (var o in r.Outcomes.Where(o => !NotMeasured(o))) sb.AppendLine($"{o.Code} (%{F(o.SuccessRate)}): {o.Description}");
+            sb.AppendLine();
+            sb.AppendLine($"### HEDEFİ AŞAN ÖĞRENME ÇIKTILARI (ulaşma oranı ≥ %{F(th)})");
+            if (good.Count == 0) sb.AppendLine("(yok)");
+            foreach (var o in good) sb.AppendLine($"{o.Code} (%{F(o.SuccessRate)}): {o.Description}");
+            sb.AppendLine();
+            sb.AppendLine("### HEDEFİN ALTINDAKİ VEYA ÖLÇÜLMEYEN ÖĞRENME ÇIKTILARI");
+            foreach (var o in weak) sb.AppendLine($"{o.Code} (%{F(o.SuccessRate)}, hedefin altında): {o.Description}");
+            foreach (var o in r.Outcomes.Where(NotMeasured)) sb.AppendLine($"{o.Code} (bu sınavda ölçülmedi): {o.Description}");
+            foreach (var o in r.Unmeasured ?? new()) sb.AppendLine($"{o.Code} (bu sınavda ölçülmedi): {o.Description}");
+            if (weak.Count == 0 && !r.Outcomes.Any(NotMeasured) && (r.Unmeasured?.Count ?? 0) == 0) sb.AppendLine("(yok)");
         }
         return sb.ToString();
     }

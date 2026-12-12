@@ -217,7 +217,11 @@ public class OrganizationController : ControllerBase
     [HttpGet("departments/{id:int}/catalog")]
     public async Task<DepartmentCatalogResponse> Catalog(int id)
     {
+        // [YETKI] Katalog: dekanlık (kendi fakültesi) ve bölümün başkanı
+        var s = await _access.GetSubjectAsync(User) ?? throw ApiException.Forbidden("Oturum geçersiz ya da hesap pasif.");
         var dept = await _db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id) ?? throw ApiException.NotFound("Bölüm bulunamadı.");
+        if (!AccessRules.CanViewDepartment(s, dept.Id, dept.FacultyId))
+            throw ApiException.Forbidden("Bu bölümün kataloğunu görme yetkiniz yok.");
         return await _catalog.ReadAsync(dept);
     }
 
@@ -291,10 +295,13 @@ public class OrganizationController : ControllerBase
     [HttpPost("admin/terms/bulk")]
     public async Task<BulkTermResult> BulkTerms(BulkTermRequest req)
     {
-        await EnsureDeanAsync();
+        var s = await EnsureDeanAsync();
         if (req.DepartmentIds == null || req.DepartmentIds.Count == 0) throw ApiException.BadRequest("En az bir bölüm seçin.");
         var y = CoursesController.NormalizeYear(req.Year ?? "");
         var depts = await _db.Departments.Where(d => req.DepartmentIds.Contains(d.Id)).ToListAsync();
+        // [YETKI] Başka fakültenin bölümü seçilmişse hiçbir dönem değiştirilmeden reddedilir
+        if (s.FacultyId != null && depts.Any(d => d.FacultyId != s.FacultyId))
+            throw ApiException.Forbidden("Yalnızca kendi fakültenizdeki bölümlerin dönemlerini değiştirebilirsiniz.");
         var changed = 0;
         var skipped = new List<string>();
         foreach (var d in depts)
@@ -335,8 +342,12 @@ public class OrganizationController : ControllerBase
     [HttpPut("admin/terms/{id:int}/status")]
     public async Task<AcademicTermDto> SetStatus(int id, SetTermStatusRequest req)
     {
-        await EnsureDeanAsync();
+        var s = await EnsureDeanAsync();
         var term = await _db.AcademicTerms.FirstOrDefaultAsync(t => t.Id == id) ?? throw ApiException.NotFound("Dönem bulunamadı.");
+        // [YETKI] Dönemin bölümü dekanın fakültesinde olmalı
+        if (s.FacultyId != null && term.DepartmentId != null
+            && !await _db.Departments.AnyAsync(d => d.Id == term.DepartmentId && d.FacultyId == s.FacultyId))
+            throw ApiException.Forbidden("Yalnızca kendi fakültenizdeki bölümlerin dönemlerini değiştirebilirsiniz.");
         await ChangeStatusAsync(term, req.Status, req.Reason);
         return ToDto(term, await CourseCountAsync(term));
     }

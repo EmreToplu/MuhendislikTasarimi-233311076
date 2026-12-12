@@ -75,10 +75,18 @@ export interface AuditLog {
   reason: string | null;
   ip: string | null;
   departmentId: number | null;
+  courseId?: number | null;
+  courseName?: string | null;
   /** Varlığın okunur adı ("BIL101 … · Vize, 2026-2027 Güz"); bilinmiyorsa null */
   entityName?: string | null;
   /** Eski/yeni değerin Türkçe etiketli satırları */
   details?: { label: string; old: string | null; new: string | null }[];
+}
+/** [KAYIT] İşlem kayıtları süzgeç listeleri (kullanıcının kapsamında). */
+export interface AuditFilters {
+  actions: { value: string; label: string }[];
+  courses: { id: number; label: string }[];
+  departments: { id: number; label: string }[];
 }
 export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }
 
@@ -91,6 +99,10 @@ export interface DeptExam {
   isCompleted: boolean;
   studentCount: number;
   average: number | null;
+  /** [RAPOR] gönderim durumu; canOpenReport false ise (Taslak) rapora bağlantı verilmez */
+  reportStatus?: "Draft" | "Submitted" | "RevisionRequested";
+  reportSubmittedAt?: string | null;
+  canOpenReport?: boolean;
 }
 export interface DeptCourse {
   id: number;

@@ -78,7 +78,10 @@ export interface AiKeyQuestion {
   unreadable: boolean;
   reason: string | null;
   warning: string | null;
+  /** Cevabın kitapçıkta nasıl belirtildiği (çoktan seçmeli ayrıştırma); yoksa null. */
+  source?: AiKeySource | null;
 }
+export type AiKeySource = "anahtar_bolumu" | "kalin" | "alti_cizili" | "vurgu" | "renk" | "isaret" | "metin_satiri" | "eslestirme";
 export interface AiKeyBooklet { booklet: string; fileName: string; questions: AiKeyQuestion[]; warnings: string[] }
 export interface AiKeyParseResult {
   booklets: AiKeyBooklet[];
@@ -104,3 +107,7 @@ export interface AiLogRow {
   success: boolean;
   errorCode: string | null;
 }
+
+export interface AiModelInfo { id: string; name: string; note: string }
+export interface AiModelRow { model: string; name: string; enabled: boolean }
+export interface AiModels { catalog: AiModelInfo[]; order: AiModelRow[]; retryDelaySeconds: number; isDefault: boolean }

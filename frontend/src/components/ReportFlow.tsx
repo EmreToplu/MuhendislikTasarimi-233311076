@@ -1,0 +1,101 @@
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
+import type { ReportFlow, ReportStatus } from "../api/types";
+import { errorText, useConfirm, useToast } from "./feedback";
+import { ErrorText, Modal } from "./ui";
+
+// [RAPOR] Sınav raporu gönderim durumu: rozet ve gönder / revizyon iste işlemleri.
+
+export const reportStatusLabel: Record<ReportStatus, string> = {
+  Draft: "Taslak",
+  Submitted: "Gönderildi",
+  RevisionRequested: "Revizyon istendi",
+};
+
+const statusClass: Record<ReportStatus, string> = {
+  Draft: "bg-stone-100 text-stone-600",
+  Submitted: "bg-emerald-100 text-emerald-800",
+  RevisionRequested: "bg-orange-100 text-orange-800",
+};
+
+const fmtDay = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("tr-TR") : "");
+
+/** Notun kısa hâli (kartlar için). */
+export const shortNote = (note: string, max = 70) => (note.length > max ? note.slice(0, max).trimEnd() + "…" : note);
+
+export function ReportStatusBadge({ status, submittedAt, className = "" }: { status?: ReportStatus; submittedAt?: string | null; className?: string }) {
+  const st = status ?? "Draft";
+  return (
+    <span className={`badge ${statusClass[st]} ${className}`} title={st === "Draft" ? "Rapor bölüm başkanlığına gönderilmedi" : undefined}>
+      {reportStatusLabel[st]}{st === "Submitted" && submittedAt ? ` · ${fmtDay(submittedAt)}` : ""}
+    </span>
+  );
+}
+
+/** Rapor sayfası başlığında: durum rozeti, revizyon notu ve rolüne göre işlem düğmeleri. */
+export function ReportFlowPanel({ examId, flow }: { examId: number; flow: ReportFlow }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [askRevision, setAskRevision] = useState(false);
+  const [note, setNote] = useState("");
+  const refresh = () => qc.invalidateQueries({ queryKey: ["report", String(examId)] });
+
+  const submit = useMutation({
+    mutationFn: () => api.post<ReportFlow>(`/exams/${examId}/report/submit`, {}),
+    onSuccess: async () => { await refresh(); toast.success("Rapor bölüm başkanlığına gönderildi."); },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const revise = useMutation({
+    mutationFn: () => api.post<ReportFlow>(`/exams/${examId}/report/request-revision`, { note: note.trim() }),
+    onSuccess: async () => { setAskRevision(false); setNote(""); await refresh(); toast.success("Revizyon isteği öğretim elemanına iletildi."); },
+  });
+
+  const onSubmit = async () => {
+    const ok = await confirm({
+      title: flow.status === "RevisionRequested" ? "Düzeltilen rapor yeniden gönderilsin mi?" : "Rapor gönderilsin mi?",
+      message: "Rapor bölüm başkanlığına gönderilecek. Gönderdikten sonra yapılan değişiklikler raporu taslağa döndürür.",
+      confirmText: "Gönder",
+    });
+    if (ok) submit.mutate();
+  };
+
+  return (
+    <div className="no-print flex flex-col items-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <ReportStatusBadge status={flow.status} submittedAt={flow.submittedAt} />
+        {flow.canSubmit && (
+          <button className="btn-primary" disabled={submit.isPending} onClick={onSubmit}>
+            {submit.isPending ? "Gönderiliyor…" : flow.status === "RevisionRequested" ? "Düzeltip yeniden gönder" : "Bölüm Başkanlığına Gönder"}
+          </button>
+        )}
+        {flow.canRequestRevision && <button className="btn-outline" onClick={() => { setNote(""); revise.reset(); setAskRevision(true); }}>Revizyon iste</button>}
+      </div>
+      {flow.status === "Draft" && flow.canSubmit && (
+        <p className="max-w-xs text-right text-xs text-stone-500">Taslak rapor yalnızca dersi verenler tarafından görülür.</p>
+      )}
+      {flow.status === "RevisionRequested" && flow.reviewNote && (
+        <div className="max-w-md rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+          <div className="text-xs font-semibold uppercase tracking-wide text-orange-700">
+            Revizyon notu{flow.reviewedBy ? ` · ${flow.reviewedBy}` : ""}{flow.reviewedAt ? ` · ${fmtDay(flow.reviewedAt)}` : ""}
+          </div>
+          <p className="mt-0.5 whitespace-pre-line">{flow.reviewNote}</p>
+        </div>
+      )}
+
+      <Modal open={askRevision} title="Revizyon iste" onClose={() => setAskRevision(false)}
+        footer={<>
+          <button className="btn-outline" onClick={() => setAskRevision(false)}>Vazgeç</button>
+          <button className="btn-primary" disabled={!note.trim() || revise.isPending} onClick={() => revise.mutate()}>{revise.isPending ? "Gönderiliyor…" : "Revizyon iste"}</button>
+        </>}>
+        <div className="space-y-2 text-left">
+          <label className="text-sm text-stone-600" htmlFor="rev-note">Öğretim elemanından neyin düzeltilmesini istiyorsunuz?</label>
+          <textarea id="rev-note" className="input min-h-[7rem] w-full" maxLength={1000} autoFocus value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="text-right text-xs text-stone-400">{note.length}/1000</div>
+          {revise.error && <ErrorText error={revise.error} />}
+        </div>
+      </Modal>
+    </div>
+  );
+}

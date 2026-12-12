@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import type { UserRole } from "./api/types";
 import Layout from "./components/Layout";
@@ -14,6 +14,7 @@ import ReportPage from "./pages/ReportPage";
 import TermPage from "./pages/TermPage";
 import AdminPage from "./pages/admin/AdminPage";
 import BolumYonetimiPage from "./pages/BolumYonetimiPage"; // [ROLLER] Bölüm Başkanı
+import AuditPage from "./pages/AuditPage"; // [KAYIT]
 import ImprovementPage from "./pages/ImprovementPage"; // [RAPOR]
 
 /** Eski /bolum-raporlari adresi: rolün yönetim sayfasındaki "Bölüm raporları" bölümüne. */
@@ -37,9 +38,20 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** [YETKI] Rolün dışındaki bir sayfaya adresle girilince sessizce yönlendirmek yerine açıkça söylenir. */
+function Forbidden() {
+  const { user } = useAuth();
+  return (
+    <div className="card mx-auto mt-10 max-w-md space-y-4 p-6 text-center">
+      <h2 className="text-lg font-semibold">Bu sayfayı görme yetkiniz yok.</h2>
+      <Link to={homePath(user?.role)} className="btn-primary inline-block">Ana sayfaya dön</Link>
+    </div>
+  );
+}
+
 function RequireRole({ allow, children }: { allow: (r?: UserRole) => boolean; children: ReactNode }) {
   const { user } = useAuth();
-  return allow(user?.role) ? <>{children}</> : <HomeRedirect />;
+  return allow(user?.role) ? <>{children}</> : <Forbidden />;
 }
 
 export default function App() {
@@ -62,6 +74,7 @@ export default function App() {
         <Route path="/ders/:courseId/iyilestirme" element={<RequireRole allow={hasCourses}><ImprovementPage /></RequireRole>} />{/* [RAPOR] */}
         <Route path="/sinav/:examId" element={<RequireRole allow={hasCourses}><ExamWizardPage /></RequireRole>} />
         <Route path="/sinav/:examId/rapor" element={<RequireRole allow={canViewCourses}><ReportPage /></RequireRole>} />
+        <Route path="/islem-kayitlari" element={<RequireRole allow={(r) => !isDeanRole(r) && !isDeptHead(r)}><AuditPage /></RequireRole>} />{/* [KAYIT] */}
         <Route path="/dekanlik" element={<RequireRole allow={isDeanRole}><AdminPage /></RequireRole>} />
         <Route path="/admin" element={<Navigate to="/dekanlik" replace />} />
         <Route path="/yonetim" element={<Navigate to="/dekanlik" replace />} />

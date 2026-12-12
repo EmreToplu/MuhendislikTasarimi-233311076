@@ -62,7 +62,9 @@ public class CoursesController : ControllerBase
         var courses = await q.OrderBy(c => c.Code).ToListAsync();
         var ids = courses.Select(c => c.Id).ToList();
         var plans = await _db.CourseEvaluationPlans.Where(p => ids.Contains(p.CourseId)).ToDictionaryAsync(p => p.CourseId); // [SINAV]
-        return courses.Select(c => ToDto(c, userId, plans.TryGetValue(c.Id, out var pl) ? EvaluationPlans.ParseWeights(pl.WeightsJson) : null)).ToList();
+        var list = courses.Select(c => ToDto(c, userId, plans.TryGetValue(c.Id, out var pl) ? EvaluationPlans.ParseWeights(pl.WeightsJson) : null)).ToList();
+        for (int i = 0; i < list.Count; i++) list[i] = list[i] with { TermClosed = await _terms.IsClosedAsync(courses[i]) };   // [ROLLER]
+        return list;
     }
 
     /// <summary>Ders detayı (okuma): dersi verenler, bölümün başkanı (salt-okuma) ve fakültenin dekanlığı görebilir.</summary>
@@ -76,7 +78,7 @@ public class CoursesController : ControllerBase
             .Include(c => c.Exams).ThenInclude(e => e.Projects)   // 4. adımda eklenen proje notları kartta bileşen olarak görünür
             .FirstAsync(c => c.Id == id);
         var plan = await _db.CourseEvaluationPlans.FirstOrDefaultAsync(p => p.CourseId == id); // [SINAV]
-        return ToDto(course, User.UserId(), plan == null ? null : EvaluationPlans.ParseWeights(plan.WeightsJson));
+        return ToDto(course, User.UserId(), plan == null ? null : EvaluationPlans.ParseWeights(plan.WeightsJson)) with { TermClosed = await _terms.IsClosedAsync(course) };
     }
 
     /// <summary>
@@ -95,6 +97,8 @@ public class CoursesController : ControllerBase
     public async Task<CourseDto> Update(int id, CreateCourseRequest req)
     {
         var course = await _access.EnsureResponsibleAsync(User, id);   // [ROLLER] yardımcı ders bilgilerini değiştiremez
+        await _terms.EnsureWritableAsync(id);   // [ROLLER] kapalı/arşivli dönemde ders verisi değişmez
+        var originalDeptId = course.DepartmentId;
         var name = (req.Name ?? "").Trim();
         if (name.Length == 0) throw ApiException.BadRequest("Ders adı zorunludur.");
         var before = new { course.Code, course.Name, course.AcademicYear, course.Semester, course.Department, course.DepartmentId, course.EducationType, course.ClassLevel };
@@ -106,7 +110,7 @@ public class CoursesController : ControllerBase
         course.Semester = req.Semester;
         course.AcademicYear = newYear;
         ApplyInfo(course, req);
-        await ApplyDepartmentAsync(course, req, isNew: false);
+        await ApplyDepartmentAsync(course, req, isNew: false, originalDeptId);
         await SaveTitleAsync(req.Title);
         await _db.SaveChangesAsync();
         await _audit.LogAsync(AuditActions.CourseUpdated, "Course", id.ToString(), before,
@@ -120,6 +124,7 @@ public class CoursesController : ControllerBase
     public async Task<IActionResult> Delete(int id)
     {
         var course = await _access.EnsureResponsibleAsync(User, id);
+        await _terms.EnsureWritableAsync(id);   // [ROLLER]
         if (await _db.Exams.AnyAsync(e => e.CourseId == id))
             throw new ApiException(409, "Sınav girişi yapılmış ders silinemez; geçmiş kayıtlar korunur.");
         var before = new { course.Code, course.Name, course.AcademicYear, course.Semester, course.DepartmentId };
@@ -151,9 +156,9 @@ public class CoursesController : ControllerBase
     /// [ROLLER] Bölüm kaydını (DepartmentId) çözer ve Department metnini bölüm adıyla eşitler. Öncelik: istekteki DepartmentId →
     /// metnin mevcut bir bölümle eşleşmesi → (yeni derste) kullanıcının bölümü. Hiçbiri yoksa yalnızca metin kalır.
     /// </summary>
-    private async Task ApplyDepartmentAsync(Course c, CreateCourseRequest req, bool isNew)
+    private async Task ApplyDepartmentAsync(Course c, CreateCourseRequest req, bool isNew, int? originalDeptId = null)
     {
-        var me = await _db.Users.AsNoTracking().Where(u => u.Id == User.UserId()).Select(u => new { u.DepartmentId, u.FacultyId }).FirstOrDefaultAsync();
+        var me = await _db.Users.AsNoTracking().Where(u => u.Id == User.UserId()).Select(u => new { u.DepartmentId, u.FacultyId, u.Role }).FirstOrDefaultAsync();
         IQueryable<Department> depts = _db.Departments;
         if (me?.FacultyId != null) depts = depts.Where(d => d.FacultyId == me.FacultyId);
 
@@ -168,10 +173,29 @@ public class CoursesController : ControllerBase
         else if (isNew && me?.DepartmentId != null)
             dept = await depts.FirstOrDefaultAsync(d => d.Id == me.DepartmentId);
 
+        if (!isNew) EnsureDepartmentChangeAllowed(originalDeptId, dept?.Id, !string.IsNullOrWhiteSpace(c.Department),
+            me?.Role == UserRole.DepartmentHead && (originalDeptId == null || originalDeptId == me.DepartmentId), me?.DepartmentId);
         if (dept != null && !dept.IsActive && (isNew || c.DepartmentId != dept.Id))
             throw ApiException.BadRequest($"{dept.Name} bölümü pasif; bu bölüme ders eklenemez.");
         if (dept != null) { c.DepartmentId = dept.Id; c.Department = dept.Name; }
         else if (!string.IsNullOrWhiteSpace(c.Department)) c.DepartmentId = null;   // listede olmayan serbest metin
+    }
+
+    public const string DepartmentChangeMessage = "Dersin bölümünü yalnızca bölüm başkanı değiştirebilir.";
+
+    /// <summary>
+    /// [ROLLER] Ders düzenlemede bölüm kuralı (saf): bölümü olan ders için farklı bölüm (ya da bölümü silen serbest metin) yalnızca bölüm başkanı;
+    /// bölümü boş eski derse ilk atamada öğretim elemanı yalnızca kendi bölümünü seçebilir. Aksi halde 403.
+    /// </summary>
+    public static void EnsureDepartmentChangeAllowed(int? originalDeptId, int? resolvedDeptId, bool freeTextGiven, bool isHead, int? myDeptId)
+    {
+        if (isHead) return;
+        if (originalDeptId != null)
+        {
+            if (resolvedDeptId != originalDeptId && (resolvedDeptId != null || freeTextGiven)) throw ApiException.Forbidden(DepartmentChangeMessage);
+            return;
+        }
+        if (resolvedDeptId != null && resolvedDeptId != myDeptId) throw ApiException.Forbidden(DepartmentChangeMessage);
     }
 
     /// <summary>Dersi açan öğretim üyesinin unvanını profiline kaydeder.</summary>
@@ -220,6 +244,8 @@ public class CoursesController : ControllerBase
         }
         _db.Exams.Add(exam);
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(AuditActions.ExamCreated, "Exam", exam.Id.ToString(), null,
+            new { exam.Type, exam.Method, exam.Title, exam.ParentType }, null, course.DepartmentId, courseId: id);   // [KAYIT]
         return ExamService.ToDto(exam);
     }
 
@@ -250,7 +276,8 @@ public class CoursesController : ControllerBase
         await _audit.LogAsync("ComponentWeightChanged", "Exam", e.Id.ToString(), new { ParentWeight = before }, new { e.ParentWeight, Parent = parent }, null);
         var present = e.Results.Where(r => !r.Absent).ToList();
         double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
-        return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence, e.ParentType, e.ParentWeight);
+        return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence, e.ParentType, e.ParentWeight,
+            null, e.ReportStatus, e.ReportSubmittedAt, e.ReportReviewNote);
     }
 
     // ------------------------------------------------------------- Öğrenme çıktıları (ders koduna bağlı)
@@ -260,7 +287,8 @@ public class CoursesController : ControllerBase
     public async Task<CourseOutcomesDto> GetOutcomes(int id)
     {
         var course = await _access.GetCourseForViewAsync(User, id);
-        await CourseOutcomeSync.EnsureFromCatalogAsync(_db, course);   // çıktı yoksa bölüm kataloğundan gelir
+        // Çıktı yoksa bölüm kataloğundan gelir. [YETKI] Bu bir yazmadır: yalnızca dersi verenler tetikler (başkan/dekan bakışı salt-okuma)
+        if (await _access.CanAccessAsync(User, id)) await CourseOutcomeSync.EnsureFromCatalogAsync(_db, course);
         var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code && o.IsActive).OrderBy(o => o.Code)
             .Select(o => new OutcomeDto(o.Id, o.Code, o.Description, o.Version, o.IsActive)).ToListAsync(); // [YZ] yalnızca etkin sürümler
         var bologna = (await BolognaCatalogService.OutcomesForCourseAsync(_db, course.DepartmentId, course.Code)).Count;
@@ -279,6 +307,7 @@ public class CoursesController : ControllerBase
     public async Task<OutcomeDto> UpdateOutcome(int id, int outcomeId, CreateOutcomeRequest req)
     {
         var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);   // [ROLLER]
         var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code && x.IsActive)
                 ?? throw ApiException.NotFound("Öğrenme çıktısı bulunamadı.");
         var code = (req.Code ?? "").Trim();
@@ -308,6 +337,7 @@ public class CoursesController : ControllerBase
     public async Task<OutcomeDto> AddOutcome(int id, CreateOutcomeRequest req)
     {
         var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);   // [ROLLER]
         var code = (req.Code ?? "").Trim();
         var desc = (req.Description ?? "").Trim();
         if (code.Length == 0 || desc.Length == 0) throw ApiException.BadRequest("Çıktı kodu ve açıklaması zorunludur.");
@@ -327,6 +357,7 @@ public class CoursesController : ControllerBase
     public async Task<IActionResult> DeleteOutcome(int id, int outcomeId)
     {
         var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);   // [ROLLER]
         var o = await _db.LearningOutcomes.FirstOrDefaultAsync(x => x.Id == outcomeId && x.CourseCode == course.Code && x.IsActive)
                 ?? throw ApiException.NotFound("Öğrenme çıktısı bulunamadı.");
         if (await UsedInCompletedExamAsync(o.Id)) o.IsActive = false;
@@ -341,6 +372,7 @@ public class CoursesController : ControllerBase
     public async Task<IActionResult> SetThreshold(int id, CourseThresholdRequest req)
     {
         var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);   // [ROLLER]
         if (req.Threshold is { } t && (double.IsNaN(t) || t < 0 || t > 100)) throw ApiException.BadRequest("Eşik 0 ile 100 arasında olmalıdır.");
         course.OutcomeThreshold = req.Threshold;
         await _db.SaveChangesAsync();
@@ -355,6 +387,7 @@ public class CoursesController : ControllerBase
     public async Task<List<OutcomeDto>> ImportBologna(int id)
     {
         var course = await _access.GetCourseAsync(User, id);
+        await _terms.EnsureWritableAsync(id);   // [ROLLER]
         var bologna = await BolognaCatalogService.OutcomesForCourseAsync(_db, course.DepartmentId, course.Code);
         if (bologna.Count == 0)
             throw ApiException.NotFound($"{course.Code} dersi için Bologna kataloğunda öğrenme çıktısı bulunamadı. Bölüm başkanı Bölüm Yönetimi'nden Bologna'dan dersleri getirmeli ya da ders kodu katalogdakiyle aynı olmalı.");
@@ -376,22 +409,25 @@ public class CoursesController : ControllerBase
 
     public static CourseDto ToDto(Course c, int userId, IReadOnlyDictionary<string, double>? planWeights = null)
     {
+        var mine = c.Instructors.FirstOrDefault(i => i.UserId == userId);
+        // [RAPOR] Başkan/dekan bakışında Taslak sınavın ortalaması gösterilmez
         var exams = c.Exams.OrderBy(e => e.Type).ThenBy(e => e.Sequence).Select(e =>
         {
             var present = e.Results.Where(r => !r.Absent).ToList();
-            double? avg = e.CompletedStep >= 5 && present.Count > 0 ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
+            double? avg = e.CompletedStep >= 5 && present.Count > 0 && ReportFlow.CountsInAggregate(mine != null, e.ReportStatus)
+                ? Math.Round(present.Average(r => r.FinalScore), 2) : null;
             return new ExamSummaryDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.UpdatedAt, e.Title, e.Sequence,
                 e.ParentType, e.ParentWeight,
-                e.Projects.Where(p => p.IsActive).OrderBy(p => p.Id).Select(p => new ExamProjectSummaryDto(p.Name, p.Mode, p.Weight, p.Id, p.Kind, p.GetScores().Count)).ToList());
+                e.Projects.Where(p => p.IsActive).OrderBy(p => p.Id).Select(p => new ExamProjectSummaryDto(p.Name, p.Mode, p.Weight, p.Id, p.Kind, p.GetScores().Count)).ToList(),
+                e.ReportStatus, e.ReportSubmittedAt, e.ReportReviewNote);
         }).ToList();
-
-        var mine = c.Instructors.FirstOrDefault(i => i.UserId == userId);
+        bool hasUnreleased = mine == null && c.Exams.Any(e => e.CompletedStep >= 5 && !ReportFlow.IsReleased(e.ReportStatus));
         return new CourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester,
             c.Department, c.EducationType, c.ClassLevel,
             // Eğitmen listesinde yalnızca sorumlular (yardımcılar yazılmaz)
             c.Instructors.Where(i => i.Role == CourseRole.Responsible).OrderBy(i => i.AssignedAt).Select(i => i.User.DisplayName).ToList(),
             exams,
-            EvaluationPlans.CanEvaluate(c.Exams, planWeights is { Count: > 0 } ? planWeights : EvaluationPlans.DefaultWeights), // [SINAV] plana göre
+            !hasUnreleased && EvaluationPlans.CanEvaluate(c.Exams, planWeights is { Count: > 0 } ? planWeights : EvaluationPlans.DefaultWeights), // [SINAV] plana göre; [RAPOR] gönderilmemiş sınav varken başkan/dekan için kapalı
             mine != null,
             mine?.Role, mine != null, mine?.Role == CourseRole.Responsible, c.DepartmentId,
             c.Credit, c.Ects, c.CurriculumSemester, c.OutcomeThreshold); // [YZ]

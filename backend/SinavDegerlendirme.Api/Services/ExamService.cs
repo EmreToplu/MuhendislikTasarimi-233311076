@@ -217,6 +217,10 @@ public class ExamService
         exam.CompletedStep = 1;
         exam.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        if (_audit != null) // [KAYIT] dosya adları ve öğrenci sayıları (dosya içeriği yazılmaz)
+            await _audit.LogAsync(AuditActions.ExamFilesUploaded, "Exam", exam.Id.ToString(), null,
+                new { ClassListFile = classList.FileName, OpticalFile = optical?.FileName, ClassListStudents = students.Count, OpticalStudents = parsed?.Students.Count ?? 0 },
+                null, courseId: exam.CourseId);
 
         return new UploadResultDto(
             students.Count,
@@ -490,6 +494,15 @@ public class ExamService
         Recalculate(exam);
         Touch(exam, 3);
         await _db.SaveChangesAsync();
+        if (_audit != null) // [KAYIT] özet sayılar
+            await _audit.LogAsync(AuditActions.StudentMatchingSaved, "Exam", exam.Id.ToString(), null,
+                new
+                {
+                    Matched = exam.Results.Count(r => r.MatchStatus != MatchStatus.None),
+                    Unmatched = exam.Results.Count(r => r.MatchStatus == MatchStatus.None && !r.Absent),
+                    Absent = exam.Results.Count(r => r.Absent),
+                    Manual = exam.Results.Count(r => r.MatchStatus == MatchStatus.Manual),
+                }, null, courseId: exam.CourseId);
     }
 
     // =====================================================================
@@ -605,6 +618,11 @@ public class ExamService
                     changes.Select(c => new { Student = c.R?.StudentNo, c.C.Field, c.C.OldValue, c.C.NewValue }).ToList(), reason,
                     exam.Course?.DepartmentId);
         }
+
+        else if (_audit != null && changes.Count > 0) // [KAYIT] 4. adım ilk kez kaydediliyor: ayrıntı yerine özet
+            await _audit.LogAsync(AuditActions.GradesSaved, "Exam", exam.Id.ToString(), null,
+                new { ChangedStudents = changes.Where(c => c.R != null).Select(c => c.R!.Id).Distinct().Count(), ChangedFields = changes.Count }, reason,
+                courseId: exam.CourseId);
 
         Touch(exam, 4);
         await _db.SaveChangesAsync();
@@ -838,6 +856,9 @@ public class ExamService
     /// <summary>Sınavı tüm alt kayıtlarıyla siler (anahtar, optik, sonuç, çıktı eşleştirmesi, proje — cascade).</summary>
     public async Task DeleteAsync(Exam exam)
     {
+        if (_audit != null) // [KAYIT] silinmeden önce yazılır (dersi sınavdan bulunur)
+            await _audit.LogAsync(AuditActions.ExamReset, "Exam", exam.Id.ToString(),
+                new { exam.Type, exam.Method, exam.Title, CompletedStep = exam.CompletedStep, StudentCount = exam.Results.Count }, null, null, courseId: exam.CourseId);
         _db.Exams.Remove(exam);
         await _db.SaveChangesAsync();
     }
@@ -1032,8 +1053,12 @@ public class ExamService
         if (!Scoring.AllEqual(McPoints(exam))) Recalculate(exam);
         // Son otomatik eşleştirme kaydedildi: artık 5. adımda yeniden yüklenmez (pencerede görünmeye devam eder)
         if (ReadAutoMatch(exam) is { Applied: false } am) WriteAutoMatch(exam, am with { Applied = true });
+        bool wasCompleted = exam.CompletedStep >= 5;
         Touch(exam, 5);
         await _db.SaveChangesAsync();
+        if (_audit != null && !wasCompleted)
+            await _audit.LogAsync(AuditActions.ExamCompleted, "Exam", exam.Id.ToString(), null,
+                new { exam.Type, StudentCount = exam.Results.Count }, null, courseId: exam.CourseId);
     }
 
     // =====================================================================

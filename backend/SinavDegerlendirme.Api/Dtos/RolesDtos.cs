@@ -52,14 +52,18 @@ public record SetTermStatusRequest(TermStatus Status, string? Reason);
 // ---------------------------------------------------------------- Denetim kaydı
 public record AuditLogDto(long Id, DateTime At, int? UserId, string UserName, string Action, string Entity, string? EntityId,
     string? OldValue, string? NewValue, string? Reason, string? Ip, int? DepartmentId,
-    string? EntityName = null, List<AuditDetailDto>? Details = null);
+    string? EntityName = null, List<AuditDetailDto>? Details = null, int? CourseId = null, string? CourseName = null);
 /// <summary>İşlem kaydı ayrıntısının okunur satırı: alan adı, önceki ve yeni değer (yoksa null).</summary>
 public record AuditDetailDto(string Label, string? Old, string? New);
+public record AuditOptionDto(string Value, string Label);
+public record AuditCourseOptionDto(int Id, string Label);
+public record AuditFiltersDto(List<AuditOptionDto> Actions, List<AuditCourseOptionDto> Courses, List<AuditCourseOptionDto> Departments);
 public record PagedDto<T>(List<T> Items, int Total, int Page, int PageSize);
 
 // ---------------------------------------------------------------- Bölüm paneli (/bolum)
 public record DeptInstructorDto(int UserId, string DisplayName, string Email, CourseRole Role);
-public record DeptExamDto(int ExamId, ExamType Type, ExamMethod Method, int CompletedStep, bool IsCompleted, int StudentCount, double? Average);
+public record DeptExamDto(int ExamId, ExamType Type, ExamMethod Method, int CompletedStep, bool IsCompleted, int StudentCount, double? Average,
+    ReportStatus ReportStatus = ReportStatus.Draft, DateTime? ReportSubmittedAt = null, bool CanOpenReport = true); // [RAPOR]
 /// <summary>TermClosed: dersin dönemi dekanlıkça kapatılmış ya da arşivlenmiş ("kapalı ders"). CurriculumSemester: müfredat yarıyılı.</summary>
 public record DeptCourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester, string ClassLevel,
     List<DeptInstructorDto> Instructors, List<DeptExamDto> Exams, bool CanEvaluateTerm, int? CurriculumSemester = null, bool TermClosed = false);

@@ -17,7 +17,7 @@ export default function PasswordRequestsTab() {
   const qc = useQueryClient();
   const [status, setStatus] = useState<ResetStatus>("Pending");
   const [info, setInfo] = useState<string | null>(null);
-  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null); // [ROLLER] kullanıcı şifresini değiştirene kadar Öğretim Elemanları listesinden de görülebilir
+  const [temp, setTemp] = useState<{ name: string; password: string; expiresAt?: string | null } | null>(null); // [ROLLER] kullanıcı şifresini değiştirene kadar Öğretim Elemanları listesinden de görülebilir
 
   const list = useQuery({
     queryKey: ["pw-requests", status],
@@ -27,12 +27,12 @@ export default function PasswordRequestsTab() {
   const act = useMutation({
     mutationFn: ({ id, approve }: { id: number; approve: boolean }) =>
       approve
-        ? api.post<{ newPassword: string }>(`/admin/password-requests/${id}/approve`)
+        ? api.post<{ newPassword: string; expiresAt?: string | null }>(`/admin/password-requests/${id}/approve`)
         : api.post<undefined>(`/admin/password-requests/${id}/reject`),
     onSuccess: (res, vars) => {
       const req = list.data?.find((r) => r.id === vars.id);
       if (vars.approve && res) {
-        setTemp({ name: req?.fullName ?? "", password: res.newPassword });
+        setTemp({ name: req?.fullName ?? "", password: res.newPassword, expiresAt: res.expiresAt });
         setInfo(`${req?.fullName} için şifre sıfırlandı. Geçici şifre bir kez gösterildi; kullanıcı ilk girişte yeni şifre belirleyecek.`);
       } else setInfo(`${req?.fullName} kullanıcısının talebi reddedildi.`);
       qc.invalidateQueries({ queryKey: ["pw-requests"] });
@@ -43,7 +43,7 @@ export default function PasswordRequestsTab() {
     <div data-tour="sifre-talepler" className="card p-6">
       <h2>Şifre sıfırlama talepleri</h2>
       <p className="mt-1 text-sm text-stone-600">
-        Onaylanan talepte <b>12 karakterlik rastgele bir geçici şifre</b> oluşturulur; kullanıcıya siz iletirsiniz. Kullanıcı şifresini değiştirene kadar Öğretim Elemanları listesindeki "Şifre bekliyor" etiketinden yeniden görebilirsiniz.
+        Onaylanan talepte <b>12 karakterlik rastgele bir geçici şifre</b> oluşturulur (72 saat geçerli); şifreyi kullanıcıya yüz yüze ya da kurumsal kanaldan siz iletirsiniz. Kullanıcı şifresini değiştirene kadar Öğretim Elemanları listesindeki "Şifre bekliyor" etiketinden yeniden görebilirsiniz.
         Kullanıcı ilk girişte kendi şifresini belirler.
       </p>
 
@@ -99,7 +99,7 @@ export default function PasswordRequestsTab() {
           </table>
         </div>
       )}
-      <TempPasswordModal open={temp !== null} name={temp?.name ?? ""} password={temp?.password ?? ""} onClose={() => setTemp(null)} />
+      <TempPasswordModal open={temp !== null} name={temp?.name ?? ""} password={temp?.password ?? ""} expiresAt={temp?.expiresAt} onClose={() => setTemp(null)} />
     </div>
   );
 }

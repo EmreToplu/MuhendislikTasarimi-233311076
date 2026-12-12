@@ -67,6 +67,8 @@ export interface ImprovementAction {
   /** Önceki dönemde alınan önlem için bu dönemdeki aynı çıktının başarı oranı (otomatik öneri) */
   suggestedFollowUpRate: number | null;
   openFromPreviousTerm: boolean;
+  /** Eski kayıt, bölümü doğrulanamadığı için yalnızca görüntülenir. */
+  readOnly?: boolean;
 }
 export interface ImprovementData {
   courseCode: string;

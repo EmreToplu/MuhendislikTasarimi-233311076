@@ -616,7 +616,10 @@ def madde2(c):
     d = []
     denied(yard["api"].get("/api/courses/%d" % ca), "atama oncesi yardimci erisimi")
     baskan = c.users["baskanA"]["api"]   # yardimciyi bolum baskani atar
-    denied(hoca.post("/api/courses/%d/assistants" % ca, {"userId": yard["id"]}), "sorumlunun yardimci atamasi")
+    # sorumlu kendi dersine yardimci atayabilir; kaldirip akisi eski haline dondururuz
+    ok(hoca.post("/api/courses/%d/assistants" % ca, {"userId": yard["id"]}), "sorumlunun yardimci atamasi")
+    r = hoca.delete("/api/courses/%d/assistants/%d" % (ca, yard["id"]))
+    check(r.status in (200, 204), "sorumlu yardimciyi kaldiramadi: %s" % r.msg())
     ok(baskan.post("/api/courses/%d/assistants" % ca, {"userId": yard["id"]}), "yardimci atama")
     lst = ok(hoca.get("/api/courses/%d/assistants" % ca), "yardimci listesi")
     check(any(a["userId"] == yard["id"] for a in lst), "yardimci listede gorunmedi")

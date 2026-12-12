@@ -6,7 +6,7 @@ using Xunit;
 
 namespace SinavDegerlendirme.Tests;
 
-/// <summary>Cevap anahtarını yapay zekâya çözdürme: soruların yerelde okunması ve kitapçıklar arası cevap aktarımı.</summary>
+/// <summary>Soru dosyalarının yerelde okunması ve kitapçıklar arası cevap aktarımı (anahtar ayrıştırmada kitapçık tamamlama için).</summary>
 public class AnahtarCozmeTests
 {
     [Fact]

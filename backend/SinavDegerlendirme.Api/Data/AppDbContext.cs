@@ -5,7 +5,17 @@ namespace SinavDegerlendirme.Api.Data;
 
 public class AppDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+    /// <summary>[RAPOR] Taslağa dönüş denetim kaydındaki kullanıcı bilgisi için (istek dışında null).</summary>
+    internal IHttpContextAccessor? Http { get; }
+
+    public AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAccessor? http = null) : base(options) => Http = http;
+
+    // [RAPOR] Gönderilmiş rapor, sınav verisi değişince tek merkezde Taslak'a döner (ReportDraftGuard).
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        await ReportDraftGuard.ApplyAsync(this, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
 
     public DbSet<User> Users => Set<User>();
     public DbSet<PasswordResetRequest> PasswordResetRequests => Set<PasswordResetRequest>();
@@ -38,6 +48,7 @@ public class AppDbContext : DbContext
     // [YZ]
     public DbSet<AiRequestLog> AiRequestLogs => Set<AiRequestLog>();
     public DbSet<AiApiKey> AiApiKeys => Set<AiApiKey>();
+    public DbSet<AiModelSetting> AiModelSettings => Set<AiModelSetting>();
     public DbSet<ImprovementSuggestion> ImprovementSuggestions => Set<ImprovementSuggestion>();
     // [RAPOR] soru bankası, sürekli iyileştirme, program çıktısı
     public DbSet<ImprovementAction> ImprovementActions => Set<ImprovementAction>();
@@ -79,6 +90,7 @@ public class AppDbContext : DbContext
             e.HasMany(x => x.Projects).WithOne().HasForeignKey(x => x.ExamId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        b.Entity<AiModelSetting>(e => e.HasIndex(x => x.Model).IsUnique());
         b.Entity<ExamResult>(e => e.HasIndex(x => new { x.ExamId, x.StudentNo }));
 
         b.Entity<QuestionOutcome>(e =>
@@ -112,6 +124,8 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(x => x.At);
             e.HasIndex(x => x.DepartmentId);
+            e.HasIndex(x => x.CourseId);
+            e.HasIndex(x => x.UserId);
         });
         // [SINAV]
         b.Entity<GradeChange>(e => e.HasIndex(x => new { x.ExamId, x.StudentNo }));
@@ -126,7 +140,7 @@ public class AppDbContext : DbContext
         });
         b.Entity<AiRequestLog>(e => e.HasIndex(x => x.At));
         // [RAPOR]
-        b.Entity<ImprovementAction>(e => e.HasIndex(x => x.CourseCode));
+        b.Entity<ImprovementAction>(e => { e.HasIndex(x => x.CourseCode); e.HasIndex(x => x.CourseId); });
         b.Entity<OutcomeProgramMap>(e =>
         {
             e.HasKey(x => new { x.LearningOutcomeId, x.ProgramOutcomeId });

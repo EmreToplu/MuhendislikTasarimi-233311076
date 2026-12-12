@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SinavDegerlendirme.Api.Data;
 using SinavDegerlendirme.Api.Domain;
 using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Logic;
 using SinavDegerlendirme.Api.Services;
 
 namespace SinavDegerlendirme.Api.Controllers;
@@ -23,14 +24,16 @@ public class YzController : ControllerBase
     private readonly GeminiService _gemini;
     private readonly GeminiOptions _opt;
     private readonly AiKeyStore _keys;
+    private readonly AiModelStore _models;
     private readonly AnswerKeyAiService _keyAi;
     private readonly ExamAnalysisService _analysis;
     private readonly AuditService _audit;
     private readonly TermGuard _terms;
 
     public YzController(AppDbContext db, CourseAccessService access, AiSupport support, GeminiService gemini, GeminiOptions opt,
-        AnswerKeyAiService keyAi, ExamAnalysisService analysis, AuditService audit, TermGuard terms, AiKeyStore keys)
+        AnswerKeyAiService keyAi, ExamAnalysisService analysis, AuditService audit, TermGuard terms, AiKeyStore keys, AiModelStore models)
     {
+        _models = models;
         _keys = keys;
         _audit = audit;
         _terms = terms;
@@ -43,12 +46,7 @@ public class YzController : ControllerBase
         _analysis = analysis;
     }
 
-    private void EnsureAdmin()
-    {
-        var role = User.Role();
-        if (role != UserRole.Dean)
-            throw ApiException.Forbidden("Bu ayarlara yalnızca yöneticiler erişebilir.");
-    }
+    private Task EnsureAdminAsync() => _access.EnsureDeanAsync(User, "Bu ayarlara yalnızca dekanlık yönetimi erişebilir."); // [YETKI] rol veritabanından
 
     // ------------------------------------------------------------- Durum ve yönetim ayarları
     [HttpGet("ai/status")]
@@ -57,16 +55,59 @@ public class YzController : ControllerBase
     [HttpGet("admin/yz-settings")]
     public async Task<YzSettingsDto> GetSettings()
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var s = await Seed.SettingsAsync(_db);
-        return new YzSettingsDto(s.OutcomeThreshold, s.AiEnabled, await _gemini.IsConfiguredAsync(), _opt.Model, _opt.FallbackModels);
+        return await SettingsDtoAsync(s);
+    }
+
+    private async Task<YzSettingsDto> SettingsDtoAsync(SystemSettings s)
+    {
+        var order = (await _models.GetModelOrderAsync()) ?? _gemini.Models;   // etkin sıra
+        return new YzSettingsDto(s.OutcomeThreshold, s.AiEnabled, await _gemini.IsConfiguredAsync(),
+            order.FirstOrDefault() ?? "", string.Join(",", order.Skip(1)));
+    }
+
+    // ------------------------------------------------------------- Model sırası (yalnızca dekanlık)
+    private async Task<AiModelsDto> ModelsDtoAsync()
+    {
+        var rows = await _models.ListAsync();
+        var isDefault = rows.Count == 0;
+        var order = isDefault
+            ? _gemini.Models.Select(m => new AiModelOrderDto(m, GeminiModelCatalog.NameOf(m), true)).ToList()
+            : rows.Select(r => new AiModelOrderDto(r.Model, GeminiModelCatalog.NameOf(r.Model), r.Enabled)).ToList();
+        var delay = await _models.GetRetryDelayAsync() ?? _opt.RetryDelaySeconds;
+        return new AiModelsDto(GeminiModelCatalog.All.Select(m => new AiModelInfoDto(m.Id, m.Name, m.Note)).ToList(), order, delay, isDefault);
+    }
+
+    [HttpGet("admin/ai-models")]
+    public async Task<AiModelsDto> GetModels()
+    {
+        await EnsureAdminAsync();
+        return await ModelsDtoAsync();
+    }
+
+    [HttpPut("admin/ai-models")]
+    public async Task<AiModelsDto> SaveModels(SaveAiModelsRequest req)
+    {
+        await EnsureAdminAsync();
+        var order = (req.Order ?? new()).Select(o => new ModelOrderItem(o.Model, o.Enabled)).ToList();
+        var err = GeminiModelCatalog.Validate(order, req.RetryDelaySeconds);
+        if (err != null) throw ApiException.BadRequest(err);
+        var before = await ModelsDtoAsync();
+        string Fmt(IEnumerable<AiModelOrderDto> o) => string.Join(" → ", o.Select(x => x.Name + (x.Enabled ? "" : " (kapalı)")));
+        await _models.SaveAsync(order, req.RetryDelaySeconds);
+        var after = await ModelsDtoAsync();
+        await _audit.LogAsync("AiModelsChanged", "SystemSettings", "1",
+            new { Order = Fmt(before.Order), RetryDelaySeconds = before.RetryDelaySeconds },
+            new { Order = Fmt(after.Order), RetryDelaySeconds = after.RetryDelaySeconds }, null);
+        return after;
     }
 
     // ------------------------------------------------------------- Gemini API anahtarları (yalnızca dekanlık)
     [HttpGet("admin/ai-keys")]
     public async Task<List<AiKeyDto>> ListKeys()
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var keys = await _keys.ListAsync();
         var active = keys.FirstOrDefault()?.Id;   // en son eklenen kullanılır
         return keys.Select(k => new AiKeyDto(k.Id, k.Label, k.Hint, k.CreatedAt, k.Id == active)).ToList();
@@ -75,7 +116,7 @@ public class YzController : ControllerBase
     [HttpPost("admin/ai-keys")]
     public async Task<AiKeyDto> AddKey(AddAiKeyRequest req)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         if (string.IsNullOrWhiteSpace(req.Key) || req.Key.Trim().Length < 20)
             throw ApiException.BadRequest("Geçerli bir Gemini API anahtarı girin.");
         var row = await _keys.AddAsync(req.Label ?? "", req.Key);
@@ -86,7 +127,7 @@ public class YzController : ControllerBase
     [HttpDelete("admin/ai-keys/{id:int}")]
     public async Task<IActionResult> DeleteKey(int id)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         var key = (await _keys.ListAsync()).FirstOrDefault(k => k.Id == id) ?? throw ApiException.NotFound("Anahtar bulunamadı.");
         await _keys.DeleteAsync(id);
         await _audit.LogAsync("AiKeyDeleted", "AiApiKey", id.ToString(), new { key.Label, key.Hint }, null, null);
@@ -96,7 +137,7 @@ public class YzController : ControllerBase
     [HttpPut("admin/yz-settings")]
     public async Task<YzSettingsDto> SaveSettings(SaveYzSettingsRequest req)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         if (double.IsNaN(req.OutcomeThreshold) || req.OutcomeThreshold < 0 || req.OutcomeThreshold > 100)
             throw ApiException.BadRequest("Başarı eşiği 0 ile 100 arasında olmalıdır.");
         var s = await Seed.SettingsAsync(_db);
@@ -104,14 +145,14 @@ public class YzController : ControllerBase
         s.AiEnabled = req.AiEnabled;
         await _audit.LogAsync("AiSettingsChanged", "SystemSettings", "1", null, new { req.OutcomeThreshold, req.AiEnabled }, null);
         await _db.SaveChangesAsync();
-        return new YzSettingsDto(s.OutcomeThreshold, s.AiEnabled, await _gemini.IsConfiguredAsync(), _opt.Model, _opt.FallbackModels);
+        return await SettingsDtoAsync(s);
     }
 
     /// <summary>Son YZ istekleri (model ve sürüm kaydı).</summary>
     [HttpGet("admin/ai-log")]
     public async Task<List<AiLogDto>> Log([FromQuery] int take = 50)
     {
-        EnsureAdmin();
+        await EnsureAdminAsync();
         return await _db.AiRequestLogs.OrderByDescending(l => l.Id).Take(Math.Clamp(take, 1, 500))
             .Select(l => new AiLogDto(l.Id, l.At, l.UserId, l.Feature, l.Model, l.ModelVersion, l.PromptChars, l.ResponseChars, l.Success, l.ErrorCode))
             .ToListAsync();

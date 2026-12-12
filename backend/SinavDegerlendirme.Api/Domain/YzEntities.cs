@@ -76,3 +76,12 @@ public class AiApiKey
     public string Hint { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>[YZ] Dekanlık panelinden ayarlanan model sırası. Priority küçük olan önce denenir; Enabled=false atlanır.</summary>
+public class AiModelSetting
+{
+    public int Id { get; set; }
+    public string Model { get; set; } = "";
+    public int Priority { get; set; }
+    public bool Enabled { get; set; } = true;
+}

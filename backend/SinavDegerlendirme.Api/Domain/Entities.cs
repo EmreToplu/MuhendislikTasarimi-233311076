@@ -30,6 +30,10 @@ public class User
     /// "Şifre bekliyor" etiketinden yeniden görebilir; şifre değişince silinir.
     /// </summary>
     public string? TempPasswordProtected { get; set; }
+    /// <summary>[SIFRE] Geçici şifrenin son geçerlilik zamanı (UTC). Null: süresiz (ilk kurulum hesapları).</summary>
+    public DateTime? TempPasswordExpiresAt { get; set; }
+    /// <summary>[SIFRE] Bu zamandan önce açılmış oturumlar geçersizdir (şifre sıfırlama/değiştirme). Null: kısıt yok.</summary>
+    public DateTime? SessionsValidAfter { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     /// <summary>[ROLLER] Kullanıcının bölümü / fakültesi (Bölüm Başkanı ve fakülte kapsamı için).</summary>
@@ -104,6 +108,9 @@ public enum ExamMethod { MultipleChoice = 0, OpenEnded = 1, Mixed = 2 }
 public enum ProjectMode { None = 0, AddOnTop = 1, Include = 2 }
 public enum MatchStatus { None = 0, Exact = 1, Fuzzy = 2, Manual = 3 }
 
+/// <summary>[RAPOR] Sınav raporunun bölüm başkanlığına gönderim durumu.</summary>
+public enum ReportStatus { Draft = 0, Submitted = 1, RevisionRequested = 2 }
+
 public class Exam
 {
     public int Id { get; set; }
@@ -166,6 +173,10 @@ public class Exam
     /// <summary>Analizin oluşturulduğu an. Sınav sonradan değişirse (UpdatedAt daha yeni) arayüz "güncel değil" uyarısı verir.</summary>
     public DateTime? AiGeneratedAt { get; set; }
     public bool AiEdited { get; set; }
+    /// <summary>[YZ] Genel değerlendirme: beş bölümün JSON'u (genelBasari, zorlanilanKonular, basariliCiktilar, eksikKazanimlar, iyilestirmeOnerileri). Yoksa AiSummary/AiAction kullanılır.</summary>
+    public string? EvaluationJson { get; set; }
+    /// <summary>"ai" | "ai_edited" | "manual"</summary>
+    public string? EvaluationSource { get; set; }
     // [YZ] Cevap anahtarı onayı: YZ kaynaklı anahtar onaylanmadan 3. adıma geçilemez (elle girilen anahtar kaydedilince onaylı sayılır).
     public bool AnswerKeyAiSourced { get; set; }
     public DateTime? AnswerKeyApprovedAt { get; set; }
@@ -208,6 +219,14 @@ public class Exam
 
     public void SetBookletOptionMaps(Dictionary<string, Dictionary<int, string>>? maps) =>
         BookletOptionMapsJson = maps == null || maps.All(l => l.Value.Count == 0) ? null : System.Text.Json.JsonSerializer.Serialize(maps);
+
+    // [RAPOR] Gönderim akışı: Taslak sınav raporu bölüm başkanı/dekanlık tarafından görülmez (bkz. Logic/ReportFlow.cs).
+    public ReportStatus ReportStatus { get; set; } = ReportStatus.Draft;
+    public DateTime? ReportSubmittedAt { get; set; }
+    public int? ReportSubmittedByUserId { get; set; }
+    public string? ReportReviewNote { get; set; }
+    public DateTime? ReportReviewedAt { get; set; }
+    public int? ReportReviewedByUserId { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
@@ -385,6 +404,8 @@ public class SystemSettings
     public double OutcomeThreshold { get; set; } = 60;
     // [YZ] Yapay zekâ özellikleri açık mı (kapalıysa YZ uçları 409 AI_DISABLED döner)
     public bool AiEnabled { get; set; } = true;
+    // [YZ] Hata sonrası aynı modeli yeniden denemeden önce bekleme (sn, 0–60)
+    public int AiRetryDelaySeconds { get; set; } = 8;
     // [KABUL] Otomatik yedek: kaç saatte bir (6, 12, 24, 48, 168) ve hangi saatte (Türkiye saati, "SS:dd"); kaç gün saklanır
     public int BackupIntervalHours { get; set; } = 24;
     public string BackupTime { get; set; } = "02:30";

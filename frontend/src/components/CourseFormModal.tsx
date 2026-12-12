@@ -75,6 +75,11 @@ export function CourseFormModal({ open, onClose, year, course, onSaved }: {
   }, [open, depts.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const valid = f.code.trim() && f.name.trim() && f.department.trim() && f.title.trim();
   const useList = deptList.length > 0;
+  // [ROLLER] Dersin bölümünü yalnızca bölüm başkanı değiştirir. Bölümü olan derste öğretim elemanı için salt okunur;
+  // bölümü boş eski derste yalnızca kendi bölümü seçilebilir.
+  const isHead = user?.role === "DepartmentHead";
+  const deptLocked = edit && !isHead && Boolean(course?.departmentId);
+  const deptOptions = edit && !isHead && !course?.departmentId ? deptList.filter((d) => d.id === user?.departmentId) : deptList;
 
   const save = useMutation({
     mutationFn: () => {
@@ -148,7 +153,12 @@ export function CourseFormModal({ open, onClose, year, course, onSaved }: {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="label">Bölüm</label>
-              {useList ? (
+              {deptLocked ? (
+                <>
+                  <input className="input bg-stone-100" value={f.department} readOnly disabled />
+                  <p className="mt-1 text-xs text-stone-500">Dersin bölümünü yalnızca bölüm başkanı değiştirebilir.</p>
+                </>
+              ) : useList ? (
                 <>
                   <select className="input" value={f.departmentId}
                     onChange={(e) => {
@@ -157,8 +167,8 @@ export function CourseFormModal({ open, onClose, year, course, onSaved }: {
                       set({ departmentId: v, department: d ? d.name : v === "other" ? "" : f.department });
                     }}>
                     <option value="">Bölüm seçin…</option>
-                    {deptList.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                    <option value="other">Listede yok (elle yaz)</option>
+                    {deptOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    {(!edit || isHead || Boolean(course?.departmentId)) && <option value="other">Listede yok (elle yaz)</option>}
                   </select>
                   {f.departmentId === "other" && (
                     <input className="input mt-2" value={f.department} onChange={(e) => set({ department: e.target.value })} placeholder="Bölüm adı" />

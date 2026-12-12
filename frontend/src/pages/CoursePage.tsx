@@ -9,6 +9,7 @@ import { CourseFormModal } from "../components/CourseFormModal";
 import { OutcomesModal } from "../components/OutcomesModal";
 import { AssistantsModal } from "../components/AssistantsModal"; // [ROLLER]
 import { errorText, useConfirm, useToast } from "../components/feedback";
+import { ReportStatusBadge, shortNote } from "../components/ReportFlow"; // [RAPOR]
 import { clearDraft } from "./exam/draft";
 import { COMPONENT_TYPES, examName, examTypeLabel, fmt, homePath, isDeanRole, methodLabel, semesterLabel } from "../lib/labels";
 import { useAuth } from "../auth/AuthContext";
@@ -78,6 +79,9 @@ export default function CoursePage() {
       {c.myRole === "Assistant" && (
         <div className="mb-6"><Alert kind="info">Bu derse <b>yardımcı</b> olarak atandınız: sınav ve rapor işlemlerini yapabilirsiniz.</Alert></div>
       )}
+      {c.termClosed && (
+        <div className="mb-6"><Alert kind="info">Bu dersin dönemi kapalı; değişiklik için bölüm başkanından dönemi açtırın.</Alert></div>
+      )}
       {!canWrite && (
         <div className="mb-6"><Alert kind="info">Bu ders <b>salt-okuma</b> olarak görüntüleniyor. Sınav girişi ve not işlemlerini yalnızca dersin sorumlu ya da yardımcı öğretim elemanı yapabilir.</Alert></div>
       )}
@@ -91,7 +95,7 @@ export default function CoursePage() {
       )}
       {isResponsible && <CourseFormModal open={infoOpen} onClose={() => setInfoOpen(false)} year={c.academicYear} course={c} />}
       {canWrite && <OutcomesModal courseId={c.id} open={outcomesOpen} onClose={() => setOutcomesOpen(false)} />}
-      {isResponsible && <AssistantsModal courseId={c.id} open={assistantsOpen} onClose={() => setAssistantsOpen(false)} />}
+      {isResponsible && <AssistantsModal courseId={c.id} canManage={isResponsible} open={assistantsOpen} onClose={() => setAssistantsOpen(false)} />}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {MAIN_TYPES.map((t) => (
@@ -172,13 +176,20 @@ function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: 
     <div data-tour="sinav-kart" className="card flex flex-col p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xl">{examTypeLabel[type]}</h2>
-        <span className={`badge ${status.cls}`}>{status.text}</span>
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          <span className={`badge ${status.cls}`}>{status.text}</span>
+          {exam?.isCompleted && <ReportStatusBadge status={exam.reportStatus} submittedAt={exam.reportSubmittedAt} />}
+        </div>
       </div>
       <div className="mt-3 space-y-1 text-sm text-stone-600">
         {exam ? (
           <>
             <p>{methodLabel[exam.method]} · {exam.studentCount} öğrenci</p>
             {exam.average !== null && <p>Sınıf ortalaması: <b className="text-brand-dark">{fmt(exam.average)}</b></p>}
+            {exam.reportStatus === "RevisionRequested" && exam.reportReviewNote && (
+              <p className="rounded-lg bg-orange-50 px-2 py-1 text-xs text-orange-900" title={exam.reportReviewNote}>Revizyon notu: {shortNote(exam.reportReviewNote)}</p>
+            )}
+            {readOnly && exam.isCompleted && exam.reportStatus === "Draft" && <p className="text-xs text-stone-500">Rapor henüz bölüm başkanlığına gönderilmedi.</p>}
           </>
         ) : (
           <p>{readOnly ? "Bu sınav için henüz giriş yapılmadı." : "Sınav sonuçlarını girmek için yeni giriş başlatın."}</p>
@@ -207,7 +218,7 @@ function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: 
         {exam && !readOnly && (
           <button className="btn-outline" onClick={() => navigate(`/sinav/${exam.id}`)}>{exam.isCompleted ? "Sınavı düzenle" : "Girişe devam et"}</button>
         )}
-        {exam?.isCompleted && <button data-tour="sinav-analiz" className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>}
+        {exam?.isCompleted && !(readOnly && exam.reportStatus === "Draft") && <button data-tour="sinav-analiz" className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>}
         {exam && !exam.isCompleted && !readOnly && (
           <button className="btn-danger" disabled={reset.pending} onClick={() => reset.ask(exam.id)}>{reset.pending ? "Sıfırlanıyor…" : "Girişi sıfırla"}</button>
         )}
@@ -283,6 +294,7 @@ function ComponentRow({ course, exam, readOnly }: { course: Course; exam: ExamSu
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-stone-500">
             <span className={`rounded-full px-1.5 py-px text-[11px] font-medium ring-1 ${COMP_CHIPS[exam.type] ?? "bg-stone-50 text-stone-600 ring-stone-200"}`}>{examTypeLabel[exam.type]}</span>
             <span>{st.text}</span>
+            {exam.isCompleted && <ReportStatusBadge status={exam.reportStatus} className="!px-1.5 !py-px !text-[11px]" />}
             {exam.average !== null && <span>· ort. {fmt(exam.average)}</span>}
           </div>
         </div>
@@ -314,7 +326,7 @@ function ComponentRow({ course, exam, readOnly }: { course: Course; exam: ExamSu
           )}
         </div>
       )}
-      {readOnly && exam.isCompleted && <Link className="mt-1 inline-block pl-4 text-sm font-medium text-orange-700 hover:underline" to={`/sinav/${exam.id}/rapor`}>Analiz</Link>}
+      {readOnly && exam.isCompleted && exam.reportStatus !== "Draft" && <Link className="mt-1 inline-block pl-4 text-sm font-medium text-orange-700 hover:underline" to={`/sinav/${exam.id}/rapor`}>Analiz</Link>}
     </div>
   );
 }

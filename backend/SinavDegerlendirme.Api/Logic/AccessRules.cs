@@ -47,11 +47,12 @@ public static class AccessRules
     public static bool CanEditCourseInfo(Subject s, CourseScope c) => IsResponsible(s, c);
 
     /// <summary>
-    /// Yardımcı atama / yetkisini kaldırma: yalnızca dersin bölümünün başkanı (Bölüm Yönetimi). Sorumlu öğretim elemanı
-    /// atanmış yardımcıları görür ama atayamaz.
+    /// Yardımcı atama / yetkisini kaldırma: dersin sorumlu öğretim elemanı ya da dersin bölümünün başkanı.
+    /// Yardımcı (Assistant) başka yardımcı atayamaz.
     /// </summary>
     public static bool CanManageAssistants(Subject s, CourseScope c)
-        => s.Role == UserRole.DepartmentHead && s.DepartmentId != null && s.DepartmentId == c.DepartmentId;
+        => (s.Role == UserRole.DepartmentHead && s.DepartmentId != null && s.DepartmentId == c.DepartmentId)
+           || IsResponsible(s, c);
 
     /// <summary>Bölüm başkanı yalnızca kendi bölümündeki derslere öğretim elemanı atayabilir.</summary>
     public static bool CanAssignInstructors(Subject s, int? courseDepartmentId)
@@ -61,7 +62,7 @@ public static class AccessRules
     public static string? CheckAssistantAssignment(Subject actor, CourseScope course, Subject target, bool targetActive, CourseRole? targetCurrentRole)
     {
         if (!CanManageAssistants(actor, course))
-            return "Derse yardımcıyı bölüm başkanı atar (Bölüm Yönetimi > Dersler).";
+            return "Derse yardımcıyı dersin sorumlu öğretim elemanı ya da bölüm başkanı atar.";
         if (target.UserId == actor.UserId) return "Kendinizi yardımcı olarak atayamazsınız.";
         if (!targetActive) return "Pasif bir kullanıcı yardımcı olarak atanamaz.";
         if (target.Role != UserRole.Assistant) return "Derse yardımcı olarak yalnızca Yardımcı Öğretim Elemanı hesabı atanabilir.";

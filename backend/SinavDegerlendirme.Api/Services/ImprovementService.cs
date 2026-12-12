@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SinavDegerlendirme.Api.Data;
 using SinavDegerlendirme.Api.Domain;
 using SinavDegerlendirme.Api.Dtos;
+using SinavDegerlendirme.Api.Logic;
 using SinavDegerlendirme.Api.Services.Reports;
 
 namespace SinavDegerlendirme.Api.Services;
@@ -32,8 +33,9 @@ public class ImprovementService
         return y * 10 + (int)s;
     }
 
-    private async Task<List<Exam>> CompletedExamsAsync(Course course) =>
-        await ExamService.IncludeAll(_db.Exams.Include(e => e.Course)).Where(e => e.CourseId == course.Id && e.CompletedStep >= 5).ToListAsync();
+    private async Task<List<Exam>> CompletedExamsAsync(Course course, bool releasedOnly = false) =>
+        await ExamService.IncludeAll(_db.Exams.Include(e => e.Course))
+            .Where(e => e.CourseId == course.Id && e.CompletedStep >= 5 && (!releasedOnly || e.ReportStatus != ReportStatus.Draft)).ToListAsync();
 
     /// <summary>Bu dersin tamamlanmış sınavlarından çıktı başarı oranları: (sınav türü, çıktı kodu) → oran, ve çıktı kodu → ortalama.</summary>
     private async Task<(Dictionary<(ExamType, string), double> ByExam, Dictionary<string, double> Mean)> RatesAsync(List<Exam> exams)
@@ -46,11 +48,50 @@ public class ImprovementService
         return (byExam, mean);
     }
 
-    public async Task<ImprovementDto> GetAsync(Course course)
+    /// <summary>
+    /// Bu derse ait kayıtlar ve erişim düzeyleri: CourseId == ders; CourseId boş eski kayıtlar için kod + yıl + dönem eşleşmesi ve
+    /// kaydın yazıldığı bölüm (denetim kaydı) dersin bölümüyle aynı olmalı (bkz. <see cref="ImprovementAccessRules"/>).
+    /// </summary>
+    private async Task<List<(ImprovementAction Action, ImprovementAccess Access)>> ScopedAsync(Course course, int? onlyId = null)
     {
-        var actions = await _db.ImprovementActions.Where(a => a.CourseCode == course.Code)
-            .OrderByDescending(a => a.DecidedAt).ToListAsync();
-        var exams = await CompletedExamsAsync(course);
+        var code = course.Code;
+        var list = await _db.ImprovementActions
+            .Where(a => (onlyId == null || a.Id == onlyId) &&
+                        (a.CourseId == course.Id || (a.CourseId == null && a.CourseCode == code && a.AcademicYear == course.AcademicYear && a.Semester == course.Semester)))
+            .ToListAsync();
+        var legacyIds = list.Where(a => a.CourseId == null).Select(a => a.Id.ToString()).ToList();
+        var written = legacyIds.Count == 0 ? new Dictionary<string, int?>()
+            : (await _db.AuditLogs.AsNoTracking()
+                .Where(l => l.Entity == "ImprovementAction" && l.Action == "ImprovementCreated" && l.EntityId != null && legacyIds.Contains(l.EntityId))
+                .Select(l => new { l.EntityId, l.DepartmentId }).ToListAsync())
+                .GroupBy(l => l.EntityId!).ToDictionary(g => g.Key, g => g.First().DepartmentId);
+        var result = new List<(ImprovementAction, ImprovementAccess)>();
+        foreach (var a in list)
+        {
+            int? writtenDept = a.CourseId == null && written.TryGetValue(a.Id.ToString(), out var d) ? d : null;
+            var access = ImprovementAccessRules.Decide(a.CourseId, a.CourseCode, a.AcademicYear, a.Semester, writtenDept,
+                course.Id, course.Code, course.AcademicYear, course.Semester, course.DepartmentId);
+            if (access != ImprovementAccess.None) result.Add((a, access));
+        }
+        return result;
+    }
+
+    /// <summary>Düzenlenecek kayıt: bu derse ait değilse 404, eski ve bölümü doğrulanamayan kayıtsa 403 (yalnızca görüntülenir).</summary>
+    private async Task<ImprovementAction> WritableAsync(Course course, int actionId)
+    {
+        var (action, access) = (await ScopedAsync(course, actionId)).FirstOrDefault();
+        if (action == null) throw ApiException.NotFound("İyileştirme kaydı bulunamadı.");
+        if (access != ImprovementAccess.Write) throw ApiException.Forbidden("Bu eski kayıt yalnızca görüntülenebilir; hangi bölümden yazıldığı doğrulanamadı.");
+        return action;
+    }
+
+    /// <summary>releasedOnly: başkan/dekan bakışı; Taslak sınavlar (çıktı oranları, sınav listesi) katılmaz.</summary>
+    public async Task<ImprovementDto> GetAsync(Course course, bool releasedOnly = false)
+    {
+        var scoped = await ScopedAsync(course);
+        var actions = scoped.Select(x => x.Action).OrderByDescending(a => a.DecidedAt).ToList();
+        var readOnly = scoped.Where(x => x.Access == ImprovementAccess.ReadOnly).Select(x => x.Action.Id).ToHashSet();
+        var exams = await CompletedExamsAsync(course, releasedOnly);
         var (byExam, mean) = await RatesAsync(exams);
         int now = TermKey(course.AcademicYear, course.Semester);
 
@@ -69,7 +110,7 @@ public class ImprovementService
             string? label = a.ExamId is { } eid && examTypes.TryGetValue(eid, out var et) ? $"{a.AcademicYear} {ReportBuilders.SemesterName(a.Semester)} {Logic.OpticalParser.ExamTypeName(et)}" : null;
             return new ImprovementActionDto(a.Id, a.CourseCode, a.AcademicYear, a.Semester, a.ExamId, label, a.OutcomeCode, a.Problem, a.Action,
                 a.DecidedBy, a.DecidedAt, a.Status, a.EffectNote, a.BaselineRate, a.FollowUpRate, suggested,
-                earlier && a.Status != ImprovementStatus.Evaluated);
+                earlier && a.Status != ImprovementStatus.Evaluated, readOnly.Contains(a.Id));
         }).ToList();
 
         var codes = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code).OrderBy(o => o.Code).Select(o => o.Code).ToListAsync();
@@ -93,7 +134,7 @@ public class ImprovementService
         var me = await _db.Users.FirstAsync(u => u.Id == user.UserId());
         var action = new ImprovementAction
         {
-            CourseCode = course.Code, AcademicYear = course.AcademicYear, Semester = course.Semester,
+            CourseId = course.Id, CourseCode = course.Code, AcademicYear = course.AcademicYear, Semester = course.Semester,
             DecidedBy = me.DisplayName, DecidedAt = DateTime.UtcNow,
         };
         await ApplyAsync(course, action, req);
@@ -106,8 +147,8 @@ public class ImprovementService
     public async Task<ImprovementActionDto> UpdateAsync(Course course, int actionId, SaveImprovementRequest req)
     {
         Validate(req);
-        var action = await _db.ImprovementActions.FirstOrDefaultAsync(a => a.Id == actionId && a.CourseCode == course.Code)
-                     ?? throw ApiException.NotFound("İyileştirme kaydı bulunamadı.");
+        var action = await WritableAsync(course, actionId);
+        action.CourseId ??= course.Id;   // doğrulanmış eski kayıt derse bağlanır
         var before = new { action.Problem, action.Action, action.Status, action.EffectNote, action.FollowUpRate };
         await ApplyAsync(course, action, req);
         if (_audit != null) await _audit.LogAsync("ImprovementUpdated", "ImprovementAction", action.Id.ToString(), before, req, null, course.DepartmentId);
@@ -117,8 +158,7 @@ public class ImprovementService
 
     public async Task DeleteAsync(Course course, int actionId)
     {
-        var action = await _db.ImprovementActions.FirstOrDefaultAsync(a => a.Id == actionId && a.CourseCode == course.Code)
-                     ?? throw ApiException.NotFound("İyileştirme kaydı bulunamadı.");
+        var action = await WritableAsync(course, actionId);
         _db.ImprovementActions.Remove(action);
         if (_audit != null) await _audit.LogAsync("ImprovementDeleted", "ImprovementAction", action.Id.ToString(), new { action.Problem, action.Action }, null, null, course.DepartmentId);
         await _db.SaveChangesAsync();

@@ -1,12 +1,13 @@
 // [YZ] Rapor sayfası: öğrenme çıktısı başarısı (nasıl hesaplandı ayrıntısıyla), iyileştirme önerileri ve öğretim elemanının değerlendirmesi.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Report } from "../../api/types";
+import type { EvaluationSections, ExamAnalysis, Report } from "../../api/types";
 import type { OutcomeContribution, Suggestion } from "../../api/yzTypes";
-import { useToast } from "../../components/feedback";
+import { useConfirm, useToast } from "../../components/feedback";
 import { ErrorDetails } from "../../components/ui";
-import { AiDisclaimer } from "../../components/yz";
+import { AiDisclaimer, AI_DISABLED_TEXT } from "../../components/yz";
+import { AiModelNote, AiWaiting } from "../../components/ai";
 
 const BAR = "#60a5fa";
 const LOW = "#dc2626";
@@ -130,7 +131,7 @@ export function SuggestionsSection({ r, examId }: { r: Report; examId: number })
         </p>
       </div>
       {list.length === 0 ? (
-        <p className="no-print text-sm text-stone-500">Henüz öneri yok.{canWrite && <> "Sınav analizi"ni oluşturduğunuzda öneriler burada görünür.</>}</p>
+        <p className="no-print text-sm text-stone-500">Henüz öneri yok.{canWrite && <> "Genel değerlendirme"yi oluşturduğunuzda öneriler burada görünür.</>}</p>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">{list.map((s) => <SuggestionCard key={s.id} s={s} examId={examId} canWrite={canWrite} />)}</div>
       )}
@@ -210,5 +211,166 @@ function EvaluationBox({ examId, initial, canWrite }: { examId: number; initial:
         <button className="btn-outline btn-sm" disabled={save.isPending || text === initial} onClick={() => save.mutate()}>Kaydet</button>
       </div>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ genel değerlendirme
+
+const EVAL_FIELDS: { key: keyof EvaluationSections; title: string; hint: string }[] = [
+  { key: "genelBasari", title: "Genel başarı durumu", hint: "Sınavın genel başarısı, puan dağılımı." },
+  { key: "zorlanilanKonular", title: "Öğrencilerin zorlandığı konular", hint: "En düşük oranda doğru cevaplanan sorular ve konuları." },
+  { key: "basariliCiktilar", title: "Başarılı olunan öğrenme çıktıları", hint: "Hedefin üstüne ulaşılan çıktılar." },
+  { key: "eksikKazanimlar", title: "Eksik kalan kazanımlar", hint: "Hedefin altında kalan ya da ölçülmeyen çıktılar." },
+  { key: "iyilestirmeOnerileri", title: "İyileştirme önerileri", hint: "Öğretim sürecine yönelik öneriler." },
+];
+const EMPTY_SECTIONS: EvaluationSections = { genelBasari: "", zorlanilanKonular: "", basariliCiktilar: "", eksikKazanimlar: "", iyilestirmeOnerileri: "" };
+const EVAL_MAX = 2000;
+
+/** İçeriğine göre otomatik büyüyen metin kutusu. */
+function AutoTextarea({ value, onChange, id, placeholder }: { value: string; onChange: (v: string) => void; id: string; placeholder?: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
+  return <textarea ref={ref} id={id} rows={2} className="input min-h-[3.5rem] resize-none overflow-hidden" maxLength={EVAL_MAX} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+}
+
+/** Sınavın tamamını kapsayan "Genel değerlendirme": yapay zekâ ile oluşturulur, öğretim elemanı düzenler ya da tamamen kendisi yazar. */
+export function EvaluationSection({ examId, analysis, canAnalyze, aiEnabled, canWrite }: { examId: number; analysis: ExamAnalysis | null; canAnalyze: boolean; aiEnabled: boolean; canWrite: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [editing, setEditing] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [draft, setDraft] = useState<EvaluationSections>(EMPTY_SECTIONS);
+  const [lastNotes, setLastNotes] = useState<string[]>([]);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["report", String(examId)] });
+
+  const sections: EvaluationSections = analysis?.sections ?? { ...EMPTY_SECTIONS, genelBasari: analysis?.summary ?? "", iyilestirmeOnerileri: analysis?.action ?? "" };
+  const source = analysis?.source ?? (analysis?.edited ? "ai_edited" : "ai");
+  const visible = EVAL_FIELDS.filter((f) => sections[f.key].trim());
+
+  const generate = useMutation({
+    mutationFn: () => api.post<ExamAnalysis>(`/exams/${examId}/report/analysis`),
+    onSuccess: async (r) => {
+      setEditing(false);
+      setLastNotes(r.notes ?? []);
+      await refresh();
+      toast.success(r.model ? `Genel değerlendirme oluşturuldu (${r.model}).` : "Genel değerlendirme oluşturuldu.");
+    },
+  });
+  const save = useMutation({
+    mutationFn: () => api.put<ExamAnalysis>(`/exams/${examId}/report/analysis`, { ...draft, manual }),
+    onSuccess: async () => {
+      setEditing(false);
+      await refresh();
+      toast.success("Genel değerlendirme kaydedildi.");
+    },
+  });
+  const startEdit = (asManual: boolean) => {
+    setDraft(asManual ? EMPTY_SECTIONS : sections);
+    setManual(asManual);
+    setEditing(true);
+  };
+  const regenerate = async () => {
+    if (analysis && !(await confirm({ title: "Yeniden oluşturulsun mu?", message: "Mevcut değerlendirme ve yaptığınız düzenlemeler silinir; yerine yeni bir yapay zekâ değerlendirmesi yazılır.", confirmText: "Yeniden oluştur" }))) return;
+    generate.mutate();
+  };
+  const busy = generate.isPending || save.isPending;
+  const sparkle = (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-orange-500" aria-hidden>
+      <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+    </svg>
+  );
+  const badge = source === "manual" ? "Öğretim elemanının değerlendirmesi"
+    : source === "ai_edited" ? "Yapay zekâ ile oluşturuldu, düzenlendi"
+    : analysis?.model ? `Yapay zekâ ile oluşturuldu (${analysis.model})` : "Yapay zekâ ile oluşturuldu";
+  const aiBtnTitle = !aiEnabled ? AI_DISABLED_TEXT : canAnalyze ? undefined : "Sınava giren öğrenci yok";
+
+  return (
+    <section className={`card p-5 print:p-3 ${analysis ? "" : "no-print"}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2>Genel değerlendirme</h2>
+          <p className="text-xs text-stone-500 print:hidden">
+            {analysis
+              ? <>{badge} · {new Date(analysis.generatedAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })} · Excel raporuna da yazılır</>
+              : "Sınavın genel başarısı, zorlanılan konular, çıktı durumu ve iyileştirme önerileri. Excel raporuna da yazılır."}
+          </p>
+          {analysis && <p className="hidden text-[10px] text-stone-500 print:block">{badge}</p>}
+        </div>
+        {!editing && canWrite && (
+          <div className="no-print flex gap-2">
+            {analysis ? (
+              <>
+                <button className="btn-outline btn-sm" disabled={busy} onClick={() => startEdit(false)}>Düzenle</button>
+                {aiEnabled && (
+                  <button className="btn-outline btn-sm gap-1.5" disabled={busy || !canAnalyze} onClick={regenerate} title={aiBtnTitle}>
+                    {sparkle}{generate.isPending ? "Analiz ediliyor…" : "Yeniden oluştur"}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button className="btn-outline btn-sm" disabled={busy} onClick={() => startEdit(true)}>Kendim yazacağım</button>
+                {aiEnabled && (
+                  <button className="btn-outline btn-sm gap-1.5" disabled={busy || !canAnalyze} onClick={() => generate.mutate()} title={aiBtnTitle}>
+                    {sparkle}{generate.isPending ? "Analiz ediliyor…" : "Yapay zekâ ile oluştur"}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {analysis?.stale && !editing && (
+        <p className="no-print mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Bu değerlendirmeden sonra sınav verisi değişti.{canWrite && aiEnabled && source !== "manual" && <> Güncel sonuçlara göre yorum için "Yeniden oluştur"u kullanın.</>}
+        </p>
+      )}
+
+      {generate.isPending && <div className="no-print mt-3"><AiWaiting active>Gemini sınav sonuçlarını yorumluyor…</AiWaiting></div>}
+      {!generate.isPending && lastNotes.length > 0 && analysis?.model && (
+        <div className="no-print mt-3"><AiModelNote what="Bu değerlendirmede" model={analysis.model} notes={lastNotes} /></div>
+      )}
+      {generate.error && <div className="mt-3"><ErrorDetails error={generate.error} /></div>}
+
+      {editing ? (
+        <div className="mt-3 space-y-3">
+          {EVAL_FIELDS.map((f) => (
+            <label key={f.key} className="block" htmlFor={`ev-${f.key}`}>
+              <span className="label">{f.title}</span>
+              <AutoTextarea id={`ev-${f.key}`} value={draft[f.key]} placeholder={f.hint} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} />
+            </label>
+          ))}
+          {save.error && <ErrorDetails error={save.error} />}
+          <div className="flex justify-end gap-2">
+            <button className="btn-outline btn-sm" disabled={busy} onClick={() => setEditing(false)}>Vazgeç</button>
+            <button className="btn-primary btn-sm" disabled={busy || EVAL_FIELDS.every((f) => !draft[f.key].trim())} onClick={() => save.mutate()}>Kaydet</button>
+          </div>
+        </div>
+      ) : analysis ? (
+        <div className="mt-3 space-y-2 print:space-y-1">
+          {visible.map((f) => (
+            <div key={f.key} className="rounded-xl bg-stone-50 px-4 py-3 print:px-2 print:py-1.5">
+              <div className="text-xs font-semibold uppercase tracking-wide text-stone-500">{f.title}</div>
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-stone-800 print:text-[10px]">{sections[f.key]}</p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        !generate.isPending && !generate.error && (
+          <p className="no-print mt-3 text-sm text-stone-500">
+            Henüz değerlendirme yazılmadı.{canWrite && (aiEnabled ? <> <b>Yapay zekâ ile oluştur</b> ile tek tıkla hazırlayın ya da <b>Kendim yazacağım</b> ile kendiniz yazın.</> : <> <b>Kendim yazacağım</b> ile kendiniz yazın.</>)}
+          </p>
+        )
+      )}
+      {analysis && source !== "manual" && <AiDisclaimer className="mt-2" />}
+      {!aiEnabled && canWrite && <p className="no-print mt-2 text-xs text-stone-500">{AI_DISABLED_TEXT}</p>}
+    </section>
   );
 }

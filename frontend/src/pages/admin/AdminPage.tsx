@@ -24,7 +24,7 @@ const GROUPS: { title: string; items: Section[] }[] = [
   ] },
   { title: "Sistem", items: [
     { id: "yz", title: "Yapay zekâ", icon: "spark", Component: YzSettingsTab }, // [YZ] API anahtarları burada
-    { id: "islem", title: "İşlem kayıtları", icon: "list", Component: AuditTab },
+    { id: "islem", title: "İşlem kayıtları", icon: "list", Component: () => <AuditTab scope="dean" /> },
     { id: "yedek", title: "Yedekler", icon: "archive", Component: BackupsTab }, // [KABUL]
   ] },
 ];

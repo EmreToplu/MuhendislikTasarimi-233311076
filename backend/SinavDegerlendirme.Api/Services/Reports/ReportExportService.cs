@@ -76,12 +76,13 @@ public class ReportExportService
         };
     }
 
-    public async Task<ReportDocument> BuildImprovementDocumentAsync(Course course)
+    public async Task<ReportDocument> BuildImprovementDocumentAsync(Course course, bool releasedOnly = false)
     {
+        // [RAPOR] releasedOnly: başkan/dekan bakışında Taslak sınavların analiz metinleri belgeye girmez
         var exams = await ExamService.IncludeAll(_db.Exams.Include(e => e.Course))
-            .Where(e => e.CourseId == course.Id && e.CompletedStep >= 5).OrderBy(e => e.Type).ToListAsync();
+            .Where(e => e.CourseId == course.Id && e.CompletedStep >= 5 && (!releasedOnly || e.ReportStatus != ReportStatus.Draft)).OrderBy(e => e.Type).ToListAsync();
         var texts = exams.Select(e => new ReportBuilders.ExamAiText($"{OpticalParser.ExamTypeName(e.Type)} sınavı", ReportService.AnalysisOf(e))).ToList();
-        var actions = (await _improvement.GetAsync(course)).Actions.OrderBy(a => a.AcademicYear).ThenBy(a => a.Semester).ThenBy(a => a.Id).ToList();
+        var actions = (await _improvement.GetAsync(course, releasedOnly)).Actions.OrderBy(a => a.AcademicYear).ThenBy(a => a.Semester).ThenBy(a => a.Id).ToList();
         var header = ReportBuilders.HeaderFor("İyileştirme Raporu", course, await InstructorsAsync(course.Id), "Tüm sınavlar", DateTime.Now);
         return ReportBuilders.Improvement(texts, actions, header);
     }

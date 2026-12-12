@@ -4,7 +4,9 @@ namespace SinavDegerlendirme.Api.Logic;
 public record AiKeyRawQuestion(int? No, string? Text, List<string>? Options, string? Correct, double? Points, bool Unreadable, string? Reason);
 
 /// <summary>Önizlemede gösterilen düzeltilmiş soru. Correct/Points null olabilir (belgede açıkça yok ya da okunamadı).</summary>
-public record AiKeyQuestion(int No, string Text, List<string> Options, string? Correct, double? Points, bool Unreadable, string? Reason, string? Warning);
+/// <remarks>Source: cevabın kitapçıkta nasıl belirtildiği (anahtar_bolumu, kalin, alti_cizili, vurgu, renk, isaret, metin_satiri, eslestirme); yoksa null.</remarks>
+public record AiKeyQuestion(int No, string Text, List<string> Options, string? Correct, double? Points, bool Unreadable, string? Reason, string? Warning,
+    string? Source = null);
 
 /// <summary>
 /// [YZ] YZ'nin cevap anahtarı ayrıştırmasını doğrular: geçersiz cevap/puan null yapılır ve uyarılır, okunamayan sorunun cevabı

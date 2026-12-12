@@ -1,23 +1,30 @@
-// [YZ] Soru dosyasından YZ ile cevap anahtarı çıkarma: önizleme tablosu, düzenlenebilir hücreler, "Anahtarı onayla".
+// [YZ] Soru dosyasından YZ ile cevap anahtarı: çoktan seçmelide kitapçıkta işaretli doğru cevaplar ayrıştırılır (soru çözdürülmez);
+// önizleme tablosu, düzenlenebilir hücreler, "Anahtarı onayla".
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { AiKeyBooklet, AiKeyParseResult } from "../../api/yzTypes";
+import type { AiKeyBooklet, AiKeyParseResult, AiKeySource } from "../../api/yzTypes";
 import { AiDisclaimer, AI_DISABLED_TEXT, useAiStatus } from "../../components/yz";
 import { Alert, ErrorText } from "../../components/ui";
 import { AiWaiting } from "../../components/ai";
 import QuestionFilesDrop from "./QuestionFilesDrop";
 
-interface Row { no: number; text: string; correct: string; points: string; unreadable: boolean; reason: string | null; warning: string | null }
+interface Row { no: number; text: string; correct: string; points: string; unreadable: boolean; reason: string | null; warning: string | null; source: AiKeySource | null }
 interface Edit { booklet: string; fileName: string; rows: Row[]; warnings: string[] }
 
 const toEdit = (b: AiKeyBooklet): Edit => ({
   booklet: b.booklet, fileName: b.fileName, warnings: b.warnings,
   rows: b.questions.map((q) => ({
     no: q.no, text: q.text, correct: q.correct ?? "", points: q.points == null ? "" : String(q.points),
-    unreadable: q.unreadable, reason: q.reason, warning: q.warning,
+    unreadable: q.unreadable, reason: q.reason, warning: q.warning, source: q.source ?? null,
   })),
 });
+
+/** Cevabın belgede nasıl belirtildiği: kısa etiket. */
+const SOURCE_LABEL: Record<AiKeySource, string> = {
+  anahtar_bolumu: "Cevap anahtarı", kalin: "Kalın", alti_cizili: "Altı çizili", vurgu: "Vurgulu",
+  renk: "Renkli", isaret: "İşaretli", metin_satiri: "Cevap satırı", eslestirme: "Eşleştirme",
+};
 
 export interface AiKeyApplied { booklet: string; answers: string[]; points: (number | null)[] }
 
@@ -67,14 +74,14 @@ export default function AiKeyPanel({ examId, fileCount, multipleChoice, onApprov
         <button className="btn-gold" disabled={(fileCount === 0 && files.length === 0) || parse.isPending} onClick={() => parse.mutate()}
           title={fileCount === 0 && files.length === 0 ? "Önce soru dosyalarını ekleyin" : ""}>
           {parse.isPending
-            ? (multipleChoice ? "Sorular çözülüyor…" : "Soru dosyası okunuyor…")
-            : (multipleChoice ? "Soruları yapay zekâya çözdür" : "Soru dosyasından puanları çıkar (YZ)")}
+            ? (multipleChoice ? "Cevap anahtarı ayrıştırılıyor…" : "Soru dosyası okunuyor…")
+            : (multipleChoice ? "Cevap anahtarını yapay zekâyla ayrıştır" : "Soru dosyasından puanları çıkar (YZ)")}
         </button>
         <span className="text-xs text-stone-500">
           {fileCount === 0
             ? (files.length > 0 ? `${files.length} soru dosyası seçildi.` : "Kayıtlı soru dosyası yok. Dosyalar güvenlik gereği kaydedilmez; sunucu yeniden başlayınca silinir. Aşağıya yeniden ekleyin.")
             : multipleChoice
-              ? `${fileCount} soru dosyası kayıtlı. Birden fazla kitapçık varsa önce eşleştirilir, yalnızca ilk kitapçık 10'arlı gruplarla çözdürülür. Cevapları kontrol edip onaylayın.`
+              ? "Soru dosyasında doğru cevaplar işaretliyse (kalın, altı çizili, vurgulu, renkli ya da sonda cevap anahtarı) yapay zekâ bunları okuyup anahtara aktarır; soruları çözmez."
               : `${fileCount} soru dosyası kayıtlı.`}
         </span>
         {fileCount > 0 && !showDrop && (
@@ -84,11 +91,11 @@ export default function AiKeyPanel({ examId, fileCount, multipleChoice, onApprov
       {dropOpen && !parse.isPending && (
         <div className="mt-3">
           <QuestionFilesDrop files={files} onChange={setFiles} optional={false}
-            hint={fileCount === 0 ? "1. adımdaki dosyalar silinmiş; soruları çözdürmek için yeniden ekleyin." : "Eklediğiniz dosya aynı kitapçığın eski dosyasının yerine geçer."} />
+            hint={fileCount === 0 ? "1. adımdaki dosyalar silinmiş; anahtarı ayrıştırmak için yeniden ekleyin." : "Eklediğiniz dosya aynı kitapçığın eski dosyasının yerine geçer."} />
         </div>
       )}
       {parse.isPending && multipleChoice && (
-        <div className="mt-3"><AiWaiting active hint="Soru sayısına göre birkaç dakika sürebilir.">Sorular okunuyor, kitapçıklar eşleştiriliyor ve yapay zekâya çözdürülüyor…</AiWaiting></div>
+        <div className="mt-3"><AiWaiting active hint="Dosya boyutuna göre bir iki dakika sürebilir.">Kitapçıklardaki işaretli cevaplar ve cevap anahtarı bölümleri okunuyor…</AiWaiting></div>
       )}
       <div className="mt-2"><ErrorText error={parse.error} /></div>
 
@@ -115,7 +122,8 @@ export default function AiKeyPanel({ examId, fileCount, multipleChoice, onApprov
                     <td className="px-2 py-1.5 font-semibold text-stone-500">{r.no}</td>
                     <td className="py-1.5 pr-2 text-stone-700">{r.text.length > 160 ? r.text.slice(0, 160) + "…" : r.text}{r.reason && <div className="text-xs text-amber-700">{r.reason}</div>}</td>
                     <td className="py-1"><input className="input h-8 uppercase" value={r.correct} placeholder="—"
-                      disabled={!multipleChoice} onChange={(e) => setCell(active, ri, { correct: e.target.value })} /></td>
+                      disabled={!multipleChoice} onChange={(e) => setCell(active, ri, { correct: e.target.value })} />
+                      {r.source && <div className="mt-0.5 text-[11px] text-stone-500">{SOURCE_LABEL[r.source] ?? r.source}</div>}</td>
                     <td className="py-1"><input className="input h-8" inputMode="decimal" value={r.points} placeholder="—"
                       onChange={(e) => setCell(active, ri, { points: e.target.value })} /></td>
                     <td className="text-center" title={r.warning ?? r.reason ?? ""}>{(r.unreadable || r.warning || (multipleChoice ? !r.correct : r.points === "")) ? "⚠" : ""}</td>

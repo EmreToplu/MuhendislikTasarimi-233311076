@@ -11,14 +11,16 @@ import DepartmentCatalogSection from "./admin/DepartmentCatalogSection";
 import { useBolognaSyncStatus } from "../lib/bolognaSync";
 import { semesterLabel } from "../lib/labels";
 import { SideNav, useSideNavSelection, type SideNavGroup } from "../components/SideNav";
+import AuditTab from "./admin/AuditTab"; // [KAYIT]
 import NewDeptCourseModal from "./admin/NewDeptCourseModal";
 import type { Semester } from "../api/types";
 
-const IDS = ["dersler", "hesaplar", "raporlar", "sifre", "bologna"];
+const IDS = ["dersler", "hesaplar", "raporlar", "kayitlar", "sifre", "bologna"];
 const TITLES: Record<string, string> = {
   dersler: "Dersler",
   hesaplar: "Öğretim Elemanları",
   raporlar: "Bölüm raporları",
+  kayitlar: "İşlem kayıtları",
   sifre: "Şifre talepleri",
   bologna: "Dersleri Güncelle",
 };
@@ -67,6 +69,7 @@ export default function BolumYonetimiPage() {
       { id: "raporlar", title: TITLES.raporlar, icon: "chart" },
     ] },
     { title: "Diğer", items: [
+      { id: "kayitlar", title: TITLES.kayitlar, icon: "list", tour: "menu-kayitlar" },
       { id: "sifre", title: TITLES.sifre, icon: "key" },
       { id: "bologna", title: TITLES.bologna, icon: "download",
         badge: syncing ? <span className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${sel === "bologna" ? "bg-white" : "bg-orange-500"}`} title="Dersler güncelleniyor" /> : undefined },
@@ -105,6 +108,7 @@ export default function BolumYonetimiPage() {
       )}
       {sel === "hesaplar" && <UsersTab />}
       {sel === "raporlar" && <DepartmentPage embedded />}
+      {sel === "kayitlar" && <AuditTab scope="head" />}
       {sel === "sifre" && <PasswordRequestsTab />}
       {sel === "bologna" && <DepartmentCatalogSection />}
     </div>
