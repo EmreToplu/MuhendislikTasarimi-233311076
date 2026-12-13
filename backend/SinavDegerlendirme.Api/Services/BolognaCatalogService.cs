@@ -17,8 +17,15 @@ public record CatalogFetchResult(List<CatalogCourseRow> Courses, Dictionary<stri
 /// </summary>
 public class BolognaCatalogService
 {
-    /// <summary>Ayrıntı sayfaları için aynı anda en fazla bu kadar istek (Bologna sunucusunu yormamak için).</summary>
-    private const int DetailConcurrency = 6;
+    /// <summary>
+    /// Ayrıntı sayfaları için bütün aktarımların (dekan, bölüm başkanı, yönetim paneli) paylaştığı sınır: aynı anda en fazla 8 istek.
+    /// Bologna sunucusu ayrıntı sayfalarını büyük ölçüde sırayla işliyor (ölçüm 13.12.2026: tek istek 1,5–2,8 sn; 8 paralelde
+    /// saniyede ~1, 16 paralelde ~1,3 ders); daha fazla eşzamanlı istek hızlandırmıyor, zaman aşımı ve sunucu yükü getiriyor.
+    /// </summary>
+    public static readonly SemaphoreSlim DetailGate = new(8);
+
+    /// <summary>İkinci aşamada çıktılar bu büyüklükte gruplar hâlinde çekilip veritabanına yazılır.</summary>
+    public const int OutcomeBatch = 24;
 
     private readonly HttpClient _http;
     private readonly AppDbContext _db;
@@ -37,6 +44,33 @@ public class BolognaCatalogService
     /// mesajla <see cref="ApiException"/> fırlatır; tek tek ayrıntı sayfası hataları <see cref="CatalogFetchResult.OutcomeFailures"/>'a yazılır.
     /// </summary>
     public async Task<CatalogFetchResult> FetchAsync(string url, CancellationToken ct = default, Action<int, int>? progress = null)
+    {
+        var (uri, rows) = await FetchCoursesAsync(url, ct);
+        var targets = rows.Where(r => r.BolognaId != null).ToList();
+        var outcomes = new Dictionary<string, List<CatalogOutcomeRow>>(StringComparer.OrdinalIgnoreCase);
+        var failures = new List<string>();
+        var done = 0;
+        progress?.Invoke(0, targets.Count);
+        var results = await Task.WhenAll(targets.Select(async r =>
+        {
+            var list = await FetchOutcomesAsync(uri, r.BolognaId!, ct);
+            progress?.Invoke(Interlocked.Increment(ref done), targets.Count);
+            return (r.Code, list);
+        }));
+        foreach (var (code, list) in results)
+        {
+            if (list == null) failures.Add(code);
+            else outcomes[code] = list;
+        }
+        failures.AddRange(rows.Where(r => r.BolognaId == null).Select(r => r.Code));
+        return new CatalogFetchResult(rows, outcomes, failures.OrderBy(c => c).ToList());
+    }
+
+    /// <summary>
+    /// 1. aşama: yalnızca Dersler sayfasını okur (tek istek): kod, ad, dönem, AKTS, tür, koordinatör ve ayrıntı kimliği.
+    /// Sayfa okunamazsa kullanıcıya gösterilecek Türkçe mesajla <see cref="ApiException"/> fırlatır.
+    /// </summary>
+    public async Task<(Uri Uri, List<CatalogCourseRow> Rows)> FetchCoursesAsync(string url, CancellationToken ct = default)
     {
         var err = BolognaCatalogParser.ValidateUrl(url, out var uri);
         if (err != null || uri == null) throw ApiException.BadRequest(err ?? "Adres geçersiz.");
@@ -61,36 +95,102 @@ public class BolognaCatalogService
         var rows = BolognaCatalogParser.Parse(html);
         if (rows.Count == 0)
             throw ApiException.BadRequest("Sayfa açıldı ama içinde dönem dönem ders tablosu bulunamadı. Adresin bir programın \"Dersler\" sayfası olduğunu kontrol edin; adres doğruysa Bologna sayfasının yapısı değişmiş olabilir.");
+        return (uri, rows);
+    }
 
-        var outcomes = new Dictionary<string, List<CatalogOutcomeRow>>(StringComparer.OrdinalIgnoreCase);
-        var failures = new List<string>();
-        using var gate = new SemaphoreSlim(DetailConcurrency);
-        var total = rows.Count(r => r.BolognaId != null);
-        var done = 0;
-        progress?.Invoke(0, total);
-        var tasks = rows.Where(r => r.BolognaId != null).Select(async r =>
+    /// <summary>
+    /// 2. aşama: bir dersin ayrıntı sayfasındaki öğrenim çıktıları. Okunamazsa null. Bütün aktarımlar <see cref="DetailGate"/>'i paylaşır.
+    /// </summary>
+    public async Task<List<CatalogOutcomeRow>?> FetchOutcomesAsync(Uri dersler, string bolognaId, CancellationToken ct = default)
+    {
+        // Yoğunlukta zaman aşımı ya da sunucu hatası olursa 2 ve 5 sn arayla iki kez daha denenir (13.12.2026: eski 36 eşzamanlı
+        // istekte Fen Fakültesi'nin bazı bölümlerinde onlarca ders zaman aşımına düştü; sayfaların kendisinde sorun yoktu).
+        var uri = BolognaCatalogParser.DetailUri(dersler, bolognaId);
+        foreach (var wait in RetryDelays)
         {
-            await gate.WaitAsync(ct);
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+            bool retry;
+            await DetailGate.WaitAsync(ct);
             try
             {
-                using var resp = await _http.GetAsync(BolognaCatalogParser.DetailUri(uri, r.BolognaId!), ct);
-                if (!resp.IsSuccessStatusCode) return (r.Code, (List<CatalogOutcomeRow>?)null);
-                return (r.Code, BolognaCatalogParser.ParseOutcomes(await resp.Content.ReadAsStringAsync(ct)));
+                using var resp = await _http.GetAsync(uri, ct);
+                if (resp.IsSuccessStatusCode) return BolognaCatalogParser.ParseOutcomes(await resp.Content.ReadAsStringAsync(ct));
+                var code = (int)resp.StatusCode;
+                retry = code >= 500 || code == 429 || code == 408;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (r.Code, null); }
-            finally
-            {
-                gate.Release();
-                progress?.Invoke(Interlocked.Increment(ref done), total);
-            }
-        }).ToList();
-        foreach (var (code, list) in await Task.WhenAll(tasks))
-        {
-            if (list == null) failures.Add(code);
-            else outcomes[code] = list;
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { retry = true; }
+            finally { DetailGate.Release(); }
+            if (!retry) return null;
         }
-        failures.AddRange(rows.Where(r => r.BolognaId == null).Select(r => r.Code));
-        return new CatalogFetchResult(rows, outcomes, failures.OrderBy(c => c).ToList());
+        return null;
+    }
+
+    /// <summary>Ayrıntı isteği denemeleri arasındaki bekleme (ilk deneme beklemesiz). Testler kısaltabilir.</summary>
+    public static TimeSpan[] RetryDelays = { TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5) };
+
+    /// <summary>
+    /// 2. aşamada gelen çıktıları katalog derslerine yazar (elle düzenlenmiş dersler atlanır) ve kaydeder. Dönüş: güncellenen ders sayısı.
+    /// </summary>
+    public static async Task<int> WriteOutcomesAsync(AppDbContext db, int departmentId, IReadOnlyDictionary<string, List<CatalogOutcomeRow>> outcomes,
+        CancellationToken ct = default)
+    {
+        if (outcomes.Count == 0) return 0;
+        var codes = outcomes.Keys.ToList();
+        var courses = await db.DepartmentCatalogCourses.Include(c => c.Outcomes)
+            .Where(c => c.DepartmentId == departmentId && !c.IsEdited && codes.Contains(c.Code)).ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        foreach (var c in courses)
+        {
+            if (!outcomes.TryGetValue(c.Code, out var list)) continue;
+            db.DepartmentCatalogOutcomes.RemoveRange(c.Outcomes);
+            c.Outcomes = list.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i }).ToList();
+            c.SyncedAt = now;
+        }
+        await db.SaveChangesAsync(ct);
+        return courses.Count;
+    }
+
+    /// <summary>Sonuç: yazılan ders, çıktı sayısı ve okunamayan ders kodları.</summary>
+    public record TwoPhaseResult(int Added, int KeptEdited, int Outcomes, List<string> Failures, string? BeforeUrl, string Url);
+
+    /// <summary>
+    /// Dekan ve bölüm başkanı aktarımı, iki aşamada. 1) Dersler sayfası okunur, katalog hemen yazılır ve adres kaydedilir
+    /// (var olan derslerin eski çıktıları korunur); <paramref name="phase"/> "outcomes" ile bildirilir, katalog bu andan itibaren
+    /// görünür. 2) Öğrenim çıktıları <see cref="OutcomeBatch"/>'lik gruplarla çekilip yazılır; en sonda bölümün açılmış derslerine
+    /// yansıtılır (<see cref="CourseOutcomeSync"/>). Dersler sayfası okunamazsa hiçbir şey değişmez.
+    /// </summary>
+    public async Task<TwoPhaseResult> SyncTwoPhaseAsync(int departmentId, string url, bool overwriteEdited, Action<int, int> progress,
+        Action<string> phase, CancellationToken ct = default)
+    {
+        var (uri, rows) = await FetchCoursesAsync(url, ct);
+        var d = await _db.Departments.FirstOrDefaultAsync(x => x.Id == departmentId, ct)
+                ?? throw ApiException.NotFound("Bölüm aktarım sürerken silinmiş.");
+        var before = d.BolognaUrl;
+        var (added, kept) = await ReplaceCatalogAsync(d, url, new CatalogFetchResult(rows, new(), new()), overwriteEdited, ct);
+        await _db.SaveChangesAsync(ct);
+
+        var editedCodes = (await _db.DepartmentCatalogCourses.Where(c => c.DepartmentId == departmentId && c.IsEdited).Select(c => c.Code).ToListAsync(ct))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targets = rows.Where(r => r.BolognaId != null && !editedCodes.Contains(r.Code)).ToList();
+        var failures = rows.Where(r => r.BolognaId == null && !editedCodes.Contains(r.Code)).Select(r => r.Code).ToList();
+        phase("outcomes");
+        progress(0, targets.Count);
+        int done = 0, outcomeCount = 0;
+        foreach (var chunk in targets.Chunk(OutcomeBatch))
+        {
+            var results = await Task.WhenAll(chunk.Select(async r =>
+            {
+                var list = await FetchOutcomesAsync(uri, r.BolognaId!, ct);
+                progress(Interlocked.Increment(ref done), targets.Count);
+                return (r.Code, list);
+            }));
+            var ok = results.Where(x => x.list != null).ToDictionary(x => x.Code, x => x.list!, StringComparer.OrdinalIgnoreCase);
+            failures.AddRange(results.Where(x => x.list == null).Select(x => x.Code));
+            outcomeCount += ok.Values.Sum(l => l.Count);
+            await WriteOutcomesAsync(_db, departmentId, ok, ct);
+        }
+        await CourseOutcomeSync.ApplyCatalogAsync(_db, departmentId);
+        return new TwoPhaseResult(added, kept, outcomeCount, failures.OrderBy(c => c).ToList(), before, d.BolognaUrl!);
     }
 
     /// <summary>
@@ -108,24 +208,13 @@ public class BolognaCatalogService
             .Where(c => set.Contains(c.Code) && !c.IsEdited).ToList();
         var failures = courses.Where(c => c.BolognaId == null).Select(c => c.Code).ToList();
         var targets = courses.Where(c => c.BolognaId != null).ToList();
-        using var gate = new SemaphoreSlim(DetailConcurrency);
         var done = 0;
         progress?.Invoke(0, targets.Count);
         var results = await Task.WhenAll(targets.Select(async c =>
         {
-            await gate.WaitAsync(ct);
-            try
-            {
-                using var resp = await _http.GetAsync(BolognaCatalogParser.DetailUri(uri, c.BolognaId!), ct);
-                if (!resp.IsSuccessStatusCode) return (c, (List<CatalogOutcomeRow>?)null);
-                return (c, BolognaCatalogParser.ParseOutcomes(await resp.Content.ReadAsStringAsync(ct)));
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (c, null); }
-            finally
-            {
-                gate.Release();
-                progress?.Invoke(Interlocked.Increment(ref done), targets.Count);
-            }
+            var list = await FetchOutcomesAsync(uri, c.BolognaId!, ct);
+            progress?.Invoke(Interlocked.Increment(ref done), targets.Count);
+            return (c, list);
         }));
         int fixedCount = 0, outcomeCount = 0;
         var now = DateTime.UtcNow;
@@ -164,6 +253,13 @@ public class BolognaCatalogService
             ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             : (await _db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id && c.IsEdited).Select(c => c.Code).ToListAsync(ct))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Çıktısı bu çekimde gelmeyen derslerin eski çıktıları korunur (iki aşamalı aktarımda çıktılar sonradan gelir;
+        // tek tek okunamayan ayrıntı sayfası da eldeki çıktıyı silmesin).
+        var oldOutcomes = (await _db.DepartmentCatalogCourses.AsNoTracking().Include(c => c.Outcomes)
+                .Where(c => c.DepartmentId == dept.Id && !kept.Contains(c.Code)).ToListAsync(ct))
+            .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Outcomes.OrderBy(o => o.SortOrder)
+                .Select(o => new CatalogOutcomeRow(o.Code, o.Description, o.Contribution)).ToList(), StringComparer.OrdinalIgnoreCase);
         await _db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id && !kept.Contains(c.Code)).ExecuteDeleteAsync(ct);
         var added = 0;
         foreach (var r in fetched.Courses.Where(r => !kept.Contains(r.Code)))
@@ -173,7 +269,7 @@ public class BolognaCatalogService
                 DepartmentId = dept.Id, Code = r.Code, Name = r.Name, CurriculumSemester = r.CurriculumSemester,
                 Ects = r.Ects, CourseType = r.CourseType, Coordinator = r.Coordinator, SyncedAt = now, BolognaId = r.BolognaId,
             };
-            if (fetched.Outcomes.TryGetValue(r.Code, out var outs))
+            if (fetched.Outcomes.TryGetValue(r.Code, out var outs) || oldOutcomes.TryGetValue(r.Code, out outs))
                 course.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i }).ToList();
             _db.DepartmentCatalogCourses.Add(course);
             added++;

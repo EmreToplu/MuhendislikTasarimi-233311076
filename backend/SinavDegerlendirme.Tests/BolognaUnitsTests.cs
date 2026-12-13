@@ -89,3 +89,50 @@ public class BolognaUnitsTests
         Assert.False(BolognaUnitsParser.IsInstitute("Teknoloji Fakültesi"));
     }
 }
+
+// [YONETIM] Ders ayrıntısı: gerçek sayfadaki gibi HTML kodlu başlık ve geçici sunucu hatasında yeniden deneme.
+public class BolognaOutcomeFetchTests
+{
+    private sealed class Handler : HttpMessageHandler
+    {
+        public int Calls;
+        public int FailFirst;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+        {
+            Calls++;
+            if (Calls <= FailFirst) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+            const string html = """
+                <table class="table"><thead><tr><th colspan="8">
+                    DERS &#214;ĞRENİM &#199;IKTILARI
+                </th></tr><tr><th>NO</th><th>&#214;ĞRENİM &#199;IKTI</th><th>KATKISI</th></tr></thead>
+                <tbody><tr><td class="center">D.Ö.Ç.1</td><td>Temel sayı k&#252;melerini tanımlayabilme</td><td>&#199;ok İyi</td></tr>
+                <tr><td class="center">D.Ö.Ç.2</td><td>Fonksiyonları kullanabilme</td><td>İyi</td></tr></tbody></table>
+                """;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(html) });
+        }
+    }
+
+    [Fact]
+    public async Task Kodlu_baslik_okunur_gecici_hatada_yeniden_denenir()
+    {
+        var old = SinavDegerlendirme.Api.Services.BolognaCatalogService.RetryDelays;
+        SinavDegerlendirme.Api.Services.BolognaCatalogService.RetryDelays = new[] { TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero };
+        try
+        {
+            var h = new Handler { FailFirst = 2 };
+            var svc = new SinavDegerlendirme.Api.Services.BolognaCatalogService(new HttpClient(h), null!);
+            var list = await svc.FetchOutcomesAsync(new Uri("https://bologna.selcuk.edu.tr/tr/Dersler/fen-aktuerya-aktuerya-lisans"), "38467");
+            Assert.Equal(3, h.Calls);
+            Assert.NotNull(list);
+            Assert.Equal(2, list!.Count);
+            Assert.Equal("Temel sayı kümelerini tanımlayabilme", list[0].Description);
+            Assert.Equal("Çok İyi", list[0].Contribution);
+
+            var h2 = new Handler { FailFirst = 5 };
+            var svc2 = new SinavDegerlendirme.Api.Services.BolognaCatalogService(new HttpClient(h2), null!);
+            Assert.Null(await svc2.FetchOutcomesAsync(new Uri("https://bologna.selcuk.edu.tr/tr/Dersler/x"), "1"));
+            Assert.Equal(3, h2.Calls);
+        }
+        finally { SinavDegerlendirme.Api.Services.BolognaCatalogService.RetryDelays = old; }
+    }
+}

@@ -13,7 +13,7 @@ public record AssistantCandidateDto(int UserId, string DisplayName, string Email
 // ---------------------------------------------------------------- Fakülte / bölüm
 public record FacultyDto(int Id, string Name, string Code);
 public record DepartmentDto(int Id, int FacultyId, string Name, string Code, int? HeadUserId, string? HeadName, int CourseCount, int UserCount, string? BolognaUrl = null, bool IsActive = true,
-    string? SyncState = null, string? SyncError = null, int SyncDone = 0, int SyncTotal = 0);
+    string? SyncState = null, string? SyncError = null, int SyncDone = 0, int SyncTotal = 0, string? SyncPhase = null);
 public record OrganizationDto(FacultyDto Faculty, List<DepartmentDto> Departments);
 public record SaveFacultyRequest(string Name, string? Code);
 public record SaveDepartmentRequest(string Name, string? Code, string? BolognaUrl = null, bool? IsActive = null);
@@ -30,7 +30,8 @@ public record SaveBolognaUrlRequest(string? Url, bool OverwriteEdited = false);
 public record RetryOutcomesRequest(List<string>? Codes);
 /// <summary>Bologna aktarımı sonucu: eklenen ders, korunan (elle düzenlenmiş) ders, çıktısı okunamayan ders kodları.</summary>
 /// <summary>Arka plandaki Bologna aktarımı: State = Idle | Running | Succeeded | Failed; Done/Total ders ayrıntısı ilerlemesi.</summary>
-public record BolognaSyncStatusDto(string State, string? Kind, DateTime? StartedAt, DateTime? FinishedAt, string? Error, int Done, int Total, CatalogSyncResultDto? Result);
+/// <param name="Phase">Running iken: null = ders listesi okunuyor, "outcomes" = dersler yazıldı, öğrenim çıktıları çekiliyor.</param>
+public record BolognaSyncStatusDto(string State, string? Kind, DateTime? StartedAt, DateTime? FinishedAt, string? Error, int Done, int Total, CatalogSyncResultDto? Result, string? Phase = null);
 public record CatalogSyncResultDto(DepartmentCatalogResponse Catalog, int Added, int KeptEdited, List<string> OutcomeFailures);
 /// <summary>Bölüm ders kataloğu: veritabanındaki kayıtlar ve son Bologna aktarım zamanı.</summary>
 public record DepartmentCatalogResponse(int DepartmentId, string DepartmentName, string? BolognaUrl, DateTime? SyncedAt, List<DepartmentCatalogDto> Courses);

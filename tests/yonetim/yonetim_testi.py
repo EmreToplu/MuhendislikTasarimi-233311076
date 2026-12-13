@@ -222,7 +222,8 @@ def main():
             s, st = y.call("GET", "/api/sysadmin/bologna/status")
             if st["state"] not in ("Running",):
                 break
-        madde("Bologna verileri paralel cekilir ve onizleme hazirlanir", st["state"] == "Ready" and st["totals"]["units"] == len(adlar), st)
+        madde("Bologna ders listeleri cekilir, onizleme ogrenim ciktilari beklenmeden hazirlanir",
+              st["state"] == "Ready" and st["totals"]["units"] == len(adlar) and st.get("outcomesState") in ("Running", "Done"), st)
         s, pv = y.call("GET", "/api/sysadmin/bologna/preview")
         depts = [d for u in pv["units"] for d in u["departments"]]
         hatali = [d for d in depts if d["error"]]
@@ -242,10 +243,18 @@ def main():
             s, st = y.call("GET", "/api/sysadmin/bologna/status")
             if st["state"] != "Applying":
                 break
+        uygulandi = st
+        # Çıktılar onaydan sonra da gelmeye devam eder; işlenmiş bölümlere yazılması beklenir
+        for _ in range(180):
+            if st.get("outcomesState") != "Running":
+                break
+            time.sleep(1)
+            s, st = y.call("GET", "/api/sysadmin/bologna/status")
         s2, rows = y.call("GET", "/api/sysadmin/bologna/faculties")
         tek = [r for r in rows if r["name"] == "Teknoloji Fakültesi"]
         madde("Onaylaninca fakulte, bolum, ders ve ogrenme ciktisi islenir; cikarilan bolum aktarilmaz",
-              st["state"] == "Applied" and st["applied"]["skippedPrograms"] >= 2 and tek and tek[0]["catalogCourseCount"] > 0 and tek[0]["outcomeCount"] > 0, (st, tek))
+              uygulandi["state"] == "Applied" and uygulandi["applied"]["skippedPrograms"] >= 2 and st.get("outcomesState") == "Done"
+              and tek and tek[0]["catalogCourseCount"] > 0 and tek[0]["outcomeCount"] > 0, (uygulandi, st, tek))
 
     s, r = y.call("POST", "/api/sysadmin/faculties/%d/active" % fid, {"active": False})
     madde("Fakulte pasife alinir", s == 200 and not r["isActive"], (s, r))

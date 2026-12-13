@@ -88,21 +88,17 @@ public class DepartmentController : ControllerBase
         var me = await _db.Users.AsNoTracking().FirstAsync(u => u.Id == s.UserId);
         var userName = me.DisplayName;
         var deptId = dept.Id;
-        return _jobs.Start(deptId, kind, async (sp, progress) =>
+        return _jobs.Start(deptId, kind, async (sp, progress, phase) =>
         {
             var db = sp.GetRequiredService<AppDbContext>();
             var catalog = sp.GetRequiredService<BolognaCatalogService>();
             var audit = sp.GetRequiredService<AuditService>();
-            var d = await db.Departments.FirstAsync(x => x.Id == deptId);
-            var fetched = await catalog.FetchAsync(url, default, progress);
-            var before = d.BolognaUrl;
-            var (added, kept) = await catalog.ReplaceCatalogAsync(d, url, fetched, overwriteEdited);
-            await db.SaveChangesAsync();
-            await CourseOutcomeSync.ApplyCatalogAsync(db, deptId);
-            await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), before == d.BolognaUrl ? null : new { BolognaUrl = before },
-                new { d.BolognaUrl, Courses = added, KeptEdited = kept, Outcomes = fetched.Outcomes.Values.Sum(o => o.Count), OutcomeFailures = fetched.OutcomeFailures.Count },
+            var r = await catalog.SyncTwoPhaseAsync(deptId, url, overwriteEdited, progress, phase);
+            await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), r.BeforeUrl == r.Url ? null : new { BolognaUrl = r.BeforeUrl },
+                new { BolognaUrl = r.Url, Courses = r.Added, KeptEdited = r.KeptEdited, Outcomes = r.Outcomes, OutcomeFailures = r.Failures.Count },
                 reason, deptId, userName, s.UserId);
-            return new CatalogSyncResultDto(await catalog.ReadAsync(d), added, kept, fetched.OutcomeFailures);
+            var d = await db.Departments.AsNoTracking().FirstAsync(x => x.Id == deptId);
+            return new CatalogSyncResultDto(await catalog.ReadAsync(d), r.Added, r.KeptEdited, r.Failures);
         });
     }
 

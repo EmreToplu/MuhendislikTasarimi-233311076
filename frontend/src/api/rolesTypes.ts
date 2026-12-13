@@ -39,6 +39,8 @@ export interface Department {
   syncError?: string | null;
   syncDone?: number;
   syncTotal?: number;
+  /** Running iken: null ders listesi okunuyor, "outcomes" dersler yazıldı, öğrenim çıktıları çekiliyor. */
+  syncPhase?: "outcomes" | null;
 }
 /** [ROLLER] Bologna'dan çekilen bölüm ders kataloğu satırı. */
 export interface CatalogOutcome { code: string; description: string; contribution: string }
@@ -144,4 +146,6 @@ export interface DeptCatalogPending {
 export interface BolognaSyncStatus {
   state: "Idle" | "Running" | "Succeeded" | "Failed"; kind: string | null; startedAt: string | null; finishedAt: string | null;
   error: string | null; done: number; total: number; result: CatalogSyncResult | null;
+  /** Running iken: null ders listesi okunuyor, "outcomes" dersler yazıldı, öğrenim çıktıları çekiliyor. */
+  phase?: "outcomes" | null;
 }

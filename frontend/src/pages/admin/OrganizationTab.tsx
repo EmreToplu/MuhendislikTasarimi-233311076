@@ -30,11 +30,18 @@ export default function OrganizationTab() {
 
   // Bu sayfada sürerken görülen aktarım bitince bir kez bildirilir.
   const running = useRef<Set<number>>(new Set());
+  const listed = useRef<Set<number>>(new Set());
   useEffect(() => {
     const list = org.data?.departments;
     if (!list) return;
     for (const d of list) {
+      // Ders listesi yazılınca katalog hemen görünür; çıktılar arkada gelmeye devam eder.
+      if (d.syncState === "Running" && d.syncPhase === "outcomes" && !listed.current.has(d.id)) {
+        listed.current.add(d.id);
+        qc.invalidateQueries({ queryKey: ["dept-catalog"] });
+      }
       if (d.syncState === "Running") { running.current.add(d.id); continue; }
+      listed.current.delete(d.id);
       if (!running.current.has(d.id)) continue;
       running.current.delete(d.id);
       if (d.syncState === "Failed") toast.error(`${d.name}: dersler Bologna'dan çekilemedi. ${d.syncError ?? ""}`);
@@ -96,7 +103,9 @@ export default function OrganizationTab() {
                   {d.syncState === "Running" && (
                     <div className="mt-1 flex items-center gap-2 text-xs font-normal text-orange-700" role="status">
                       <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-orange-200 border-t-orange-500" />
-                      {d.syncTotal ? `Bilgiler çekiliyor… ${d.syncDone} / ${d.syncTotal} ders` : "Bilgiler çekiliyor…"}
+                      {d.syncPhase === "outcomes"
+                        ? `Dersler eklendi; öğrenim çıktıları çekiliyor ${d.syncDone} / ${d.syncTotal}`
+                        : "Ders listesi çekiliyor…"}
                     </div>
                   )}
                   {d.syncState === "Failed" && (

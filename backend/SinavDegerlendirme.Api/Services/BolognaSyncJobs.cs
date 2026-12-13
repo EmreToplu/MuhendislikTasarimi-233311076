@@ -18,6 +18,7 @@ public class BolognaSyncJobs
         public string Kind = "";
         public string? Error;
         public int Done, Total;
+        public string? Phase;
         public CatalogSyncResultDto? Result;
     }
 
@@ -40,14 +41,18 @@ public class BolognaSyncJobs
 
     private static BolognaSyncStatusDto ToDto(Job j)
     {
-        lock (j) return new BolognaSyncStatusDto(j.State, j.Kind, j.StartedAt, j.FinishedAt, j.Error, j.Done, j.Total, j.Result);
+        lock (j) return new BolognaSyncStatusDto(j.State, j.Kind, j.StartedAt, j.FinishedAt, j.Error, j.Done, j.Total, j.Result, j.State == "Running" ? j.Phase : null);
     }
 
     /// <summary>
     /// Görevi başlatır; bölümde zaten çalışan görev varsa yenisini başlatmaz, onun durumunu döner.
     /// <paramref name="work"/> yeni bir DI kapsamında çalışır ve ilerlemeyi (okunan, toplam) bildirir.
     /// </summary>
-    public BolognaSyncStatusDto Start(int departmentId, string kind, Func<IServiceProvider, Action<int, int>, Task<CatalogSyncResultDto>> work)
+    public BolognaSyncStatusDto Start(int departmentId, string kind, Func<IServiceProvider, Action<int, int>, Task<CatalogSyncResultDto>> work) =>
+        Start(departmentId, kind, (sp, progress, _) => work(sp, progress));
+
+    /// <summary>Aşama bildiren görev (iki aşamalı aktarım: ders listesi, sonra öğrenim çıktıları).</summary>
+    public BolognaSyncStatusDto Start(int departmentId, string kind, Func<IServiceProvider, Action<int, int>, Action<string>, Task<CatalogSyncResultDto>> work)
     {
         var job = new Job { Kind = kind };
         while (true)
@@ -66,7 +71,8 @@ public class BolognaSyncJobs
             try
             {
                 using var scope = _scopes.CreateScope();
-                var result = await work(scope.ServiceProvider, (done, total) => { lock (job) { job.Done = done; job.Total = total; } });
+                var result = await work(scope.ServiceProvider, (done, total) => { lock (job) { job.Done = done; job.Total = total; } },
+                    phase => { lock (job) { job.Phase = phase; job.Done = 0; job.Total = 0; } });
                 lock (job) { job.Result = result; job.State = "Succeeded"; job.FinishedAt = DateTime.UtcNow; }
             }
             catch (ApiException ex)

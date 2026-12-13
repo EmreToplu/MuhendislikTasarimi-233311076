@@ -27,8 +27,15 @@ export default function DepartmentCatalogSection() {
 
   // İş sürerken başka sekmeye geçilip dönülse de durum sunucudan okunur; biten iş bir kez bildirilir ve liste tazelenir.
   const seen = useRef<string | null>(null);
+  const listed = useRef<string | null>(null);
   useEffect(() => {
     if (!st) return;
+    // 1. aşama bitti: ders listesi yazıldı, katalog hemen tazelenir; öğrenim çıktıları arkada gelir.
+    if (st.state === "Running" && st.phase === "outcomes" && listed.current !== st.startedAt) {
+      listed.current = st.startedAt;
+      qc.invalidateQueries({ queryKey: ["dept-catalog"] });
+      qc.invalidateQueries({ queryKey: ["dept-overview"] });
+    }
     if (st.state === "Running") { if (seen.current === null) seen.current = ""; return; }   // sürerken görüldü: bitince bildir
     if (st.state === "Idle" || !st.finishedAt) return;
     const id = `${st.startedAt}|${st.finishedAt}`;
@@ -90,7 +97,7 @@ export default function DepartmentCatalogSection() {
             {c ? <CatalogInfo catalog={c} /> : <p className="text-xs text-stone-500">Dersler ve öğrenim çıktıları bölümün Bologna "Dersler" sayfasından alınır.</p>}
           </div>
           <button className="btn-primary ml-auto shrink-0" disabled={busy || !c?.bolognaUrl} onClick={() => sync.mutate(false)}>
-            {running ? "Dersler güncelleniyor…" : "Dersleri Güncelle"}
+            {running ? (st?.phase === "outcomes" ? "Çıktılar çekiliyor…" : "Dersler güncelleniyor…") : "Dersleri Güncelle"}
           </button>
         </div>
         <div>
@@ -111,11 +118,19 @@ export default function DepartmentCatalogSection() {
         {running && (
           <div className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">
             <div className="flex justify-between gap-3">
-              <span>{st!.kind === "retry" ? `Öğrenim çıktıları yeniden getiriliyor: ${st!.done} / ${st!.total} ders.` : st!.total > 0 ? `Dersler güncelleniyor: ${st!.done} / ${st!.total} dersin ayrıntısı okundu.` : "Bologna'daki ders listesi okunuyor…"}</span>
+              <span>{st!.kind === "retry"
+                ? `Öğrenim çıktıları yeniden getiriliyor: ${st!.done} / ${st!.total} ders.`
+                : st!.phase === "outcomes"
+                  ? `Ders listesi güncellendi. Öğrenim çıktıları çekiliyor: ${st!.done} / ${st!.total} ders.`
+                  : "Bologna'daki ders listesi okunuyor…"}</span>
               {st!.total > 0 && <span className="font-medium">%{pct}</span>}
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-orange-100"><div className="h-full bg-orange-500 transition-all" style={{ width: `${pct}%` }} /></div>
-            <p className="mt-2 text-xs">İşlem sunucuda sürüyor; başka sekmeye ya da sayfaya geçebilirsiniz, döndüğünüzde durum burada görünür.</p>
+            <p className="mt-2 text-xs">
+              {st!.phase === "outcomes"
+                ? "Dersleri şimdiden açabilir ve atayabilirsiniz; çıktılar geldikçe kataloğa yazılır. Bologna sitesi ders başına 1-2 saniyede yanıt verdiği için bu kısım birkaç dakika sürebilir."
+                : "İşlem sunucuda sürüyor; başka sekmeye ya da sayfaya geçebilirsiniz, döndüğünüzde durum burada görünür."}
+            </p>
           </div>
         )}
         {st?.state === "Failed" && (

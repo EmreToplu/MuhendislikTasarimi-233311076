@@ -67,7 +67,7 @@ public class OrganizationController : ControllerBase
             return new DepartmentDto(d.Id, d.FacultyId, d.Name, d.Code, d.HeadUserId,
                 d.HeadUserId != null && headUsers.TryGetValue(d.HeadUserId.Value, out var h) ? h.DisplayName : null,
                 courseCounts.GetValueOrDefault(d.Id), userCounts.GetValueOrDefault(d.Id), d.BolognaUrl, d.IsActive,
-                shown ? st.State : null, st.State == "Failed" ? st.Error : null, st.Done, st.Total);
+                shown ? st.State : null, st.State == "Failed" ? st.Error : null, st.Done, st.Total, st.Phase);
         }).ToList();
     }
 
@@ -78,22 +78,17 @@ public class OrganizationController : ControllerBase
     private async Task StartCatalogJobAsync(Subject s, int deptId, string url, string reason, string kind)
     {
         var userName = (await _db.Users.AsNoTracking().FirstAsync(u => u.Id == s.UserId)).DisplayName;
-        _jobs.Start(deptId, kind, async (sp, progress) =>
+        _jobs.Start(deptId, kind, async (sp, progress, phase) =>
         {
             var db = sp.GetRequiredService<AppDbContext>();
             var catalog = sp.GetRequiredService<BolognaCatalogService>();
             var audit = sp.GetRequiredService<AuditService>();
-            var fetched = await catalog.FetchAsync(url, default, progress);
-            var d = await db.Departments.FirstOrDefaultAsync(x => x.Id == deptId)
-                    ?? throw ApiException.NotFound("Bölüm aktarım sürerken silinmiş.");
-            var before = d.BolognaUrl;
-            var (added, kept) = await catalog.ReplaceCatalogAsync(d, url, fetched);
-            await db.SaveChangesAsync();
-            await CourseOutcomeSync.ApplyCatalogAsync(db, deptId);
-            await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), before == d.BolognaUrl ? null : new { BolognaUrl = before },
-                new { d.BolognaUrl, Courses = added, KeptEdited = kept, Outcomes = fetched.Outcomes.Values.Sum(o => o.Count), OutcomeFailures = fetched.OutcomeFailures.Count },
+            var r = await catalog.SyncTwoPhaseAsync(deptId, url, false, progress, phase);
+            await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", deptId.ToString(), r.BeforeUrl == r.Url ? null : new { BolognaUrl = r.BeforeUrl },
+                new { BolognaUrl = r.Url, Courses = r.Added, KeptEdited = r.KeptEdited, Outcomes = r.Outcomes, OutcomeFailures = r.Failures.Count },
                 reason, deptId, userName, s.UserId);
-            return new CatalogSyncResultDto(await catalog.ReadAsync(d), added, kept, fetched.OutcomeFailures);
+            var d = await db.Departments.AsNoTracking().FirstAsync(x => x.Id == deptId);
+            return new CatalogSyncResultDto(await catalog.ReadAsync(d), r.Added, r.KeptEdited, r.Failures);
         });
     }
 
