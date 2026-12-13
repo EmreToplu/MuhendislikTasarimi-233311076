@@ -203,6 +203,27 @@ def main():
     madde("Takvim: donem raporu gonderilen ders 'Zamaninda' sayilir (donem acik)", row["timeliness"] == "Zamanında" and ka["termReportsSent"] >= 1, row)
     madde("Dekan baska fakultenin bolumunu secemez", dekan.get("/api/report-center/inbox?departmentId=999999").status == 403)
 
+    # ------------------------------------------------------------------ 13.12.2026: fakülte geneli atama, ders açma/kapama
+    fp = K.ok(bas.get("/api/department/faculty-people"), "fakultedeki ogretim elemanlari")
+    madde("Baskan fakultedeki baska bolumun hocasini listede gorur", any(p["userId"] == c.users["hocaB1"]["id"] for p in fp), len(fp))
+    madde("Ogretim elemani fakulte listesini goremez", hoca.get("/api/department/faculty-people").status == 403)
+    r = bas.put("/api/department/courses/%d/instructors" % mat, {"userIds": [c.users["hocaA1"]["id"], c.users["hocaB1"]["id"]]})
+    madde("Baskan fakultedeki baska bolumun hocasini derse sorumlu atar", r.status == 200, (r.status, r.text[:200]))
+    madde("Baska bolumden atanan hoca dersi acar", c.instr("hocaB1").get("/api/courses/%d" % mat).status == 200)
+    cat = K.ok(bas.get("/api/department/catalog"), "katalog")["courses"]
+    target = next((x for x in cat if x["code"] != "3301151"), None)
+    if target:
+        cl = K.ok(bas.put("/api/department/catalog/active", {"ids": [target["id"]], "isActive": False}), "ders kapatma")
+        madde("Baskan katalog dersini kapatir", any(x["id"] == target["id"] and x["isActive"] is False for x in cl["courses"]))
+        ov = K.ok(bas.get("/api/department/overview?year=%s" % c.year), "bolum dersleri")
+        pend = [p for p in ov["pending"] if p["catalogCourseId"] == target["id"]]
+        madde("Kapali ders 'kapali' olarak isaretli gelir", all(p["courseClosed"] for p in pend) and len(pend) > 0, pend[:1])
+        if pend:
+            r = bas.post("/api/department/catalog/courses/%d/open" % target["id"], {"year": c.year, "semester": pend[0]["semester"], "userIds": []})
+            madde("Kapali ders donem icin acilamaz", r.status == 409 and "kapalı" in r.text, (r.status, r.text[:200]))
+        K.ok(bas.put("/api/department/catalog/active", {"ids": [target["id"]], "isActive": True}), "ders acma")
+        madde("Ogretim elemani dersleri kapatamaz", hoca.put("/api/department/catalog/active", {"ids": [target["id"]], "isActive": False}).status == 403)
+
     gecen = sum(1 for _, k in SONUC if k)
     print("\nRapor akisi testi: %d/%d madde gecti." % (gecen, len(SONUC)))
     sys.exit(0 if gecen == len(SONUC) else 1)

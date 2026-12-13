@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Department, DeptCatalogPending, DeptCourse, DeptOverview } from "../api/rolesTypes";
+import type { Department, DeptCatalogPending, DeptCourse, DeptOverview, FacultyPerson } from "../api/rolesTypes";
 import type { Semester } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, ErrorText, Modal, PageHeader, Spinner } from "../components/ui";
@@ -92,7 +92,9 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
   const [openPending, setOpenPending] = useState<DeptCatalogPending | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const courses = overview.courses;
-  const pending = allowAssign ? overview.pending ?? [] : [];
+  const allPending = allowAssign ? overview.pending ?? [] : [];
+  const pending = allPending.filter((p) => !p.courseClosed);   // uyarı ve sayılar yalnızca açık katalog dersleri
+  const closedPending = allPending.filter((p) => p.courseClosed);
   const totalExams = courses.reduce((n, c) => n + c.exams.length, 0);
   const doneExams = courses.reduce((n, c) => n + c.exams.filter((e) => e.isCompleted).length, 0);
   const noInstructor = courses.filter((c) => !c.instructors.some((i) => i.role === "Responsible")).length;
@@ -123,9 +125,10 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
     const list: Row[] = [
       ...courses.map((c): Row => ({
         kind: "course", key: `c${c.id}`, name: c.name, code: c.code, year: c.academicYear, yy: c.curriculumSemester ?? null, semester: c.semester,
-        closed: !!c.termClosed, who: c.instructors.find((i) => i.role === "Responsible")?.displayName ?? "", course: c,
+        closed: !!c.termClosed || !!c.courseClosed, who: c.instructors.find((i) => i.role === "Responsible")?.displayName ?? "", course: c,
       })),
-      ...pending.map((p): Row => ({
+      // Katalogda kapatılmış dersler yalnızca "Kapalı dersler" seçilince görünür
+      ...[...pending, ...closedPending].map((p): Row => ({
         kind: "pending", key: `p${p.catalogCourseId}-${p.semester}`, name: p.name, code: p.code, year: p.year || overview.year, yy: p.curriculumSemester,
         semester: p.semester, closed: true, who: p.matchedName ?? p.coordinator, pending: p,
       })),
@@ -137,9 +140,9 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
       return v * sort.dir || a.code.localeCompare(b.code);
     };
     return list.sort(cmp);
-  }, [courses, pending, showClosed, sort, overview.year]);
+  }, [courses, pending, closedPending, showClosed, sort, overview.year]);
 
-  const hiddenCount = courses.length + pending.length - rows.length;
+  const hiddenCount = courses.length + allPending.length - rows.length;
   const termText = (r: Row) => {
     const yy = r.yy ? `${r.yy}. yarıyıl` : semesterLabel[r.semester];
     return showYear ? `${r.year} · ${yy}` : yy;
@@ -197,7 +200,10 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
               <tr key={r.key} className={r.closed ? "bg-stone-50/60" : undefined}>
                 <td>
                   <div className="font-medium">{r.name}</div>
-                  <div className="font-mono text-xs text-stone-500">{r.code}{r.closed && <span className="badge ml-2 bg-stone-200 font-sans text-stone-600">Kapalı dönem</span>}</div>
+                  <div className="font-mono text-xs text-stone-500">{r.code}
+                    {r.course.termClosed && <span className="badge ml-2 bg-stone-200 font-sans text-stone-600">Kapalı dönem</span>}
+                    {r.course.courseClosed && <span className="badge ml-2 bg-stone-200 font-sans text-stone-600" title="Ders Dersleri Güncelle sayfasında kapatıldı">Kapalı ders</span>}
+                  </div>
                 </td>
                 <td className="whitespace-nowrap text-xs">{termText(r)}</td>
                 <td>
@@ -228,17 +234,23 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
               <tr key={r.key} className="bg-stone-50/60">
                 <td>
                   <div className="font-medium">{r.name}</div>
-                  <div className="font-mono text-xs text-stone-500">{r.code} <span className="badge ml-1 bg-stone-200 font-sans text-stone-600">Sistemde açılmadı</span></div>
+                  <div className="font-mono text-xs text-stone-500">{r.code} {r.pending.courseClosed
+                    ? <span className="badge ml-1 bg-stone-200 font-sans text-stone-600" title="Ders Dersleri Güncelle sayfasında kapatıldı">Kapalı ders</span>
+                    : <span className="badge ml-1 bg-stone-200 font-sans text-stone-600">Sistemde açılmadı</span>}</div>
                 </td>
                 <td className="whitespace-nowrap text-xs">{termText(r)}</td>
                 <td>
                   {r.pending.matchedUserId !== null
                     ? <span className="badge bg-stone-100 text-stone-700" title={`Bologna: ${r.pending.coordinator}`}>{r.pending.matchedName}</span>
-                    : <span className="text-xs italic text-stone-400" title="Bu ad sistemdeki bir hesapla eşleşmedi">{r.pending.coordinator || "Bologna'da koordinatör yok"} (sisteme kayıtlı değil)</span>}
+                    : !r.pending.coordinator || r.pending.coordinator.trim() === "-"
+                      ? <span className="text-xs italic text-stone-400">Bologna'da koordinatör yok</span>
+                      : <span className="text-xs italic text-stone-400" title="Bu ad sistemdeki bir hesapla eşleşmedi">{r.pending.coordinator} (sisteme kayıtlı değil)</span>}
                 </td>
                 <td><span className="text-xs text-stone-400">Ders açılınca girilir</span></td>
                 <td className="text-right">
-                  <button className="btn-gold btn-sm" onClick={() => setOpenPending(r.pending)}>Aç ve ata</button>
+                  {r.pending.courseClosed
+                    ? <span className="text-xs text-stone-400" title="Dersi açmak için Dersleri Güncelle sayfasında durumunu Açık yapın">Ders kapalı</span>
+                    : <button className="btn-gold btn-sm" onClick={() => setOpenPending(r.pending)}>Aç ve ata</button>}
                 </td>
               </tr>
             ))}
@@ -296,14 +308,30 @@ export function AssignModal({ course: existing, pending, overview, onClose }: { 
   const [selA, setSelA] = useState<Set<number>>(new Set(course.instructors
     .filter((i) => i.role === "Assistant" || assistantIds.has(i.userId)).map((i) => i.userId)));
   const [q, setQ] = useState("");
+  // 13.12.2026: "Fakültedeki tüm öğretim elemanları": başka bölümdeki hoca da sorumlu atanabilir
+  const [wide, setWide] = useState(false);
+  const faculty = useQuery({
+    queryKey: ["faculty-people"],
+    queryFn: () => api.get<FacultyPerson[]>("/department/faculty-people"),
+    enabled: wide && overview.canAssign,
+  });
 
   // Bölüm kullanıcıları + derste zaten görevli olup bölüm dışında kalanlar (korunabilir)
   const known = new Set(overview.people.map((p) => p.userId));
   const outside = course.instructors.filter((i) => !known.has(i.userId));
   const matches = (name: string, email: string) => !q || `${name} ${email}`.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr"));
+  const own = overview.people.filter((p) => p.role !== "Assistant").map((p) => ({ id: p.userId, name: p.displayName, email: p.email, tag: p.role === "DepartmentHead" ? roleLabel.DepartmentHead : "" }));
+  // Diğer bölümlerin hocaları bölüm adı etiketiyle, bölüm ve ada göre sıralı; bu derse zaten atanmış olanlar en üstte
+  const others = wide
+    ? (faculty.data ?? []).filter((p) => !known.has(p.userId))
+        .map((p) => ({ id: p.userId, name: p.displayName, email: p.email, tag: p.departmentName }))
+        .sort((a, b) => a.tag.localeCompare(b.tag, "tr") || a.name.localeCompare(b.name, "tr"))
+    : [];
   const instructors = [
-    ...overview.people.filter((p) => p.role !== "Assistant").map((p) => ({ id: p.userId, name: p.displayName, email: p.email, tag: p.role === "DepartmentHead" ? roleLabel.DepartmentHead : "" })),
-    ...outside.filter((i) => i.role === "Responsible").map((i) => ({ id: i.userId, name: i.displayName, email: i.email, tag: "Bölüm dışı" })),
+    ...others.filter((o) => sel.has(o.id)),
+    ...own,
+    ...others.filter((o) => !sel.has(o.id)),
+    ...outside.filter((i) => i.role === "Responsible" && !others.some((o) => o.id === i.userId)).map((i) => ({ id: i.userId, name: i.displayName, email: i.email, tag: "Bölüm dışı" })),
   ].filter((p) => matches(p.name, p.email));
   const assistants = [
     ...overview.people.filter((p) => p.role === "Assistant").map((p) => ({ id: p.userId, name: p.displayName, email: p.email, tag: "" })),
@@ -354,7 +382,16 @@ export function AssignModal({ course: existing, pending, overview, onClose }: { 
         )}
         <input className="input" placeholder="Ad ya da e-posta ara…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div>
-          <p className="mb-1.5 text-sm font-medium text-stone-700">Sorumlu öğretim elemanları</p>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium text-stone-700">Sorumlu öğretim elemanları</p>
+            {overview.canAssign && (
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-600" title="Fakültedeki diğer bölümlerin öğretim elemanlarını da listeler">
+                <input type="checkbox" checked={wide} onChange={(e) => setWide(e.target.checked)} />
+                Fakültedeki tüm öğretim elemanları
+              </label>
+            )}
+          </div>
+          {wide && faculty.isLoading && <p className="mb-1 text-xs text-stone-500">Fakültedeki öğretim elemanları yükleniyor…</p>}
           <List items={instructors} selected={sel} onToggle={(id, on) => toggle(sel, setSel, id, on)} empty="Bölümde uygun öğretim elemanı yok." />
         </div>
         <div>

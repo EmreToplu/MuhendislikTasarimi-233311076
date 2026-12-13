@@ -47,8 +47,13 @@ export interface CatalogOutcome { code: string; description: string; contributio
 export interface CatalogCourse {
   id: number; code: string; name: string; curriculumSemester: number; ects: number; courseType: string; coordinator: string;
   isEdited: boolean; outcomes: CatalogOutcome[];
+  /** Ders açık mı (kapalı ders dönem için açılamaz). */
+  isActive: boolean;
+  /** Son Bologna aktarımında Bologna'da bulunamadı. */
+  missingFromBologna: boolean;
 }
-export interface CatalogSyncResult { catalog: DepartmentCatalog; added: number; keptEdited: number; outcomeFailures: string[] }
+/** missing: Bologna'da bulunamayan ve hâlâ açık olan derslerin kodları (başkana kapatılsın mı diye sorulur). */
+export interface CatalogSyncResult { catalog: DepartmentCatalog; added: number; keptEdited: number; outcomeFailures: string[]; missing?: string[] | null }
 export interface DepartmentCatalog { departmentId: number; departmentName: string; bolognaUrl: string | null; syncedAt: string | null; courses: CatalogCourse[] }
 export interface Organization { faculty: Faculty; departments: Department[] }
 export interface HeadCandidate { userId: number; displayName: string; email: string; role: UserRole; departmentId: number | null }
@@ -120,8 +125,12 @@ export interface DeptCourse {
   curriculumSemester?: number | null;
   /** Dersin dönemi dekanlıkça kapatılmış ya da arşivlenmiş. */
   termClosed?: boolean;
+  /** Katalogda kapatılmış ders. */
+  courseClosed?: boolean;
 }
 export interface DeptPerson { userId: number; displayName: string; email: string; role: UserRole }
+/** Fakültedeki öğretim elemanı (başka bölümden atama). */
+export interface FacultyPerson { userId: number; displayName: string; email: string; role: UserRole; departmentId: number | null; departmentName: string }
 export interface DeptOverview {
   department: Department;
   facultyName: string;
@@ -142,6 +151,8 @@ export interface DeptCatalogPending {
   catalogCourseId: number; code: string; name: string; semester: Semester; curriculumSemester: number; ects: number;
   courseType: string; coordinator: string; matchedUserId: number | null; matchedName: string | null;
   year: string; termClosed: boolean;
+  /** Ders katalogda kapalı: açılamaz, yalnızca "Kapalı dersler" seçilince görünür. */
+  courseClosed?: boolean;
 }
 export interface BolognaSyncStatus {
   state: "Idle" | "Running" | "Succeeded" | "Failed"; kind: string | null; startedAt: string | null; finishedAt: string | null;

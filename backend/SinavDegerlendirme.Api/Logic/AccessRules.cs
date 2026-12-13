@@ -21,6 +21,8 @@ public static class AccessRules
 
     /// <summary>Sorumlu öğretim elemanı olarak atanabilen roller (asistan hesabı sorumlu olamaz).</summary>
     public static bool CanBeResponsible(UserRole r) => r is UserRole.Instructor or UserRole.Dean or UserRole.DepartmentHead;
+    /// <summary><see cref="CanBeResponsible"/> rolleri (sorgularda).</summary>
+    public static readonly UserRole[] ResponsibleRoles = { UserRole.Instructor, UserRole.Dean, UserRole.DepartmentHead };
 
     // ------------------------------------------------------------------ Ders erişimi
 

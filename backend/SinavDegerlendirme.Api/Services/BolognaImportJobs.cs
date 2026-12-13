@@ -553,6 +553,12 @@ public class BolognaImportJobs
                         .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(g => g.Key, g => g.First().Outcomes.OrderBy(o => o.SortOrder)
                             .Select(o => new CatalogOutcomeRow(o.Code, o.Description, o.Contribution, o.ProgramOutcomes)).ToList(), StringComparer.OrdinalIgnoreCase);
+                    // Yeniden yazılan derslerin açık/kapalı durumu korunur; korunan "Bologna'da yok" dersleri işaretlenir
+                    var activeByCode = (await db.DepartmentCatalogCourses.AsNoTracking().Where(c => c.DepartmentId == dept.Id)
+                            .Select(c => new { c.Code, c.IsActive }).ToListAsync())
+                        .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().IsActive, StringComparer.OrdinalIgnoreCase);
+                    await db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id && keepMissing.Contains(c.Code))
+                        .ExecuteUpdateAsync(s => s.SetProperty(c => c.MissingFromBologna, true));
                     await db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id && !keep.Contains(c.Code)).ExecuteDeleteAsync();
                     foreach (var r in p.Fetched!.Courses.Where(r => !keep.Contains(r.Code)))
                     {
@@ -560,6 +566,7 @@ public class BolognaImportJobs
                         {
                             DepartmentId = dept.Id, Code = r.Code, Name = r.Name, CurriculumSemester = r.CurriculumSemester, Ects = r.Ects,
                             CourseType = r.CourseType, Coordinator = r.Coordinator, SyncedAt = now, BolognaId = r.BolognaId,
+                            IsActive = activeByCode.GetValueOrDefault(r.Code, true),
                         };
                         if (snapshot.TryGetValue(r.Code, out var outs) || oldOutcomes.TryGetValue(r.Code, out outs))
                             course.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i, ProgramOutcomes = o.Pc }).ToList();

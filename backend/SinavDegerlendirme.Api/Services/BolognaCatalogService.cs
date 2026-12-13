@@ -186,7 +186,7 @@ public class BolognaCatalogService
     }
 
     /// <summary>Sonuç: yazılan ders, çıktı sayısı ve okunamayan ders kodları.</summary>
-    public record TwoPhaseResult(int Added, int KeptEdited, int Outcomes, List<string> Failures, string? BeforeUrl, string Url);
+    public record TwoPhaseResult(int Added, int KeptEdited, int Outcomes, List<string> Failures, string? BeforeUrl, string Url, List<string>? Missing = null);
 
     /// <summary>
     /// Dekan ve bölüm başkanı aktarımı, iki aşamada. 1) Dersler sayfası okunur, katalog hemen yazılır ve adres kaydedilir
@@ -201,7 +201,7 @@ public class BolognaCatalogService
         var d = await _db.Departments.FirstOrDefaultAsync(x => x.Id == departmentId, ct)
                 ?? throw ApiException.NotFound("Bölüm aktarım sürerken silinmiş.");
         var before = d.BolognaUrl;
-        var (added, kept) = await ReplaceCatalogAsync(d, url, new CatalogFetchResult(rows, new(), new()), overwriteEdited, ct);
+        var (added, kept, missing) = await ReplaceCatalogDetailedAsync(d, url, new CatalogFetchResult(rows, new(), new()), overwriteEdited, ct);
         await WriteProgramOutcomesAsync(_db, departmentId, await FetchProgramOutcomesAsync(uri, ct), ct);
         await _db.SaveChangesAsync(ct);
 
@@ -226,7 +226,7 @@ public class BolognaCatalogService
             await WriteOutcomesAsync(_db, departmentId, ok, ct);
         }
         await CourseOutcomeSync.ApplyCatalogAsync(_db, departmentId);
-        return new TwoPhaseResult(added, kept, outcomeCount, failures.OrderBy(c => c).ToList(), before, d.BolognaUrl!);
+        return new TwoPhaseResult(added, kept, outcomeCount, failures.OrderBy(c => c).ToList(), before, d.BolognaUrl!, missing);
     }
 
     /// <summary>
@@ -283,6 +283,26 @@ public class BolognaCatalogService
     public async Task<(int Added, int KeptEdited)> ReplaceCatalogAsync(Department dept, string url, CatalogFetchResult fetched,
         bool overwriteEdited = false, CancellationToken ct = default)
     {
+        var r = await ReplaceCatalogDetailedAsync(dept, url, fetched, overwriteEdited, ct);
+        return (r.Added, r.KeptEdited);
+    }
+
+    /// <summary>
+    /// <see cref="ReplaceCatalogAsync"/> + 13.12.2026: katalogda olup Bologna'da bulunamayan dersler SİLİNMEZ; "Bologna'da yok" işaretlenip
+    /// olduğu gibi korunur (açık/kapalı durumu dahil). Missing: bunların kodları. Yeniden gelen derslerin açık/kapalı durumu da korunur.
+    /// </summary>
+    public async Task<(int Added, int KeptEdited, List<string> Missing)> ReplaceCatalogDetailedAsync(Department dept, string url, CatalogFetchResult fetched,
+        bool overwriteEdited = false, CancellationToken ct = default)
+    {
+        var fetchedCodes = fetched.Courses.Select(r => r.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existing = await _db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id).ToListAsync(ct);
+        var activeByCode = existing.GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().IsActive, StringComparer.OrdinalIgnoreCase);
+        var missing = existing.Where(c => !fetchedCodes.Contains(c.Code)).ToList();
+        foreach (var m in missing) m.MissingFromBologna = true;
+        foreach (var c in existing.Where(c => fetchedCodes.Contains(c.Code) && c.IsEdited)) c.MissingFromBologna = false;
+        await _db.SaveChangesAsync(ct);
+        foreach (var c in existing) _db.Entry(c).State = EntityState.Detached;
+        var missingCodes = missing.Select(m => m.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
         dept.BolognaUrl = url.Trim();
         var now = DateTime.UtcNow;
         var kept = overwriteEdited
@@ -296,7 +316,9 @@ public class BolognaCatalogService
             .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Outcomes.OrderBy(o => o.SortOrder)
                 .Select(o => new CatalogOutcomeRow(o.Code, o.Description, o.Contribution, o.ProgramOutcomes)).ToList(), StringComparer.OrdinalIgnoreCase);
-        await _db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id && !kept.Contains(c.Code)).ExecuteDeleteAsync(ct);
+        // Bologna'da olmayanlar silinmez (yukarıda işaretlendi); yalnızca yeniden yazılacak dersler silinir
+        var toDelete = existing.Where(c => !kept.Contains(c.Code) && !missingCodes.Contains(c.Code)).Select(c => c.Id).ToList();
+        await _db.DepartmentCatalogCourses.Where(c => toDelete.Contains(c.Id)).ExecuteDeleteAsync(ct);
         var added = 0;
         foreach (var r in fetched.Courses.Where(r => !kept.Contains(r.Code)))
         {
@@ -304,13 +326,14 @@ public class BolognaCatalogService
             {
                 DepartmentId = dept.Id, Code = r.Code, Name = r.Name, CurriculumSemester = r.CurriculumSemester,
                 Ects = r.Ects, CourseType = r.CourseType, Coordinator = r.Coordinator, SyncedAt = now, BolognaId = r.BolognaId,
+                IsActive = activeByCode.GetValueOrDefault(r.Code, true),
             };
             if (fetched.Outcomes.TryGetValue(r.Code, out var outs) || oldOutcomes.TryGetValue(r.Code, out outs))
                 course.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i, ProgramOutcomes = o.Pc }).ToList();
             _db.DepartmentCatalogCourses.Add(course);
             added++;
         }
-        return (added, kept.Count);
+        return (added, kept.Count, missing.OrderBy(m => m.CurriculumSemester).ThenBy(m => m.Code).Select(m => m.Code).ToList());
     }
 
     /// <summary>Bölümün veritabanındaki ders kataloğu (dönem, sonra kod sırasıyla), çıktılarıyla.</summary>
@@ -323,7 +346,8 @@ public class BolognaCatalogService
     }
 
     public static DepartmentCatalogDto ToDto(DepartmentCatalogCourse c) => new(c.Id, c.Code, c.Name, c.CurriculumSemester, c.Ects, c.CourseType,
-        c.Coordinator, c.IsEdited, c.Outcomes.OrderBy(o => o.SortOrder).Select(o => new CatalogOutcomeDto(o.Code, o.Description, o.Contribution)).ToList());
+        c.Coordinator, c.IsEdited, c.Outcomes.OrderBy(o => o.SortOrder).Select(o => new CatalogOutcomeDto(o.Code, o.Description, o.Contribution)).ToList(),
+        c.IsActive, c.MissingFromBologna);
 
     /// <summary>Bölüm başkanının bir katalog dersini (çıktılarıyla) elle düzenlemesi. Kaydı çağıran yapar.</summary>
     public async Task<DepartmentCatalogCourse> UpdateCourseAsync(int departmentId, int courseId, SaveCatalogCourseRequest req)

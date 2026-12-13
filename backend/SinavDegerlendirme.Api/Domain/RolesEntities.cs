@@ -58,6 +58,13 @@ public class DepartmentCatalogCourse
     public string? BolognaId { get; set; }
     /// <summary>Bölüm başkanı elle düzenlediyse true: yeniden aktarımda (üzerine yaz seçilmedikçe) korunur.</summary>
     public bool IsEdited { get; set; }
+    /// <summary>
+    /// 13.12.2026: Ders açık mı. Kapalı ders dönem için açılamaz, "açılmamış ders" listesinde yalnızca "Kapalı dersler" seçilince görünür.
+    /// Bölüm başkanı "Dersleri Güncelle" sayfasından açar/kapatır.
+    /// </summary>
+    public bool IsActive { get; set; } = true;
+    /// <summary>Son Bologna aktarımında Bologna'da bulunamadı (silinmez; başkan kapatıp kapatmamaya karar verir).</summary>
+    public bool MissingFromBologna { get; set; }
     public List<DepartmentCatalogOutcome> Outcomes { get; set; } = new();
 }
 

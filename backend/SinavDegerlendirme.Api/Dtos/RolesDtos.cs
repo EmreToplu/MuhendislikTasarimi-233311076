@@ -20,7 +20,9 @@ public record SaveDepartmentRequest(string Name, string? Code, string? BolognaUr
 /// <summary>[ROLLER] Bologna'dan çekilmiş bölüm ders kataloğu satırı.</summary>
 public record CatalogOutcomeDto(string Code, string Description, string Contribution);
 public record DepartmentCatalogDto(int Id, string Code, string Name, int CurriculumSemester, double Ects, string CourseType, string Coordinator,
-    bool IsEdited, List<CatalogOutcomeDto> Outcomes);
+    bool IsEdited, List<CatalogOutcomeDto> Outcomes, bool IsActive = true, bool MissingFromBologna = false);
+/// <summary>13.12.2026: Bölüm başkanı katalog derslerini açar/kapatır (kodla).</summary>
+public record SetCatalogActiveRequest(List<int>? Ids, bool IsActive);
 /// <summary>Bölüm başkanının katalog dersi düzenlemesi (çıktılar listesi tamamen yenilenir).</summary>
 public record SaveCatalogCourseRequest(string? Code, string? Name, int CurriculumSemester, double Ects, string? CourseType, string? Coordinator,
     List<CatalogOutcomeInput>? Outcomes);
@@ -32,7 +34,7 @@ public record RetryOutcomesRequest(List<string>? Codes);
 /// <summary>Arka plandaki Bologna aktarımı: State = Idle | Running | Succeeded | Failed; Done/Total ders ayrıntısı ilerlemesi.</summary>
 /// <param name="Phase">Running iken: null = ders listesi okunuyor, "outcomes" = dersler yazıldı, öğrenim çıktıları çekiliyor.</param>
 public record BolognaSyncStatusDto(string State, string? Kind, DateTime? StartedAt, DateTime? FinishedAt, string? Error, int Done, int Total, CatalogSyncResultDto? Result, string? Phase = null);
-public record CatalogSyncResultDto(DepartmentCatalogResponse Catalog, int Added, int KeptEdited, List<string> OutcomeFailures);
+public record CatalogSyncResultDto(DepartmentCatalogResponse Catalog, int Added, int KeptEdited, List<string> OutcomeFailures, List<string>? Missing = null);
 /// <summary>Bölüm ders kataloğu: veritabanındaki kayıtlar ve son Bologna aktarım zamanı.</summary>
 public record DepartmentCatalogResponse(int DepartmentId, string DepartmentName, string? BolognaUrl, DateTime? SyncedAt, List<DepartmentCatalogDto> Courses);
 public record SetHeadRequest(int? UserId);
@@ -68,8 +70,10 @@ public record DeptExamDto(int ExamId, ExamType Type, ExamMethod Method, int Comp
     ReportStatus ReportStatus = ReportStatus.Draft, DateTime? ReportSubmittedAt = null, bool CanOpenReport = true); // [RAPOR]
 /// <summary>TermClosed: dersin dönemi dekanlıkça kapatılmış ya da arşivlenmiş ("kapalı ders"). CurriculumSemester: müfredat yarıyılı.</summary>
 public record DeptCourseDto(int Id, string Code, string Name, string AcademicYear, Semester Semester, string ClassLevel,
-    List<DeptInstructorDto> Instructors, List<DeptExamDto> Exams, bool CanEvaluateTerm, int? CurriculumSemester = null, bool TermClosed = false);
+    List<DeptInstructorDto> Instructors, List<DeptExamDto> Exams, bool CanEvaluateTerm, int? CurriculumSemester = null, bool TermClosed = false, bool CourseClosed = false);
 public record DeptPersonDto(int UserId, string DisplayName, string Email, UserRole Role);
+/// <summary>13.12.2026: Fakültedeki öğretim elemanı (başka bölümden sorumlu atama için).</summary>
+public record FacultyPersonDto(int UserId, string DisplayName, string Email, UserRole Role, int? DepartmentId, string DepartmentName);
 public record DeptOverviewDto(DepartmentDto Department, string FacultyName, string Year, List<string> Years,
     List<DeptCourseDto> Courses, List<DeptPersonDto> People, bool CanAssign, string Semester = "all",
     List<DeptCatalogPendingDto>? Pending = null, List<DeptTermOptionDto>? Terms = null);
@@ -80,7 +84,7 @@ public record DeptTermOptionDto(string Year, Semester Semester, int CourseCount,
 /// Coordinator: Bologna'daki koordinatör adı; MatchedUserId: adı eşleşen bölüm hesabı (yoksa null).
 /// </summary>
 public record DeptCatalogPendingDto(int CatalogCourseId, string Code, string Name, Semester Semester, int CurriculumSemester, double Ects,
-    string CourseType, string Coordinator, int? MatchedUserId, string? MatchedName, string Year = "", bool TermClosed = false);
+    string CourseType, string Coordinator, int? MatchedUserId, string? MatchedName, string Year = "", bool TermClosed = false, bool CourseClosed = false);
 /// <summary>Bölüm başkanının elle yeni ders açması. Dönem yarıyıldan çıkar (tek: Güz, çift: Bahar). Öğretim elemanı seçimi isteğe bağlı.</summary>
 public record CreateDeptCourseRequest(string? Year, string? Code, string? Name, int CurriculumSemester, double? Ects,
     List<int>? UserIds = null, List<int>? AssistantUserIds = null);

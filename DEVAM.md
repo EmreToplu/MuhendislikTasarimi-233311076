@@ -1,6 +1,6 @@
 # DEVAM — Sınav Değerlendirme Sistemi (güncel durum, 13.12.2026)
 
-Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-80. maddeler) `grep` ile aranır.
+Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-81. maddeler) `grep` ile aranır.
 Panelin kendi notu: panel deposunda `DEVAM.md`. Ayrıntılı tasarım `PLAN.md`, kurulum `README.md`.
 
 ## 0. Yeni sohbette ilk 5 dakika
@@ -47,7 +47,7 @@ EPPlus (resmî sınav Excel'i `report.xlsx`).
   Admin, Yz, Audit, Backup, SysAdminControllers (panel).
 - Arayüz: `pages/` (Dashboard, Course, exam/Step1-5 + AutoMatchModal, Report + report/, Term, Improvement, BolumYonetimi, Department, admin/),
   `components/` (ReportCenter, ReportFlow, Layout, SideNav, Tour, ui, ai/yz), `lib/labels.ts`, `lib/outcomePriority.ts`, `api/types.ts`.
-- Testler: `backend/SinavDegerlendirme.Tests` (492), `tests/kabul` (9 madde), `tests/rapor` (54), `tests/yetki` (317 istek), `tests/yz` (7), `tests/yonetim` (45),
+- Testler: `backend/SinavDegerlendirme.Tests` (494), `tests/kabul` (9 madde), `tests/rapor` (62), `tests/yetki` (317 istek), `tests/yz` (7), `tests/yonetim` (45),
   araçlar `tests/araclar/`.
 
 ## 3. Kurallar (hesap ve YZ)
@@ -110,3 +110,6 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
 - 78: Kitapçıktan cevap anahtarı ayrıştırmada DbContext eşzamanlılık hatası: GeminiService'in anahtar/model okumaları kilitle sıraya girer, etkin anahtar çağrıya özel (`YzEszamanliTests`).
 - 79: Sınav ile Otomatik Eşleştir: PDF soruları önce sistemde (PdfPig), eksikse YZ (eşzamanlı, sonuç önbellekte); pencere iş sürerken kapatılır, 5. adımda durum şeridi ve "Pencereyi aç".
 - 80: Sınav ile Otomatik Eşleştir penceresine Word'ün yanında PDF kitapçık da yüklenebilir (`ParseAsync`, `accept=".docx,.pdf"`).
+- 81: Katalog dersi açma/kapama (başkan, Dersleri Güncelle; kapalı ders döneme açılamaz, Bologna'da olmayan ders silinmez, sorulur);
+  başkan fakültedeki her öğretim elemanını derse atayabilir (`GET api/department/faculty-people`); Karma sınav madde analizi hatası düzeltildi;
+  örnek veri yedeği `sinav_20261213_hazir_veri.dump` (227 hesap, şifre Emre1234, alan adı emre.edu.tr) ve üretim betikleri `tests/veri_uretimi/`.

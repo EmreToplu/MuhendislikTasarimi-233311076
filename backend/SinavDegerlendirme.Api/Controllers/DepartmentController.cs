@@ -98,8 +98,33 @@ public class DepartmentController : ControllerBase
                 new { BolognaUrl = r.Url, Courses = r.Added, KeptEdited = r.KeptEdited, Outcomes = r.Outcomes, OutcomeFailures = r.Failures.Count },
                 reason, deptId, userName, s.UserId);
             var d = await db.Departments.AsNoTracking().FirstAsync(x => x.Id == deptId);
-            return new CatalogSyncResultDto(await catalog.ReadAsync(d), r.Added, r.KeptEdited, r.Failures);
+            // Bologna'da bulunamayan ve hâlâ açık olan dersler: başkana kapatıp kapatmayacağı sorulur
+            var missingOpen = r.Missing == null ? new List<string>() : await db.DepartmentCatalogCourses.AsNoTracking()
+                .Where(c => c.DepartmentId == deptId && c.IsActive && r.Missing.Contains(c.Code)).OrderBy(c => c.Code).Select(c => c.Code).ToListAsync();
+            return new CatalogSyncResultDto(await catalog.ReadAsync(d), r.Added, r.KeptEdited, r.Failures, missingOpen);
         });
+    }
+
+    /// <summary>
+    /// 13.12.2026: Bölüm başkanı katalog derslerini açar ya da kapatır. Kapalı ders dönem için açılamaz ve ders listesinde yalnızca
+    /// "Kapalı dersler" seçilince görünür. Daha önce açılmış dönem dersleri ve sınavları değişmez.
+    /// </summary>
+    [HttpPut("catalog/active")]
+    public async Task<DepartmentCatalogResponse> SetCatalogActive(SetCatalogActiveRequest req)
+    {
+        var dept = await EnsureHeadDepartmentAsync("Dersleri açma ve kapatmayı");
+        var ids = (req.Ids ?? new()).Distinct().ToHashSet();
+        if (ids.Count == 0) throw ApiException.BadRequest("Ders seçilmedi.");
+        var rows = await _db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id && ids.Contains(c.Id)).ToListAsync();
+        if (rows.Count != ids.Count) throw ApiException.BadRequest("Seçilen derslerden bazıları bu bölümün kataloğunda yok.");
+        var changed = rows.Where(r => r.IsActive != req.IsActive).ToList();
+        foreach (var r in changed) r.IsActive = req.IsActive;
+        await _db.SaveChangesAsync();
+        if (changed.Count > 0)
+            await _audit.LogAsync(AuditActions.DepartmentUpdated, "DepartmentCatalogCourse", string.Join(",", changed.Select(r => r.Id)),
+                new { IsActive = !req.IsActive }, new { IsActive = req.IsActive, Codes = changed.Select(r => r.Code).ToList() },
+                req.IsActive ? "Katalog dersi açıldı" : "Katalog dersi kapatıldı", dept.Id);
+        return await _catalog.ReadAsync(dept);
     }
 
     /// <summary>
@@ -201,6 +226,9 @@ public class DepartmentController : ControllerBase
         Semester? sem = Enum.TryParse<Semester>(semester, true, out var sv) ? sv : null;
         if (sem != null) courses = courses.Where(c => c.Semester == sem).ToList();
         if (isHead) courses = courses.Where(c => !closed.Contains((c.AcademicYear, c.Semester))).ToList();
+        // Kataloğda kapatılmış derslerin açılmış dönem kayıtları "Kapalı ders" olarak işaretlenir
+        var closedCodes = (await _db.DepartmentCatalogCourses.AsNoTracking().Where(c => c.DepartmentId == dept.Id && !c.IsActive).Select(c => c.Code).ToListAsync())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var courseDtos = courses.OrderByDescending(c => c.AcademicYear).ThenBy(c => c.Semester).ThenBy(c => c.Code).Select(c => new DeptCourseDto(
             c.Id, c.Code, c.Name, c.AcademicYear, c.Semester, c.ClassLevel,
             c.Instructors.OrderBy(i => i.Role).ThenBy(i => i.User.FullName).Select(i => new DeptInstructorDto(i.UserId, i.User.DisplayName, i.User.Email, i.Role)).ToList(),
@@ -213,7 +241,7 @@ public class DepartmentController : ControllerBase
                 return new DeptExamDto(e.Id, e.Type, e.Method, e.CompletedStep, e.CompletedStep >= 5, e.Results.Count, avg, e.ReportStatus, e.ReportSubmittedAt, open);
             }).ToList(),
             TermService.CanEvaluate(c.Exams) && (c.Instructors.Any(i => i.UserId == s.UserId) || !c.Exams.Any(e => e.CompletedStep >= 5 && !ReportFlow.IsReleased(e.ReportStatus))),
-            c.CurriculumSemester, closed.Contains((c.AcademicYear, c.Semester)))).ToList();
+            c.CurriculumSemester, closed.Contains((c.AcademicYear, c.Semester)), closedCodes.Contains(c.Code))).ToList();
 
         var people = (await _db.Users.Where(u => u.IsActive && u.DepartmentId == dept.Id && u.Role != UserRole.Dean).OrderBy(u => u.FullName).ToListAsync())
             .Select(u => new DeptPersonDto(u.Id, u.DisplayName, u.Email, u.Role)).ToList();
@@ -271,8 +299,13 @@ public class DepartmentController : ControllerBase
         var closed = await ClosedTermsAsync(deptId);
         var opened = (await _db.Courses.Where(c => c.DepartmentId == deptId && c.AcademicYear == year).Select(c => new { c.Code, c.Semester }).ToListAsync())
             .Select(c => (c.Code.ToUpperInvariant(), c.Semester)).ToHashSet();
-        var people = await _db.Users.AsNoTracking()
-            .Where(u => u.IsActive && u.DepartmentId == deptId && (u.Role == UserRole.Instructor || u.Role == UserRole.DepartmentHead)).ToListAsync();
+        // Koordinatör önce bölüm hesaplarıyla, bulunamazsa fakültedeki öğretim elemanlarıyla eşleştirilir (başka bölümde kayıtlı hoca)
+        var facultyId = await _db.Departments.Where(d => d.Id == deptId).Select(d => d.FacultyId).FirstAsync();
+        var facultyPeople = await _db.Users.AsNoTracking()
+            .Where(u => u.IsActive && AccessRules.ResponsibleRoles.Contains(u.Role)
+                        && (u.DepartmentId == deptId || u.FacultyId == facultyId || _db.Departments.Any(d => d.Id == u.DepartmentId && d.FacultyId == facultyId)))
+            .ToListAsync();
+        var people = facultyPeople.Where(u => u.DepartmentId == deptId).ToList();
         var catalog = await _db.DepartmentCatalogCourses.AsNoTracking().Where(c => c.DepartmentId == deptId)
             .OrderBy(c => c.CurriculumSemester).ThenBy(c => c.Code).ToListAsync();
         return catalog
@@ -280,15 +313,17 @@ public class DepartmentController : ControllerBase
             .Where(x => x.term != null && (sem == null || x.term == sem) && !opened.Contains((x.c.Code.ToUpperInvariant(), x.term!.Value)))
             .Select(x =>
             {
-                var m = PersonNameMatcher.Match(x.c.Coordinator, people, u => u.FullName);
+                var m = PersonNameMatcher.Match(x.c.Coordinator, people, u => u.FullName) ?? PersonNameMatcher.Match(x.c.Coordinator, facultyPeople, u => u.FullName);
                 return new DeptCatalogPendingDto(x.c.Id, x.c.Code, x.c.Name, x.term!.Value, x.c.CurriculumSemester, x.c.Ects, x.c.CourseType,
-                    x.c.Coordinator, m?.Id, m?.DisplayName, year, closed.Contains((year, x.term!.Value)));
+                    x.c.Coordinator, m?.Id, m?.DisplayName, year, closed.Contains((year, x.term!.Value)), !x.c.IsActive);
             }).ToList();
     }
 
     /// <summary>Katalog dersinden seçili yıl/dönem için ders kaydı oluşturur (kaydetmez).</summary>
     private async Task<Course> NewCourseFromCatalogAsync(Department dept, DepartmentCatalogCourse cc, string year, Semester semester)
     {
+        if (!cc.IsActive)
+            throw new ApiException(409, $"{cc.Code} dersi kapalı. Açmak için Dersleri Güncelle sayfasından dersi açık duruma getirin.") { Code = "COURSE_CLOSED" };
         if (await _db.Courses.AnyAsync(c => c.DepartmentId == dept.Id && c.AcademicYear == year && c.Semester == semester && c.Code == cc.Code))
             throw new ApiException(409, $"{cc.Code} dersi {year} {TermGuard.Label(semester)} döneminde zaten açılmış.");
         if (!dept.IsActive) throw new ApiException(409, $"{dept.Name} bölümü pasif olduğu için yeni ders açılamaz.");
@@ -355,7 +390,7 @@ public class DepartmentController : ControllerBase
         var pending = await PendingAsync(dept.Id, year, req.Semester);
         var errors = new List<string>();
         var opened = 0;
-        foreach (var p in pending.Where(p => p.MatchedUserId != null))
+        foreach (var p in pending.Where(p => p.MatchedUserId != null && !p.CourseClosed))
         {
             try
             {
@@ -374,7 +409,7 @@ public class DepartmentController : ControllerBase
         if (opened > 0)
             await _audit.LogAsync(AuditActions.InstructorsAssigned, "Department", dept.Id.ToString(), null, new { Year = year, req.Semester, Opened = opened },
                 "Koordinatörü eşleşen katalog dersleri açıldı", dept.Id);
-        return new OpenMatchedResultDto(opened, pending.Count - opened, errors);
+        return new OpenMatchedResultDto(opened, pending.Count(p => !p.CourseClosed) - opened, errors);
     }
 
     /// <summary>Bölüm başkanı: bölümündeki dersin sorumlu öğretim elemanlarını belirler (asistanlar korunur). En az bir kişi seçilmelidir.</summary>
@@ -407,6 +442,32 @@ public class DepartmentController : ControllerBase
             TermService.CanEvaluate(fresh.Exams), fresh.CurriculumSemester);
     }
 
+    /// <summary>Kullanıcıların fakültesi: hesaptaki fakülte, yoksa bölümünün fakültesi.</summary>
+    private async Task<Dictionary<int, int?>> FacultyOfUsersAsync(IEnumerable<int> ids)
+    {
+        var set = ids.ToHashSet();
+        return await _db.Users.AsNoTracking().Where(u => set.Contains(u.Id))
+            .Select(u => new { u.Id, F = u.FacultyId ?? _db.Departments.Where(d => d.Id == u.DepartmentId).Select(d => (int?)d.FacultyId).FirstOrDefault() })
+            .ToDictionaryAsync(x => x.Id, x => x.F);
+    }
+
+    /// <summary>
+    /// 13.12.2026: Bölüm başkanı: fakültedeki bütün aktif öğretim elemanları (öğretim elemanı ata penceresindeki
+    /// "Fakültedeki tüm öğretim elemanları" seçeneği). Başka bölümdeki hoca bu bölümün dersine sorumlu atanabilir.
+    /// </summary>
+    [HttpGet("faculty-people")]
+    public async Task<List<FacultyPersonDto>> FacultyPeople()
+    {
+        var dept = await EnsureHeadDepartmentAsync("Fakültedeki öğretim elemanlarını listelemeyi");
+        var depts = await _db.Departments.AsNoTracking().Where(d => d.FacultyId == dept.FacultyId).ToDictionaryAsync(d => d.Id, d => d.Name);
+        var ids = depts.Keys.ToList();
+        var users = await _db.Users.AsNoTracking()
+            .Where(u => u.IsActive && AccessRules.ResponsibleRoles.Contains(u.Role) && ((u.DepartmentId != null && ids.Contains(u.DepartmentId.Value)) || u.FacultyId == dept.FacultyId))
+            .OrderBy(u => u.FullName).ToListAsync();
+        return users.Select(u => new FacultyPersonDto(u.Id, u.DisplayName, u.Email, u.Role, u.DepartmentId,
+            u.DepartmentId != null && depts.TryGetValue(u.DepartmentId.Value, out var n) ? n : "Dekanlık")).ToList();
+    }
+
     /// <summary>Sorumlu ve asistan atamasını doğrulayıp derse uygular (kaydetmez). Yeni (henüz kaydedilmemiş) derste de çalışır.</summary>
     private async Task ApplyInstructorsAsync(Course course, SetCourseInstructorsRequest req, Subject s, bool allowEmpty = false)
     {
@@ -418,8 +479,12 @@ public class DepartmentController : ControllerBase
         var already = course.Instructors.Select(i => i.UserId).ToHashSet();
         if (users.FirstOrDefault(u => u.Role == UserRole.Assistant) is { } asst)
             throw ApiException.BadRequest($"{asst.DisplayName} asistandır; dersin sorumlusu olamaz, yalnızca asistan olarak atanabilir.");
-        if (users.Any(u => !already.Contains(u.Id) && (!u.IsActive || u.DepartmentId != s.DepartmentId || !AccessRules.CanBeResponsible(u.Role))))
-            throw ApiException.BadRequest("Yalnızca kendi bölümünüzdeki aktif öğretim elemanları sorumlu olarak atanabilir.");
+        // 13.12.2026: Sorumlu, fakültedeki herhangi bir bölümden olabilir (hoca birden fazla bölümde ders verebilir)
+        var facultyOf = await FacultyOfUsersAsync(users.Select(u => u.Id));
+        var myFaculty = await _db.Departments.Where(d => d.Id == s.DepartmentId).Select(d => (int?)d.FacultyId).FirstOrDefaultAsync();
+        if (users.Any(u => !already.Contains(u.Id) && (!u.IsActive || !AccessRules.CanBeResponsible(u.Role)
+                || (u.DepartmentId != s.DepartmentId && (myFaculty == null || facultyOf.GetValueOrDefault(u.Id) != myFaculty)))))
+            throw ApiException.BadRequest("Yalnızca fakültenizdeki aktif öğretim elemanları sorumlu olarak atanabilir.");
 
         // Asistanlar: bölümdeki aktif Asistan hesapları. Listede olmayan asistanlar dersten çıkarılır.
         var assistantIds = (req.AssistantUserIds ?? new()).Distinct().ToHashSet();

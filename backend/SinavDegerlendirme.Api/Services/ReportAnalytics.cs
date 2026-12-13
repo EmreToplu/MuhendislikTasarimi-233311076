@@ -32,7 +32,11 @@ public static class ReportAnalytics
 
         var keys = exam.AnswerKeys.GroupBy(k => k.Booklet).ToDictionary(g => g.Key, g => g.First());
         if (keys.Count == 0) return (per, null);
-        double ppq = Scoring.PointPerQuestion(exam.TotalPoints, exam.QuestionCount);
+        // 13.12.2026: Karma sınavda optik (çoktan seçmeli) kısım ilk K sorudur; anahtar ve cevaplar yalnızca bu kısmı tutar.
+        // Önceden soru sayısı olarak sınavın tamamı kullanıldığından karma sınavın raporu IndexOutOfRange ile açılmıyordu.
+        int mcN = ExamService.McCount(exam);
+        var mcPts = ExamService.McPoints(exam);
+        double Pt(int q) => q < mcPts.Length ? mcPts[q] : 0;
 
         // kitapçık → o kitapçığın öğrencilerinin soru durumları
         var statuses = present
@@ -44,10 +48,10 @@ public static class ReportAnalytics
         foreach (var key in keys.Values.OrderBy(k => k.Booklet))
         {
             var rows = statuses.GetValueOrDefault(key.Booklet) ?? new();
-            var matrix = rows.Select(st => Enumerable.Range(0, exam.QuestionCount)
-                .Select(q => st[q] == AnswerStatus.Correct ? ppq : 0).ToArray()).ToList();
-            var max = Enumerable.Repeat(ppq, exam.QuestionCount).ToArray();
-            var cancelled = Enumerable.Range(0, exam.QuestionCount).Select(q => IsCancelledKey(key.Answers[q])).ToArray();
+            var matrix = rows.Select(st => Enumerable.Range(0, mcN)
+                .Select(q => q < st.Length && st[q] == AnswerStatus.Correct ? Pt(q) : 0).ToArray()).ToList();
+            var max = Enumerable.Range(0, mcN).Select(Pt).ToArray();
+            var cancelled = Enumerable.Range(0, mcN).Select(q => q >= key.Answers.Length || IsCancelledKey(key.Answers[q])).ToArray();
             per[key.Booklet] = ToDtos(ItemAnalysis.Analyze(matrix, max, cancelled), i => i + 1);
         }
 
@@ -60,7 +64,7 @@ public static class ReportAnalytics
             var parts = new List<(string Booklet, List<AnswerStatus[]> Rows)> { (firstLetter, statuses.GetValueOrDefault(firstLetter) ?? new()) };
             parts.AddRange(included.Select(b => (b, statuses.GetValueOrDefault(b) ?? new())));
 
-            int qc = exam.QuestionCount;
+            int qc = mcN;
             var matrix = new List<double[]>();
             foreach (var (b, rows) in parts)
                 foreach (var st in rows)
@@ -69,7 +73,7 @@ public static class ReportAnalytics
                     for (int q = 1; q <= qc; q++)
                     {
                         int qq = b == firstLetter ? q : links[b].GetValueOrDefault(q);
-                        row[q - 1] = qq >= 1 && qq <= qc && st[qq - 1] == AnswerStatus.Correct ? ppq : 0;
+                        row[q - 1] = qq >= 1 && qq <= qc && qq - 1 < st.Length && st[qq - 1] == AnswerStatus.Correct ? Pt(q - 1) : 0;
                     }
                     matrix.Add(row);
                 }
@@ -78,9 +82,9 @@ public static class ReportAnalytics
                 parts.Any(p =>
                 {
                     int qq = p.Booklet == firstLetter ? q : links[p.Booklet].GetValueOrDefault(q);
-                    return qq >= 1 && qq <= qc && IsCancelledKey(keys[p.Booklet].Answers[qq - 1]);
+                    return qq >= 1 && qq <= qc && qq - 1 < keys[p.Booklet].Answers.Length && IsCancelledKey(keys[p.Booklet].Answers[qq - 1]);
                 })).ToArray();
-            all = ToDtos(ItemAnalysis.Analyze(matrix, Enumerable.Repeat(ppq, qc).ToArray(), cancelled), i => i + 1);
+            all = ToDtos(ItemAnalysis.Analyze(matrix, Enumerable.Range(0, qc).Select(Pt).ToArray(), cancelled), i => i + 1);
             // Eşleşmeyen sorular iptal değil "Eşleşmedi" olarak işaretlenir
             all = all.Select(a => allMissing.Contains(a.QuestionNo) ? a with { Status = "Eşleşmedi", P = null, D = null, RPbis = null, PLabel = null, DLabel = null } : a).ToList();
         }

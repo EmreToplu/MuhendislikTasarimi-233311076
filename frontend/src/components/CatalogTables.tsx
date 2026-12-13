@@ -19,13 +19,17 @@ export function CatalogInfo({ catalog, showSource = false }: { catalog: Departme
  * Dersleri müfredat dönemine göre gruplar. Satıra tıklayınca dersin öğrenim çıktıları açılır (birden fazla ders açık kalabilir);
  * açık dersin satırı turuncu olur, kapatınca eski haline döner.
  */
-export function CatalogTables({ catalog, emptyText, onEdit }: { catalog: DepartmentCatalog; emptyText: string; onEdit?: (c: CatalogCourse) => void }) {
+export function CatalogTables({ catalog, emptyText, onEdit, onToggleActive, busyId }: {
+  catalog: DepartmentCatalog; emptyText: string; onEdit?: (c: CatalogCourse) => void;
+  /** Verilirse satırda "Açık / Kapalı" düğmesi çıkar (bölüm başkanı). */
+  onToggleActive?: (c: CatalogCourse, active: boolean) => void; busyId?: number | null;
+}) {
   const [open, setOpen] = useState<Set<number>>(new Set());
   const toggle = (id: number) => setOpen((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const rows = catalog.courses;
   const semesters = Array.from(new Set(rows.map((r) => r.curriculumSemester))).sort((a, b) => a - b);
   if (rows.length === 0) return <p className="py-6 text-center text-stone-500">{emptyText}</p>;
-  const cols = onEdit ? 7 : 6;
+  const cols = (onEdit ? 7 : 6) + (onToggleActive ? 1 : 0);
   return (
     <div className="space-y-8">
       {semesters.map((s) => {
@@ -41,30 +45,44 @@ export function CatalogTables({ catalog, emptyText, onEdit }: { catalog: Departm
               <table className="table table-fixed">
                 <colgroup>
                   <col className="w-[9%]" />
-                  <col className={onEdit ? "w-[33%]" : "w-[43%]"} />
+                  <col className={onEdit ? (onToggleActive ? "w-[25%]" : "w-[33%]") : "w-[43%]"} />
                   <col className="w-[6%]" />
                   <col className="w-[9%]" />
                   <col className="w-[27%]" />
                   <col className="w-[6%]" />
+                  {onToggleActive && <col className="w-[8%]" />}
                   {onEdit && <col className="w-[10%]" />}
                 </colgroup>
-                <thead><tr><th>Kod</th><th>Ders adı</th><th>AKTS</th><th>Tür</th><th>Koordinatör</th><th>Çıktı</th>{onEdit && <th />}</tr></thead>
+                <thead><tr><th>Kod</th><th>Ders adı</th><th>AKTS</th><th>Tür</th><th>Koordinatör</th><th>Çıktı</th>{onToggleActive && <th>Durum</th>}{onEdit && <th />}</tr></thead>
                 <tbody>
                   {list.map((r) => {
                     const on = open.has(r.id);
                     return (
                       <Fragment key={r.id}>
                         <tr onClick={() => toggle(r.id)} aria-expanded={on} title={on ? "Çıktıları gizle" : "Öğrenim çıktılarını göster"}
-                          className={`cursor-pointer transition ${on ? "bg-orange-500 text-white hover:bg-orange-500 [&>td]:text-white" : "hover:bg-orange-50"}`}>
+                          className={`cursor-pointer transition ${on ? "bg-orange-500 text-white hover:bg-orange-500 [&>td]:text-white" : r.isActive === false ? "bg-stone-50 text-stone-500 hover:bg-orange-50" : "hover:bg-orange-50"}`}>
                           <td className="font-mono text-xs">{r.code}</td>
                           <td>
                             {r.name}
                             {r.isEdited && <span className={`badge ml-2 ${on ? "bg-white/20 text-white" : "bg-amber-50 text-amber-700"}`} title="Bölüm başkanı elle düzenledi; yeniden aktarımda korunur">Düzenlendi</span>}
+                            {r.isActive === false && !onToggleActive && <span className={`badge ml-2 ${on ? "bg-white/20 text-white" : "bg-stone-200 text-stone-600"}`} title="Ders kapalı: dönem için açılamaz">Kapalı</span>}
+                            {r.missingFromBologna && <span className={`badge ml-2 ${on ? "bg-white/20 text-white" : "bg-red-50 text-red-700"}`} title="Son aktarımda Bologna'da bulunamadı">Bologna'da yok</span>}
                           </td>
                           <td>{r.ects}</td>
                           <td>{r.courseType}</td>
                           <td className="truncate text-xs" title={r.coordinator}>{r.coordinator}</td>
                           <td>{r.outcomes.length > 0 ? r.outcomes.length : <span className={`text-xs ${on ? "text-white" : "text-stone-400"}`}>yok</span>}</td>
+                          {onToggleActive && (
+                            <td onClick={(e) => e.stopPropagation()}>
+                              <button role="switch" aria-checked={r.isActive !== false} disabled={busyId === r.id}
+                                aria-label={`${r.code} dersi ${r.isActive !== false ? "açık; kapatmak için tıklayın" : "kapalı; açmak için tıklayın"}`}
+                                title={r.isActive !== false ? "Ders açık. Kapatmak için tıklayın." : "Ders kapalı. Açmak için tıklayın."}
+                                onClick={() => onToggleActive(r, r.isActive === false)}
+                                className={`badge cursor-pointer whitespace-nowrap ${r.isActive !== false ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200" : "bg-stone-200 text-stone-600 hover:bg-stone-300"}`}>
+                                {r.isActive !== false ? "Açık" : "Kapalı"}
+                              </button>
+                            </td>
+                          )}
                           {onEdit && <td className="text-right"><button className="btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); onEdit(r); }}>Düzenle</button></td>}
                         </tr>
                         {on && (
