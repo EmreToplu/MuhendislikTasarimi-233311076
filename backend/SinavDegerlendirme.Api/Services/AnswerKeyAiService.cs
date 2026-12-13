@@ -519,6 +519,27 @@ public class AnswerKeyAiService
         _ => source,
     };
 
+    /// <summary>
+    /// [YZ] PDF kitapçığın soruları: önce yapay zekâsız (PdfPig metni). Sınavın bütün soruları (1..<paramref name="expected"/>)
+    /// bulunduysa yapay zekâya gidilmez. Eksikse (taranmış PDF, bozuk metin) sorular yapay zekâyla okunur; yapay zekâ başarısız olur
+    /// ya da daha az soru dönerse yerelde okunanlar kullanılır. ByAi: sonuç yapay zekâdan mı geldi.
+    /// </summary>
+    public async Task<(List<ParsedQuestion> Qs, bool ByAi)> ReadPdfQuestionsAsync(Exam exam, ExamQuestionFile f, int expected, AiRequestBudget? requests = null)
+    {
+        var (local, _) = ReadLocally(f);
+        var nums = local.Select(q => q.No).ToHashSet();
+        if (expected > 0 && Enumerable.Range(1, expected).All(nums.Contains))
+            return (local.Where(q => q.No <= expected).ToList(), false);
+        _log.LogInformation("PDF yerelde eksik okundu ({Found}/{Expected} soru): {File}; yapay zekâyla okunuyor", nums.Count, expected, f.FileName);
+        try
+        {
+            var ai = await ExtractQuestionsAsync(exam, f, requests);
+            if (ai.Count >= local.Count) return (ai, true);
+        }
+        catch (ApiException) when (local.Count > 0) { /* yerelde okunanlarla devam */ }
+        return (local, false);
+    }
+
     /// <summary>Dosyadaki soruları yapay zekâsız okur: Word doğrudan, PDF metni satır satır.</summary>
     private static (List<ParsedQuestion> Qs, List<string> Warnings) ReadLocally(ExamQuestionFile f)
     {
@@ -560,15 +581,19 @@ public class AnswerKeyAiService
     /// </summary>
     public async Task<List<ParsedQuestion>> ExtractQuestionsAsync(Exam exam, ExamQuestionFile f, AiRequestBudget? requests = null)
     {
+        // [YZ] Bu dosya daha önce okunduysa yapay zekâya yeniden gidilmez (istek hakkı da harcanmaz)
+        if (_files.CachedQuestions(exam.Id, f) is { } cached) return cached;
         var (prompt, attachments) = Build(f, exam);
         var ai = await _gemini.GenerateJsonAsync(prompt, Schema(), ExpectQuestions, feature: "soru_okuma",
             studentNames: exam.Results.Select(r => r.FullName).ToList(), attachments: attachments, requests: requests);
-        return ReadQuestions(ai.Json)
+        var list = ReadQuestions(ai.Json)
             .Where(q => q.No is > 0)
             .GroupBy(q => q.No!.Value).Select(g => g.First())
             .OrderBy(q => q.No)
             .Select(q => new ParsedQuestion(q.No!.Value, q.Text ?? "", q.Options ?? new List<string>()))
             .ToList();
+        if (list.Count > 0) _files.PutQuestions(exam.Id, f, list);
+        return list;
     }
 
     private static (string Prompt, IReadOnlyList<GeminiAttachment>? Attachments) Build(ExamQuestionFile f, Exam exam)

@@ -1,6 +1,6 @@
 # DEVAM — Sınav Değerlendirme Sistemi (güncel durum, 13.12.2026)
 
-Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-76. maddeler) `grep` ile aranır.
+Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-79. maddeler) `grep` ile aranır.
 Panelin kendi notu: panel deposunda `DEVAM.md`. Ayrıntılı tasarım `PLAN.md`, kurulum `README.md`.
 
 ## 0. Yeni sohbette ilk 5 dakika
@@ -47,7 +47,7 @@ EPPlus (resmî sınav Excel'i `report.xlsx`).
   Admin, Yz, Audit, Backup, SysAdminControllers (panel).
 - Arayüz: `pages/` (Dashboard, Course, exam/Step1-5 + AutoMatchModal, Report + report/, Term, Improvement, BolumYonetimi, Department, admin/),
   `components/` (ReportCenter, ReportFlow, Layout, SideNav, Tour, ui, ai/yz), `lib/labels.ts`, `lib/outcomePriority.ts`, `api/types.ts`.
-- Testler: `backend/SinavDegerlendirme.Tests` (488), `tests/kabul` (9 madde), `tests/rapor` (54), `tests/yetki` (317 istek), `tests/yz` (7), `tests/yonetim` (45),
+- Testler: `backend/SinavDegerlendirme.Tests` (491), `tests/kabul` (9 madde), `tests/rapor` (54), `tests/yetki` (317 istek), `tests/yz` (7), `tests/yonetim` (45),
   araçlar `tests/araclar/`.
 
 ## 3. Kurallar (hesap ve YZ)
@@ -60,7 +60,8 @@ EPPlus (resmî sınav Excel'i `report.xlsx`).
 - Madde analizi: p, D (üst/alt %27), r_pbis; 20 öğrenciden azsa "Yetersiz veri".
 - YZ: her iş en fazla 5 istek (`AiRequestBudget`; yeniden denemeler ve yedek modeller dahil), anahtar başına dakikada 5 (`AiRateGate`, `GEMINI_RPM`).
   Anahtar sırası ve model sırası panelden; yedek anahtara/modele geçiş otomatik. Öğrenci adı/numarası istemden temizlenir (`Anonymizer`).
-  ÖÇ eşleştirmede güven 0-100; %70 altı 5. adımda turuncu ünlem, toplu kabule girmez. Word şekilleri (PNG/JPEG/WEBP) görsel olarak, PDF kitapçık dosyanın kendisi olarak gider.
+  Soru okuma ve kitapçık eşleştirme YZ'siz (Word: DocxQuestionParser, PDF: PdfPig; yalnızca metni okunamayan PDF YZ'ye gider; kitapçıklar QuestionMatcher);
+  ÖÇ isteği benzersiz sorularla bir kez gider, sonuç kitapçık karşılıklarına uygulanır. ÖÇ eşleştirmede güven 0-100; %70 altı 5. adımda turuncu ünlem, toplu kabule girmez. Word şekilleri (PNG/JPEG/WEBP) görsel olarak, PDF kitapçık dosyanın kendisi olarak gider.
 - Raporlar: sınav raporu (yönetici özeti ilk sayfa, madde/çeldirici analizi, imza, Ek-n'de şık dağılımı ve yöntem), öğrenci performans raporu
   (kimlikli yalnız ders verene, paylaşım biçimi maskeli), ÖÇ raporu (PÇ, karşılaştırma, soru-çıktı matrisi), iyileştirme raporu (tespit, önlem, önceki dönem etkisi).
   Tablo 15 satıra kadar bölünmez; büyükse ilk sayfada en az %10 (en az 3 satır) kalmazsa yeni sayfada başlar.
@@ -107,3 +108,4 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
 - 77: DEVAM.md kısaltıldı (eski hâli GECMIS.md); test ve kopya araçları depoya taşındı (`tests/araclar/`: kurulum, ortam, api, hepsi, kopya_hazirla, klasor_denetim, ed, bologna_yavas;
   yönetim testinin sahte Bologna verisi `tests/yonetim/veri/bologna`).
 - 78: Kitapçıktan cevap anahtarı ayrıştırmada DbContext eşzamanlılık hatası: GeminiService'in anahtar/model okumaları kilitle sıraya girer, etkin anahtar çağrıya özel (`YzEszamanliTests`).
+- 79: Sınav ile Otomatik Eşleştir: PDF soruları önce sistemde (PdfPig), eksikse YZ (eşzamanlı, sonuç önbellekte); pencere iş sürerken kapatılır, 5. adımda durum şeridi ve "Pencereyi aç".

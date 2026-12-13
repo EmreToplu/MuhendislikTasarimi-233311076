@@ -42,7 +42,35 @@ public class QuestionFileStore
             });
     }
 
-    public void Clear(int examId) { _byExam.TryRemove(examId, out _); _figures.TryRemove(examId, out _); }
+    public void Clear(int examId)
+    {
+        _byExam.TryRemove(examId, out _);
+        _figures.TryRemove(examId, out _);
+        foreach (var k in _questions.Keys.Where(k => k.StartsWith($"{examId}:"))) _questions.TryRemove(k, out _);
+    }
+
+    // [YZ] 13.12.2026: PDF'ten yapay zekâyla okunan sorular. Aynı dosya (içeriğin özetiyle) ikinci kez okunmaz:
+    // cevap anahtarı adımında okunan kitapçık, öğrenme çıktısı eşleştirmesinde ve yeniden denemede beklemeden gelir.
+    private readonly ConcurrentDictionary<string, (DateTime At, List<ParsedQuestion> Questions)> _questions = new();
+
+    private static string QuestionKey(int examId, ExamQuestionFile f) =>
+        $"{examId}:{f.Booklet}:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f.Data))}";
+
+    public List<ParsedQuestion>? CachedQuestions(int examId, ExamQuestionFile f)
+    {
+        var key = QuestionKey(examId, f);
+        if (!_questions.TryGetValue(key, out var v)) return null;
+        if (DateTime.UtcNow - v.At > Lifetime) { _questions.TryRemove(key, out _); return null; }
+        return v.Questions;
+    }
+
+    public void PutQuestions(int examId, ExamQuestionFile f, List<ParsedQuestion> questions)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var (k, v) in _questions)
+            if (now - v.At > Lifetime) _questions.TryRemove(k, out _);
+        _questions[QuestionKey(examId, f)] = (now, questions);
+    }
 
     // [YZ] 13.12.2026: Word'den okunan soru şekilleri (kitapçık → soru no → resimler). Öğrenme çıktısı eşleştirmesinde
     // yapay zekâya görsel olarak gönderilir. Dosyalar gibi yalnızca bellekte ve aynı süreyle tutulur.

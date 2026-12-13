@@ -59,15 +59,22 @@ public class AutoMatchService
         var examBooklets = ExamService.BookletsOf(exam);
         var parsed = new List<ParsedBooklet>();
         var requests = new AiRequestBudget();   // [YZ] PDF kitapçıklarının okunması tek iş: en fazla 5 istek
-        foreach (var f in stored.Where(f => examBooklets.Contains(f.Booklet)))
+        var files = stored.Where(f => examBooklets.Contains(f.Booklet)).ToList();
+        // PDF kitapçıklar önce yapay zekâsız okunur (PdfPig metni); bütün sorular bulunamazsa (taranmış PDF) o kitapçık
+        // yapay zekâya gider. Yapay zekâya gidenler eşzamanlı okunur, daha önce okunan dosya önbellekten gelir.
+        var pdfTasks = files.Where(f => f.ContentType == "application/pdf")
+            .ToDictionary(f => f.Booklet, f => _keyAi.ReadPdfQuestionsAsync(exam, f, exam.QuestionCount, requests));
+        try { await Task.WhenAll(pdfTasks.Values); }
+        catch (ApiException) { /* hata aşağıda kitapçık sırasıyla bildirilir */ }
+        foreach (var f in files)
         {
-            if (f.ContentType == "application/pdf")
+            if (pdfTasks.TryGetValue(f.Booklet, out var task))
             {
-                var qs = await _keyAi.ExtractQuestionsAsync(exam, f, requests);
+                var (qs, byAi) = await task;   // başarısızsa ilk hatalı kitapçığın hatası fırlar
                 if (qs.Count == 0)
-                    throw new ApiException(422, $"\"{f.FileName}\" dosyasında yapay zekâ soru bulamadı.") { Code = "AI_NO_QUESTIONS" };
+                    throw new ApiException(422, $"\"{f.FileName}\" dosyasında soru bulunamadı (sorular resim olarak eklenmiş olabilir).") { Code = "AI_NO_QUESTIONS" };
                 parsed.Add(new ParsedBooklet(f.FileName, f.Booklet, "filename", qs,
-                    new List<string> { "Sorular PDF'ten yapay zekâyla okundu; eşleşmeleri kontrol edin." }));
+                    byAi ? new List<string> { "PDF'in metni okunamadığı için sorular yapay zekâyla okundu; eşleşmeleri kontrol edin." } : new List<string>()));
                 continue;
             }
             try

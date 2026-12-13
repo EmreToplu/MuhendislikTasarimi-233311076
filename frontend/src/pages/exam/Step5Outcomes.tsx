@@ -3,8 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { AutoOutcomeItem, Outcome, OutcomesData } from "../../api/types";
-import { useConfirm } from "../../components/feedback";
-import AutoMatchModal from "./AutoMatchModal";
+import { useConfirm, useToast } from "../../components/feedback";
+import AutoMatchModal, { AutoMatchBanner, type AutoMatchStatus } from "./AutoMatchModal";
 import { Alert, ErrorText, Modal, Spinner } from "../../components/ui";
 import { AiDisclaimer, AI_DISABLED_TEXT, useAiStatus } from "../../components/yz";
 import { assign, cycle, isLowConfidence, LOW_CONFIDENCE, manualLink, ordered, remove as removeLink, toDto, type LinkMap, type LinkMeta, type LinkRow } from "./outcomeLinks";
@@ -27,7 +27,19 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
   // Kitapçıklar arası soru karşılıkları (Sınav ile Otomatik Eşleştir'den): kitapçık → (ilk kitapçık soru → o kitapçık soru)
   const [links, setLinks] = useState<Record<string, Record<number, number>> | null>(null);
   const [optionMaps, setOptionMaps] = useState<Record<string, Record<number, string>> | null>(null);
-  const [autoOpen, setAutoOpen] = useState(false);
+  // Sınav ile Otomatik Eşleştir: "hidden" = iş sürerken pencere kapatıldı; bileşen bağlı kalır, iş arka planda sürer
+  const [auto, setAuto] = useState<"closed" | "open" | "hidden">("closed");
+  const [autoStatus, setAutoStatus] = useState<AutoMatchStatus | null>(null);
+  const autoOpen = auto === "open";
+  const toast = useToast();
+  // Pencere gizliyken iş biterse bildirim
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    const busyNow = !!autoStatus?.busy;
+    if (wasBusy.current && !busyNow && auto === "hidden" && autoStatus?.last)
+      (autoStatus.last.kind === "error" ? toast.error : toast.success)(autoStatus.last.text, 6000);
+    wasBusy.current = busyNow;
+  }, [autoStatus, auto, toast]);
   const map = maps[booklet] ?? {};
   const firstBooklet = data.data?.booklets?.[0] ?? "A";
 
@@ -230,7 +242,7 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
             </span>
           ))}
         </div>
-        <button data-tour="otomatik-eslestir" className="btn-outline btn-sm gap-1.5" disabled={d.outcomes.length === 0 || !ai.enabled} onClick={() => setAutoOpen(true)}
+        <button data-tour="otomatik-eslestir" className="btn-outline btn-sm gap-1.5" disabled={d.outcomes.length === 0 || !ai.enabled} onClick={() => setAuto("open")}
           title={!ai.enabled ? AI_DISABLED_TEXT : d.outcomes.length === 0 ? "Önce dersin öğrenme çıktılarını ekleyin" : "Sınav kitapçıklarını (Word) yükleyip soruları çıktılarla otomatik eşleştirin"}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-orange-500">
             <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
@@ -238,6 +250,10 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
           Sınav ile Otomatik Eşleştir
         </button>
       </div>
+
+      {auto === "hidden" && autoStatus && (autoStatus.busy || autoStatus.last) && (
+        <AutoMatchBanner status={autoStatus} onOpen={() => setAuto("open")} onDismiss={() => { setAuto("closed"); setAutoStatus(null); }} />
+      )}
 
       {multi && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -448,9 +464,10 @@ export default function Step5Outcomes({ exam, onBack }: StepProps) {
         <AiDisclaimer className="mt-2" />
       </Modal>
 
-      {autoOpen && (
+      {auto !== "closed" && (
         <AutoMatchModal exam={exam} outcomes={d.outcomes} examBooklets={booklets} questionCount={d.questionCount}
-          saved={d.lastAutoMatch ?? null} onClose={() => setAutoOpen(false)}
+          hidden={auto === "hidden"} onHide={() => setAuto("hidden")} onStatus={setAutoStatus}
+          saved={d.lastAutoMatch ?? null} onClose={() => { setAuto("closed"); setAutoStatus(null); }}
           onApply={(items, om) => { restoredRef.current = true; setRestoredAt(null); applyAuto(items, om); refresh(); }} />
       )}
 

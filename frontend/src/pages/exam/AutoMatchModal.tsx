@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { SavedAutoMatch, AutoAiPairs, AutoBooklet, AutoOutcomeItem, AutoOutcomeResult, AutoPair, AutoParseResult, Exam, MasterQuestion, Outcome } from "../../api/types";
@@ -21,8 +21,23 @@ const FIGURE_TITLE: Record<string, string> = {
  *  1) Word (.docx) kitapçıklarını yükle   2) kitapçıklar arası soru eşleştirme / çakışma çözümü
  *  3) benzersiz soruları tek Gemini isteğiyle öğrenme çıktılarına eşleştir → 5. adımdaki seçimlere işlenir.
  */
+/** Pencerenin durumu: sayfadaki "arka planda sürüyor" şeridi için (pencere gizliyken de güncellenir). */
+export interface AutoMatchStatus {
+  /** Süren iş ("Sorular okunuyor" gibi); yoksa null */
+  busy: string | null;
+  /** Süren işin başladığı an (ms) */
+  startedAt: number | null;
+  /** Son biten işin sonucu */
+  last: { kind: "ok" | "error"; text: string } | null;
+}
+
 interface Props {
   exam: Exam;
+  /** Pencere gizli: bileşen bağlı kalır, süren istek ve sonucu kaybolmaz (sayfa kullanılabilir) */
+  hidden?: boolean;
+  /** İş sürerken kapatılınca çağrılır: pencere gizlenir, iş arka planda sürer */
+  onHide?: () => void;
+  onStatus?: (s: AutoMatchStatus) => void;
   outcomes: Outcome[];
   examBooklets: string[];
   questionCount: number;
@@ -45,8 +60,10 @@ const snippet = (q: { stem: string; options: string[] } | undefined, n = 70) => 
   return t.length > n ? t.slice(0, n) + "…" : t;
 };
 
-export default function AutoMatchModal({ exam, outcomes, examBooklets, questionCount, onClose, onApply, saved }: Props) {
+export default function AutoMatchModal({ exam, outcomes, examBooklets, questionCount, onClose, onApply, saved, hidden = false, onHide, onStatus }: Props) {
   const toast = useToast();
+  const [last, setLast] = useState<AutoMatchStatus["last"]>(null);
+  const failText = (e: unknown) => (e instanceof Error ? e.message : String(e));
   const [stage, setStage] = useState<1 | 2 | 3>(saved ? 3 : 1);
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -108,7 +125,11 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
       const single = r.booklets.length === 1;
       const clean = r.warnings.length === 0 && r.booklets.every((b) => b.warnings.length === 0);
       setStage(single && clean ? 3 : 2);
+      setLast({ kind: "ok", text: single && clean
+        ? "Sorular okundu. Öğrenme çıktılarıyla eşleştirmeyi pencerede başlatın."
+        : `Sorular okundu (${r.booklets.length} kitapçık). Kitapçık eşleştirmesini pencerede kontrol edin.` });
     },
+    onError: (e) => setLast({ kind: "error", text: `Sorular okunamadı: ${failText(e)}` }),
   });
 
   // ---------------------------------------------------------------- 2) kitapçıklar arası eşleştirme
@@ -190,6 +211,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
         return next;
       });
       setAiPairInfo({ model: r.model, notes: r.notes });
+      setLast({ kind: "ok", text: `Yapay zekâ ${r.pairs.length} kitapçık eşleşmesi önerdi. Pencerede kontrol edin.` });
       if (r.pairs.length === 0) toast.info(`${r.model} açıkta kalan sorular için eşleşme bulamadı. Elle eşleştirin ya da bağımsız işaretleyin.`, 5000);
       else toast.success(`${r.model} ${r.pairs.length} eşleşme önerdi; listede "Yapay zekâ" etiketiyle görünüyor. Kontrol edin.`, 5000);
       void added;
@@ -225,17 +247,31 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
       onApply(r.items, optionMaps());
       const n = r.items.reduce((s, it) => s + Object.keys(it.booklet_mappings).length, 0);
       toast.success(`Eşleştirme tamamlandı (${r.model}): ${r.items.length} soru öğrenme çıktılarına bağlandı (${n} kitapçık sorusu işaretlendi).`, 5000);
+      setLast({ kind: "ok", text: `Eşleştirme tamamlandı: ${r.items.length} soru öğrenme çıktılarına bağlandı ve bu sayfadaki seçimlere işlendi.` });
     },
+    onError: (e) => setLast({ kind: "error", text: `Öğrenme çıktıları eşleştirilemedi: ${failText(e)}` }),
   });
 
-  // Gemini çalışırken pencere kapanmasın
-  const busy = parse.isPending || outcome.isPending || aiPairs.isPending;
+  // İş sürerken pencere kapatılırsa gizlenir (bileşen bağlı kalır); iş arka planda sürer, sonuç kaybolmaz
+  const busyLabel = parse.isPending ? "Sorular okunuyor" : aiPairs.isPending ? "Kitapçıklar yapay zekâyla eşleştiriliyor"
+    : outcome.isPending ? "Sorular öğrenme çıktılarıyla eşleştiriliyor" : null;
+  const busy = busyLabel != null;
   const aiPairSec = useElapsed(aiPairs.isPending);
+  const parseSec = useElapsed(parse.isPending);
+  const startedAt = useRef<number | null>(null);
+  if (busy && startedAt.current == null) startedAt.current = Date.now();
+  if (!busy) startedAt.current = null;
+  useEffect(() => { if (busy) setLast(null); }, [busy]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
+    onStatus?.({ busy: busyLabel, startedAt: startedAt.current, last });
+  }, [busyLabel, last, onStatus]);
+  const requestClose = () => { if (busy) onHide?.(); else onClose(); };
+  useEffect(() => {
+    if (hidden) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") requestClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
+  });
 
   const canGo2to3 = unresolved.length === 0;
   // [YZ] güveni düşük eşleşmeler (sunucunun eşiği; eski kayıtlarda 70)
@@ -246,7 +282,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   const firstCount = (code: string) => result?.items.filter((i) => i.matched_lo_codes[0] === code).length ?? 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className={`fixed inset-0 z-50 items-center justify-center bg-black/40 p-4 ${hidden ? "hidden" : "flex"}`} aria-hidden={hidden}>
       <div className="card flex max-h-[92vh] w-full max-w-3xl flex-col" role="dialog" aria-modal="true" aria-label="Sınav ile Otomatik Eşleştir">
         {/* Başlık + adım göstergesi */}
         <div className="border-b border-stone-200 px-6 pb-4 pt-5">
@@ -255,7 +291,8 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
               <h2 className="text-lg">Sınav ile Otomatik Eşleştir</h2>
               <p className="mt-0.5 text-sm text-stone-500">Sınav kitapçıklarını yükleyin; sorular öğrenme çıktılarıyla otomatik eşleştirilsin.</p>
             </div>
-            <button className="rounded p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-40" onClick={onClose} disabled={busy} aria-label="Kapat">✕</button>
+            <button className="rounded p-1 text-stone-500 hover:bg-stone-100 disabled:opacity-40" onClick={requestClose} disabled={busy && !onHide}
+              aria-label={busy ? "Pencereyi kapat (işlem arka planda sürer)" : "Kapat"} title={busy ? "Pencereyi kapatın; işlem arka planda sürer ve 5. adımda durumu görünür." : "Kapat"}>✕</button>
           </div>
           <Stepper stage={stage} />
         </div>
@@ -270,14 +307,14 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                   <ul className="mt-2 divide-y divide-orange-100 rounded-lg border border-orange-100 bg-white">
                     {storedFiles.map((f) => (
                       <li key={f.id} className="flex items-center gap-3 px-3 py-2">
-                        <DocIcon />
+                        <DocIcon pdf={f.fileName.toLowerCase().endsWith(".pdf")} />
                         <span className="min-w-0 flex-1 truncate text-sm text-stone-800">{f.fileName}</span>
                         <span className="shrink-0 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">{f.booklet} kitapçığı</span>
                       </li>
                     ))}
                   </ul>
                   <p className="mt-2 text-xs text-stone-500">
-                    "Soruları Oku" ile devam edin. PDF dosyalarındaki sorular yapay zekâyla okunur.
+                    "Soruları Oku" ile devam edin. Sorular sistemde okunur; yalnızca metni okunamayan (taranmış) PDF'ler yapay zekâya gider.
                     Başka dosya kullanmak isterseniz aşağıya Word dosyalarını bırakabilirsiniz.
                   </p>
                 </div>
@@ -326,6 +363,9 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                   <> Kitapçıklarda soruların ve şıkların sırası farklı olabilir; aynı soru metninden eşleştirilir.</>
                 )}
               </div>
+              <AiWaiting active={parse.isPending} hint="Pencereyi kapatabilirsiniz; işlem arka planda sürer, durumu 5. adımda görünür ve pencereyi oradan yeniden açabilirsiniz.">
+                Sorular okunuyor… Word ve metin içeren PDF'ler sistemde okunur; yalnızca metni okunamayan PDF'ler yapay zekâya gider.
+              </AiWaiting>
               <ErrorBox error={parse.error} />
             </div>
           )}
@@ -502,7 +542,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                       Gemini API anahtarı henüz tanımlı değil. Anahtarı sistem yöneticisi yönetim panelindeki Yapay zekâ sayfasından ekler.
                     </Alert>
                   )}
-                  <AiWaiting active={outcome.isPending}>
+                  <AiWaiting active={outcome.isPending} hint="Pencereyi kapatabilirsiniz; işlem arka planda sürer, durumu 5. adımda görünür ve pencereyi oradan yeniden açabilirsiniz.">
                     Gemini soruları öğrenme çıktılarıyla eşleştiriyor… (genellikle 10–60 saniye)
                   </AiWaiting>
                   <ErrorBox error={outcome.error} />
@@ -593,7 +633,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
             {stage === 2 && unresolved.length > 0 && <span className="text-xs text-amber-700">{unresolved.length} soru için seçim yapın</span>}
             {stage === 1 && (
               <button className="btn-primary" disabled={(files.length === 0 && !useStored) || parse.isPending} onClick={() => parse.mutate()}>
-                {parse.isPending ? "Okunuyor…" : "Soruları Oku →"}
+                {parse.isPending ? `Okunuyor… ${formatElapsed(parseSec)}` : "Soruları Oku →"}
               </button>
             )}
             {stage === 2 && (
@@ -654,13 +694,47 @@ function MethodBadge({ p }: { p: AutoPair }) {
   return <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${c}`}>{t}</span>;
 }
 
-function DocIcon() {
+function DocIcon({ pdf = false }: { pdf?: boolean }) {
+  const c = pdf ? "#dc2626" : "#2563eb";
   return (
     <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden className="shrink-0">
-      <path d="M10 3h14l9 9v23a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="#fff" stroke="#2563eb" strokeWidth="1.6" />
-      <path d="M24 3v7a2 2 0 0 0 2 2h7" fill="none" stroke="#2563eb" strokeWidth="1.6" />
-      <rect x="4" y="22" width="24" height="11" rx="2" fill="#2563eb" />
-      <text x="16" y="30" textAnchor="middle" fontSize="7" fontWeight="700" fill="#fff" fontFamily="Inter, sans-serif">DOCX</text>
+      <path d="M10 3h14l9 9v23a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="#fff" stroke={c} strokeWidth="1.6" />
+      <path d="M24 3v7a2 2 0 0 0 2 2h7" fill="none" stroke={c} strokeWidth="1.6" />
+      <rect x="4" y="22" width="24" height="11" rx="2" fill={c} />
+      <text x="16" y="30" textAnchor="middle" fontSize="7" fontWeight="700" fill="#fff" fontFamily="Inter, sans-serif">{pdf ? "PDF" : "DOCX"}</text>
     </svg>
+  );
+}
+
+/** Pencere gizliyken 5. adımda görünen şerit: süren iş ve geçen süre ya da son sonuç; pencereyi yeniden açma düğmesi. */
+export function AutoMatchBanner({ status, onOpen, onDismiss }: { status: AutoMatchStatus; onOpen: () => void; onDismiss: () => void }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!status.busy) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [status.busy]);
+  const sec = status.startedAt ? Math.max(0, Math.floor((now - status.startedAt) / 1000)) : 0;
+  const tone = status.busy ? "border-orange-200 bg-orange-50 text-orange-900"
+    : status.last?.kind === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-900";
+  return (
+    <div className={`mt-4 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm ${tone}`} role="status" aria-live="polite">
+      {status.busy
+        ? <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-orange-300 border-t-orange-600" />
+        : <span className="text-base leading-none">{status.last?.kind === "error" ? "!" : "✓"}</span>}
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">
+          Sınav ile Otomatik Eşleştir: {status.busy ? `${status.busy}…` : status.last?.text ?? "işlem bitti."}
+          {status.busy && <span className="ml-2 tabular-nums font-semibold text-orange-700">{formatElapsed(sec)}</span>}
+        </div>
+        {status.busy && (
+          <div className="mt-0.5 text-xs text-orange-800/80">
+            İşlem arka planda sürüyor; bu sırada sayfayı kullanabilirsiniz. Bittiğinde burada ve bildirimle haber verilir.
+          </div>
+        )}
+      </div>
+      <button className="btn-outline btn-sm bg-white" onClick={onOpen}>Pencereyi aç</button>
+      {!status.busy && <button className="rounded p-1 opacity-60 hover:opacity-100" onClick={onDismiss} aria-label="Şeridi kapat">✕</button>}
+    </div>
   );
 }
