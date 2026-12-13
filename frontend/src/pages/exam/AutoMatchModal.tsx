@@ -18,7 +18,7 @@ const FIGURE_TITLE: Record<string, string> = {
 
 /**
  * "Sınav ile Otomatik Eşleştir" penceresi — 3 adım:
- *  1) Word (.docx) kitapçıklarını yükle   2) kitapçıklar arası soru eşleştirme / çakışma çözümü
+ *  1) Word (.docx) ya da PDF kitapçıklarını yükle   2) kitapçıklar arası soru eşleştirme / çakışma çözümü
  *  3) benzersiz soruları tek Gemini isteğiyle öğrenme çıktılarına eşleştir → 5. adımdaki seçimlere işlenir.
  */
 /** Pencerenin durumu: sayfadaki "arka planda sürüyor" şeridi için (pencere gizliyken de güncellenir). */
@@ -48,8 +48,9 @@ interface Props {
   onApply: (items: AutoOutcomeItem[], optionMaps: Record<string, Record<number, string>>) => void;
 }
 
-/** Dosya adı kitapçık harfiyle bitmeli: …_A.docx, …_B.docx (tek kitapçıkta da …_A.docx). */
-const NAME_RULE = /_([A-D])\.docx$/i;
+/** Dosya adı kitapçık harfiyle bitmeli: …_A.docx, …_B.pdf (tek kitapçıkta da …_A). */
+const NAME_RULE = /_([A-D])\.(docx|pdf)$/i;
+const isPdfFile = (name: string) => name.toLowerCase().endsWith(".pdf");
 const letterOfFile = (f: File) => NAME_RULE.exec(f.name.trim())?.[1].toUpperCase() ?? null;
 type Choice = "" | "ind" | `${number}`;
 
@@ -91,9 +92,9 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
     const msgs: string[] = [];
     const next = [...files];
     for (const f of Array.from(list)) {
-      if (!f.name.toLowerCase().endsWith(".docx")) { msgs.push(`"${f.name}" eklenmedi: yalnızca Word (.docx) dosyaları kabul edilir.`); continue; }
+      if (!/\.(docx|pdf)$/i.test(f.name)) { msgs.push(`"${f.name}" eklenmedi: yalnızca Word (.docx) ya da PDF dosyaları kabul edilir.`); continue; }
       const l = letterOfFile(f);
-      if (!l) { msgs.push(`"${f.name}" eklenmedi: dosya adı kitapçık harfiyle bitmelidir (ör. Vize_A.docx).`); continue; }
+      if (!l) { msgs.push(`"${f.name}" eklenmedi: dosya adı kitapçık harfiyle bitmelidir (ör. Vize_A.docx ya da Vize_A.pdf).`); continue; }
       if (!examBooklets.includes(l)) { msgs.push(`"${f.name}" eklenmedi: ${l} kitapçığı bu sınavın cevap anahtarında yok (kitapçıklar: ${examBooklets.join(", ")}).`); continue; }
       const same = next.findIndex((x) => letterOfFile(x) === l);
       if (same >= 0) { msgs.push(`${l} kitapçığı için "${next[same].name}" yerine "${f.name}" kullanılacak.`); next.splice(same, 1); }
@@ -307,7 +308,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                   <ul className="mt-2 divide-y divide-orange-100 rounded-lg border border-orange-100 bg-white">
                     {storedFiles.map((f) => (
                       <li key={f.id} className="flex items-center gap-3 px-3 py-2">
-                        <DocIcon pdf={f.fileName.toLowerCase().endsWith(".pdf")} />
+                        <DocIcon pdf={isPdfFile(f.fileName)} />
                         <span className="min-w-0 flex-1 truncate text-sm text-stone-800">{f.fileName}</span>
                         <span className="shrink-0 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">{f.booklet} kitapçığı</span>
                       </li>
@@ -315,7 +316,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                   </ul>
                   <p className="mt-2 text-xs text-stone-500">
                     "Soruları Oku" ile devam edin. Sorular sistemde okunur; yalnızca metni okunamayan (taranmış) PDF'ler yapay zekâya gider.
-                    Başka dosya kullanmak isterseniz aşağıya Word dosyalarını bırakabilirsiniz.
+                    Başka dosya kullanmak isterseniz aşağıya Word ya da PDF dosyalarını bırakabilirsiniz.
                   </p>
                 </div>
               )}
@@ -330,9 +331,9 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                     <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
                   </svg>
                 </span>
-                <span className="mt-3 text-sm font-semibold text-stone-900">Word dosyalarını sürükleyip bırakın</span>
-                <span className="mt-0.5 text-sm text-stone-500">ya da <span className="font-medium text-orange-600">göz atın</span> · yalnızca .docx · her kitapçık için bir dosya</span>
-                <input type="file" accept=".docx" multiple className="hidden"
+                <span className="mt-3 text-sm font-semibold text-stone-900">Word ya da PDF dosyalarını sürükleyip bırakın</span>
+                <span className="mt-0.5 text-sm text-stone-500">ya da <span className="font-medium text-orange-600">göz atın</span> · .docx ya da .pdf · her kitapçık için bir dosya</span>
+                <input type="file" accept=".docx,.pdf" multiple className="hidden"
                   onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
               </label>
 
@@ -340,7 +341,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                 <ul className="divide-y divide-stone-100 rounded-xl border border-stone-200">
                   {files.map((f) => (
                     <li key={f.name + f.size} className="flex items-center gap-3 px-4 py-2.5">
-                      <DocIcon />
+                      <DocIcon pdf={isPdfFile(f.name)} />
                       <span className="min-w-0 flex-1 truncate text-sm text-stone-800">{f.name}</span>
                       <span className="shrink-0 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-700">{letterOfFile(f)} kitapçığı</span>
                       <span className="text-xs tabular-nums text-stone-400">{(f.size / 1024).toFixed(0)} KB</span>
@@ -353,11 +354,11 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
               {fileError && <Alert kind="warning">{fileError}</Alert>}
 
               <div className="rounded-xl bg-stone-50 px-4 py-3 text-xs leading-relaxed text-stone-500">
-                <b className="text-stone-700">Her kitapçığı ayrı Word dosyası olarak yükleyin;</b> tüm kitapçıklar tek dosyada olamaz.
+                <b className="text-stone-700">Her kitapçığı ayrı bir Word ya da PDF dosyası olarak yükleyin;</b> tüm kitapçıklar tek dosyada olamaz.
                 Dosya adı kitapçık harfiyle bitmelidir:{" "}
-                {examBooklets.map((l, i) => <span key={l}>{i > 0 && ", "}<code className="rounded bg-white px-1">…_{l}.docx</code></span>)}
+                {examBooklets.map((l, i) => <span key={l}>{i > 0 && ", "}<code className="rounded bg-white px-1">…_{l}.docx</code> / <code className="rounded bg-white px-1">…_{l}.pdf</code></span>)}
                 {examBooklets.length > 1 ? <> (bu sınavın kitapçıkları: <b className="text-stone-700">{examBooklets.join(", ")}</b>).</> : "."}
-                {examBooklets.length === 1 && <> Bu sınavda tek kitapçık var; dosya adı yine <b className="text-stone-700">_A.docx</b> ile bitmelidir (ör. <code className="rounded bg-white px-1">Vize_A.docx</code>).</>}
+                {examBooklets.length === 1 && <> Bu sınavda tek kitapçık var; dosya adı yine <b className="text-stone-700">_A.docx</b> ya da <b className="text-stone-700">_A.pdf</b> ile bitmelidir (ör. <code className="rounded bg-white px-1">Vize_A.docx</code>).</>}
                 {" "}Sorular <b className="text-stone-700">1, 2, 3 …</b> diye numaralı olmalıdır.
                 {examBooklets.length > 1 && (
                   <> Kitapçıklarda soruların ve şıkların sırası farklı olabilir; aynı soru metninden eşleştirilir.</>

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
 using SinavDegerlendirme.Api.Domain;
@@ -116,6 +117,25 @@ public class SoruOkumaHizTests
         // B'nin 1. sorusu A'nın 3. sorusudur (aynı metin): eşleştirme sistemde yapılır
         var b = res.Booklets.Single(x => x.Letter == "B");
         Assert.Contains(res.Matched, p => p.OtherKey == b.Key && p.OtherNo == 1 && p.RefNo == 3);
+    }
+
+    [Fact]
+    public async Task Pencereden_PDF_kitapcik_yuklenebilir_ve_sistemde_okunur()
+    {
+        var h = new FakeGemini();
+        var (auto, exam) = Make(h);
+        exam.AnswerKeys.RemoveAll(k => k.Booklet is "C" or "D");
+        IFormFile Form(string name, byte[] data) =>
+            new Microsoft.AspNetCore.Http.FormFile(new MemoryStream(data), 0, data.Length, "files", name);
+
+        var res = await auto.ParseAsync(exam, new[] { Form("Lineer_Cebir_A.pdf", TextPdf(1, 2, 3)), Form("Lineer_Cebir_B.pdf", TextPdf(2, 3, 1)) });
+
+        Assert.Equal(0, h.Calls);
+        Assert.Equal(new[] { "A", "B" }, res.Booklets.Select(b => b.Letter));
+        Assert.Contains(res.Matched, p => p.OtherNo == 3 && p.RefNo == 1);
+        // Yanlış uzantı hâlâ reddedilir
+        var ex = await Assert.ThrowsAsync<ApiException>(() => auto.ParseAsync(exam, new[] { Form("Sinav_A.txt", new byte[] { 1 }) }));
+        Assert.Equal("DOCX_WRONG_TYPE", ex.Code);
     }
 
     [Fact]

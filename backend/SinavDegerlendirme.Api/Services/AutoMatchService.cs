@@ -55,28 +55,12 @@ public class AutoMatchService
         ExamService.RequireStep(exam, 5);
         var stored = _keyAi.StoredFiles(exam.Id);
         if (stored.Count == 0)
-            throw new ApiException(400, "1. adımda yüklenen soru dosyası bulunamadı. Soru dosyaları güvenlik gereği kaydedilmez; sunucu yeniden başladıysa ya da üzerinden 12 saatten fazla geçtiyse Word dosyalarını burada ekleyin.") { Code = "NO_QUESTION_FILES" };
+            throw new ApiException(400, "1. adımda yüklenen soru dosyası bulunamadı. Soru dosyaları güvenlik gereği kaydedilmez; sunucu yeniden başladıysa ya da üzerinden 12 saatten fazla geçtiyse kitapçık dosyalarını (Word ya da PDF) burada ekleyin.") { Code = "NO_QUESTION_FILES" };
         var examBooklets = ExamService.BookletsOf(exam);
-        var parsed = new List<ParsedBooklet>();
-        var requests = new AiRequestBudget();   // [YZ] PDF kitapçıklarının okunması tek iş: en fazla 5 istek
         var files = stored.Where(f => examBooklets.Contains(f.Booklet)).ToList();
-        // PDF kitapçıklar önce yapay zekâsız okunur (PdfPig metni); bütün sorular bulunamazsa (taranmış PDF) o kitapçık
-        // yapay zekâya gider. Yapay zekâya gidenler eşzamanlı okunur, daha önce okunan dosya önbellekten gelir.
-        var pdfTasks = files.Where(f => f.ContentType == "application/pdf")
-            .ToDictionary(f => f.Booklet, f => _keyAi.ReadPdfQuestionsAsync(exam, f, exam.QuestionCount, requests));
-        try { await Task.WhenAll(pdfTasks.Values); }
-        catch (ApiException) { /* hata aşağıda kitapçık sırasıyla bildirilir */ }
-        foreach (var f in files)
+        var parsed = await ReadPdfBookletsAsync(exam, files.Where(f => f.ContentType == "application/pdf").ToList(), new AiRequestBudget());
+        foreach (var f in files.Where(f => f.ContentType != "application/pdf"))
         {
-            if (pdfTasks.TryGetValue(f.Booklet, out var task))
-            {
-                var (qs, byAi) = await task;   // başarısızsa ilk hatalı kitapçığın hatası fırlar
-                if (qs.Count == 0)
-                    throw new ApiException(422, $"\"{f.FileName}\" dosyasında soru bulunamadı (sorular resim olarak eklenmiş olabilir).") { Code = "AI_NO_QUESTIONS" };
-                parsed.Add(new ParsedBooklet(f.FileName, f.Booklet, "filename", qs,
-                    byAi ? new List<string> { "PDF'in metni okunamadığı için sorular yapay zekâyla okundu; eşleşmeleri kontrol edin." } : new List<string>()));
-                continue;
-            }
             try
             {
                 var p = DocxQuestionParser.Parse(f.Data, f.FileName);
@@ -93,23 +77,47 @@ public class AutoMatchService
         return await BuildResultAsync(exam, parsed, examBooklets, parsed.Count);
     }
 
+    private static bool IsDocx(string name) => name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase);
+    private static bool IsPdfName(string name) => name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// PDF kitapçıklar önce yapay zekâsız okunur (PdfPig metni); bütün sorular bulunamazsa (taranmış PDF) o kitapçık yapay zekâya
+    /// gider. Yapay zekâya gidenler eşzamanlı okunur (tek iş bütçesi: en fazla 5 istek), daha önce okunan dosya önbellekten gelir.
+    /// </summary>
+    private async Task<List<ParsedBooklet>> ReadPdfBookletsAsync(Exam exam, List<ExamQuestionFile> pdfs, AiRequestBudget requests)
+    {
+        var tasks = pdfs.OrderBy(f => f.Booklet).Select(f => (File: f, Task: _keyAi.ReadPdfQuestionsAsync(exam, f, exam.QuestionCount, requests))).ToList();
+        try { await Task.WhenAll(tasks.Select(t => t.Task)); }
+        catch (ApiException) { /* hata aşağıda kitapçık sırasıyla bildirilir */ }
+        var list = new List<ParsedBooklet>();
+        foreach (var (f, task) in tasks)
+        {
+            var (qs, byAi) = await task;   // başarısızsa ilk hatalı kitapçığın hatası fırlar
+            if (qs.Count == 0)
+                throw new ApiException(422, $"\"{f.FileName}\" dosyasında soru bulunamadı (sorular resim olarak eklenmiş olabilir).") { Code = "AI_NO_QUESTIONS" };
+            list.Add(new ParsedBooklet(f.FileName, f.Booklet, "filename", qs,
+                byAi ? new List<string> { "PDF'in metni okunamadığı için sorular yapay zekâyla okundu; eşleşmeleri kontrol edin." } : new List<string>()));
+        }
+        return list;
+    }
+
     // =====================================================================
     // 1) Word dosyalarını ayrıştır + kitapçıklar arası eşleştir
     // =====================================================================
     public async Task<AutoParseResultDto> ParseAsync(Exam exam, IReadOnlyList<IFormFile> files)
     {
         ExamService.RequireStep(exam, 5);
-        if (files.Count == 0) throw ApiException.BadRequest("En az bir Word (.docx) dosyası seçin.");
+        if (files.Count == 0) throw ApiException.BadRequest("En az bir Word (.docx) ya da PDF dosyası seçin.");
 
-        // Kural: her kitapçık ayrı dosya, adı kitapçık harfiyle biter (…_A.docx). Harf yalnızca dosya adından alınır.
+        // Kural: her kitapçık ayrı dosya, adı kitapçık harfiyle biter (…_A.docx, …_A.pdf). Harf yalnızca dosya adından alınır.
         var examBooklets = ExamService.BookletsOf(exam);
         var letters = new List<string>();
         foreach (var f in files)
         {
-            if (!f.FileName.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
-                throw new ApiException(400, $"\"{f.FileName}\" bir Word (.docx) dosyası değil. Yalnızca .docx kabul edilir.") { Code = "DOCX_WRONG_TYPE" };
-            var l = DocxQuestionParser.LetterFromFileName(f.FileName)
-                ?? throw new ApiException(400, $"\"{f.FileName}\" adı kurala uymuyor. {DocxQuestionParser.FileNameRule}") { Code = "DOCX_BAD_NAME" };
+            if (!IsDocx(f.FileName) && !IsPdfName(f.FileName))
+                throw new ApiException(400, $"\"{f.FileName}\" bir Word (.docx) ya da PDF dosyası değil.") { Code = "DOCX_WRONG_TYPE" };
+            var l = AnswerKeyAiService.LetterFromFileName(f.FileName)
+                ?? throw new ApiException(400, $"\"{f.FileName}\" adı kurala uymuyor. {AnswerKeyAiService.FileNameRule}") { Code = "DOCX_BAD_NAME" };
             if (!examBooklets.Contains(l))
                 throw new ApiException(400, $"\"{f.FileName}\": {l} kitapçığı bu sınavın cevap anahtarında yok (kitapçıklar: {string.Join(", ", examBooklets)}).") { Code = "DOCX_UNKNOWN_BOOKLET" };
             letters.Add(l);
@@ -119,6 +127,7 @@ public class AutoMatchService
             throw new ApiException(400, $"Aynı kitapçık için birden fazla dosya seçildi ({string.Join(", ", dupes)}). Her kitapçıktan bir dosya yükleyin.") { Code = "DOCX_DUPLICATE_BOOKLET" };
 
         var parsed = new List<ParsedBooklet>();
+        var pdfFiles = new List<ExamQuestionFile>();
         foreach (var f in files)
         {
             if (f.Length == 0) throw new ApiException(400, $"\"{f.FileName}\" boş.") { Code = "DOCX_EMPTY" };
@@ -126,6 +135,17 @@ public class AutoMatchService
 
             using var ms = new MemoryStream();
             await f.CopyToAsync(ms);
+            if (IsPdfName(f.FileName))
+            {
+                var bytes = ms.ToArray();
+                if (!(bytes.Length > 4 && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F'))
+                    throw new ApiException(400, $"\"{f.FileName}\" geçerli bir PDF dosyası değil.") { Code = "QFILE_BAD_PDF" };
+                pdfFiles.Add(new ExamQuestionFile
+                {
+                    ExamId = exam.Id, Booklet = AnswerKeyAiService.LetterFromFileName(f.FileName)!, FileName = f.FileName, Data = bytes, ContentType = "application/pdf",
+                });
+                continue;
+            }
             try
             {
                 var p = DocxQuestionParser.Parse(ms.ToArray(), f.FileName);
@@ -141,6 +161,13 @@ public class AutoMatchService
                 _log.LogError(ex, "Word dosyası ayrıştırılamadı: {File}", f.FileName);
                 throw new ApiException(400, $"\"{f.FileName}\" okunurken beklenmeyen bir hata oluştu.") { Code = "DOCX_PARSE", Detail = ex.Message };
             }
+        }
+
+        if (pdfFiles.Count > 0)
+        {
+            // PDF burada yüklendiyse bellekteki soru dosyası olur (ÖÇ eşleştirmesinde şekiller için PDF'in kendisi gönderilir)
+            _store.Put(exam.Id, pdfFiles, replaceAll: false);
+            parsed.AddRange(await ReadPdfBookletsAsync(exam, pdfFiles, new AiRequestBudget()));
         }
 
         return await BuildResultAsync(exam, parsed, examBooklets, files.Count);
