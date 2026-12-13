@@ -185,14 +185,34 @@ public static class ReportBuilders
         if (oc.Length > 0) doc.Add("Öğrenme çıktısı başarısı", oc);
 
         if (r.Analysis is { } a)
-            doc.Add("Genel değerlendirme", EvaluationBlocks(a).ToArray());
+            doc.Add("Genel değerlendirme", EvaluationBlocks(a, r.EvaluationFacts).ToArray());
         return doc;
     }
 
-    /// <summary>[YZ] Genel değerlendirme: beş alt başlık (boş bölümler atlanır) + kaynak notu.</summary>
-    public static List<ReportBlock> EvaluationBlocks(ExamAnalysisDto a)
+    /// <summary>
+    /// [YZ] Genel değerlendirme (tasarım A): sistemin hesapladığı özet, hedefin altındaki çıktılar, en zor sorular ve uyarılar;
+    /// ardından yapay zekânın (ya da öğretim elemanının) yorum ve iyileştirme metni + kaynak notu. PDF/Word'de çıktı tablosu
+    /// üstteki bölümde olduğu için burada yalnızca hedefin altındaki çıktılar sayılır.
+    /// </summary>
+    public static List<ReportBlock> EvaluationBlocks(ExamAnalysisDto a, EvaluationFactsDto? f = null)
     {
         var blocks = new List<ReportBlock>();
+        if (f != null)
+        {
+            var parts = new List<string> { $"Ortalama {F.Num(f.Mean, 2)}", $"Medyan {F.Num(f.Median, 2)}" };
+            if (f.PassRate != null) parts.Add($"Geçme oranı {F.Percent(f.PassRate)}");
+            if (f.OutcomesMeasured > 0) parts.Add($"Hedefe (%{F.Num(f.Threshold, 0)}) ulaşan çıktı {f.OutcomesReached}/{f.OutcomesMeasured}");
+            blocks.Add(new ParagraphBlock(string.Join(" · ", parts)));
+            // Çıktı satırları belgede hemen üstteki "Öğrenme çıktısı başarısı" bölümünde; burada tekrar edilmez
+            var below = f.Outcomes.Where(o => o.Below).Select(o => $"{o.Code} ({F.Percent(o.Rate)})").ToList();
+            if (below.Count > 0) blocks.Add(new ParagraphBlock("Hedefin altındaki çıktılar: " + string.Join(", ", below)));
+            if (f.Hardest.Count > 0)
+                blocks.Add(new ParagraphBlock("En zor sorular: " + string.Join(", ", f.Hardest.Select(q => $"S{q.No} ({F.Percent(q.Rate)})"))));
+            if (f.Distractors.Count > 0)
+                blocks.Add(new ParagraphBlock($"Yanlış şıkkın doğru şıktan çok seçildiği sorular: {EvaluationFacts.Questions(f.Distractors)}."));
+            if (f.Unmapped.Count > 0)
+                blocks.Add(new ParagraphBlock($"Uyarı: {EvaluationFacts.Questions(f.Unmapped)} hiçbir öğrenme çıktısıyla eşleştirilmemiş.", Muted: true));
+        }
         var sec = a.Sections ?? new EvaluationSections(a.Summary, IyilestirmeOnerileri: a.Action);
         foreach (var (title, text) in sec.NonEmpty())
         {

@@ -118,7 +118,7 @@ export default function ReportPage() {
       {r!.class && <ClassSummaryTiles c={r!.class} />}
 
       {/* Yapay zekâ ile kısa sınav analizi */}
-      <div data-tour="rapor-analiz"><EvaluationSection examId={e.id} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} canWrite={r!.canWrite ?? true} /></div>
+      <div data-tour="rapor-analiz"><EvaluationSection examId={e.id} facts={r!.evaluationFacts ?? null} analysis={r!.analysis ?? null} canAnalyze={s.count > 0} aiEnabled={r!.aiEnabled ?? true} canWrite={r!.canWrite ?? true} /></div>
 
       {/* [RAPOR] harf notu ve başarı dağılımı */}
       {r!.class && <LetterDistribution c={r!.class} />}

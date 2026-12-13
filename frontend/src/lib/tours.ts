@@ -125,7 +125,7 @@ export const TOURS: Record<string, Tour> = {
   rapor: { title: "Sınav raporu", steps: [
     { target: "rapor-islemler", title: "Yazdır ve indir", text: "Raporu yazdırın ya da Excel, PDF, Word olarak indirin." },
     { target: "rapor-kutular", title: "Özet", text: "Katılım, ortalama ve dağılımın özeti." },
-    { target: "rapor-analiz", title: "Genel değerlendirme", text: "Sınavın genel değerlendirmesini yapay zekâ ile oluşturabilir, düzenleyebilir ya da kendiniz yazabilirsiniz." },
+    { target: "rapor-analiz", title: "Genel değerlendirme", text: "Sayılar, çıktılar ve en zor sorular sonuçlardan hesaplanır. Yorum ve iyileştirme metnini yapay zekâ ile oluşturabilir ya da kendiniz yazabilirsiniz." },
     { target: "rapor-grafik", title: "Grafikler", text: "Puan dağılımı ve soru bazlı başarı." },
     { target: "rapor-ogrenci", title: "Öğrenci bazında", text: "Öğrencilerin cevaplarını yan yana karşılaştırın." },
   ] },

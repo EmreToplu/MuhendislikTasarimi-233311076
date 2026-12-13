@@ -66,7 +66,7 @@ public class ReportService
             exam.ReportExemplarHigh, exam.ReportExemplarMid, exam.ReportExemplarLow);
         var codes = outcomeStats.Select(o => o.Code).ToHashSet();
 
-        return new ReportDto(
+        var dto = new ReportDto(
             ExamService.ToDto(exam),
             Statistics.Summarize(scores),
             exam.Results.Count - present.Count,
@@ -86,6 +86,7 @@ public class ReportService
                 ex.High, ex.Mid, ex.Low, exam.ReportExemplarHigh, exam.ReportExemplarMid, exam.ReportExemplarLow),
             ReportAnalytics.OutcomeExtras(exam, outcomeStats, booklets, present.Count),
             outcomes.Values.Where(o => !codes.Contains(o.Code)).OrderBy(o => o.Code).Select(o => new UnmeasuredOutcomeDto(o.Code, o.Description)).ToList());
+        return dto with { EvaluationFacts = EvaluationFacts.Build(dto, ExamService.UsesOptical(exam)) };
     }
 
     /// <summary>Aktif harf notu aralıkları (sınıf analizi: geçme eşiği ve harf dağılımı).</summary>

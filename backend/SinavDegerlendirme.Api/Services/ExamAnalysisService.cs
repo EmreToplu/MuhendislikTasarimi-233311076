@@ -46,11 +46,8 @@ public class ExamAnalysisService
             ["type"] = "OBJECT",
             ["properties"] = new JsonObject
             {
-                // [YZ] genel değerlendirme: beş bölüm
+                // [YZ] genel değerlendirme (tasarım A): yalnızca yorum ve iyileştirme; sayıları kart gösterir
                 ["genel_basari"] = new JsonObject { ["type"] = "STRING" },
-                ["zorlanilan_konular"] = new JsonObject { ["type"] = "STRING" },
-                ["basarili_ciktilar"] = new JsonObject { ["type"] = "STRING" },
-                ["eksik_kazanimlar"] = new JsonObject { ["type"] = "STRING" },
                 ["iyilestirme_onerileri"] = new JsonObject { ["type"] = "STRING" },
                 // [YZ] yapılandırılmış öneriler (sunucu gerçek istatistikle doğrular)
                 ["oneriler"] = new JsonObject
@@ -72,8 +69,8 @@ public class ExamAnalysisService
                     },
                 },
             },
-            ["required"] = new JsonArray("genel_basari", "zorlanilan_konular", "basarili_ciktilar", "eksik_kazanimlar", "iyilestirme_onerileri", "oneriler"),
-            ["propertyOrdering"] = new JsonArray("genel_basari", "zorlanilan_konular", "basarili_ciktilar", "eksik_kazanimlar", "iyilestirme_onerileri", "oneriler"),
+            ["required"] = new JsonArray("genel_basari", "iyilestirme_onerileri", "oneriler"),
+            ["propertyOrdering"] = new JsonArray("genel_basari", "iyilestirme_onerileri", "oneriler"),
         };
 
         var ai = await _gemini.GenerateJsonAsync(prompt, schema, ValidateShape, feature: "sinav_analizi", studentNames: exam.Results.Select(r => r.FullName));
@@ -206,9 +203,9 @@ public class ExamAnalysisService
             ? throw new ApiException(502, "Gemini analiz metnini eksik döndürdü. Tekrar deneyin.") { Code = "GEMINI_BAD_SHAPE", Detail = node.ToJsonString() }
             : node;
 
-    public static EvaluationSections SectionsFrom(JsonNode json) => new(
-        Clip(Get(json, "genel_basari") ?? ""), Clip(Get(json, "zorlanilan_konular") ?? ""), Clip(Get(json, "basarili_ciktilar") ?? ""),
-        Clip(Get(json, "eksik_kazanimlar") ?? ""), Clip(Get(json, "iyilestirme_onerileri") ?? ""));
+    /// <summary>Yanıttan yorum (genel_basari) ve iyileştirme; eski üç bölüm artık yazılmaz.</summary>
+    public static EvaluationSections SectionsFrom(JsonNode json) =>
+        new(Clip(Get(json, "genel_basari") ?? ""), IyilestirmeOnerileri: Clip(Get(json, "iyilestirme_onerileri") ?? ""));
 
     /// <summary>Bölümleri sınava yazar; eski alanlar (AiSummary = genel başarı, AiAction = iyileştirme önerileri) da güncellenir.</summary>
     public static void ApplySections(Exam exam, EvaluationSections sec, string source)
@@ -292,16 +289,15 @@ public class ExamAnalysisService
         var s = r.Summary;
         var sb = new StringBuilder();
         sb.AppendLine("Sen bir üniversitede ölçme-değerlendirme uzmanısın. Aşağıdaki sınav sonuçlarını, dersin öğretim üyesi adına resmi bir sınav analiz formuna yazılacak biçimde yorumla.");
-        sb.AppendLine("Aşağıdaki alanları üret, hepsi Türkçe, resmî ve sade dille. Her metin bölümü 1–3 cümle olsun (en fazla 450 karakter) ve SOMUT olsun: " +
-                      "soru numaralarını (S numaraları), doğru oranlarını, öğrenme çıktısı kodlarını ve ulaşma yüzdelerini YALNIZCA aşağıdaki verilerden al; olmayan sayı, soru ya da çıktı uydurma.");
-        sb.AppendLine("1) genel_basari: Sınavın genel başarı durumu. Ortalama/dağılım düzeyini değerlendir; yanlış bir şıkkın doğru şıktan daha çok seçildiği sorular varsa öğrencilerin çeldiricilere yöneldiğini belirt. Gereksiz sayı yığma, en önemli 1–2 bulguyu söyle.");
-        sb.AppendLine("2) zorlanilan_konular: Öğrencilerin zorlandığı konular. \"EN DÜŞÜK ORANDA DOĞRU CEVAPLANAN SORULAR\" bölümündeki soruların numaralarını, doğru oranlarını ve bağlı olduğu öğrenme çıktısı açıklamalarından çıkardığın kısa konu adlarını yaz; konu adını öncelikle sorunun 1. öncelikli çıktısından çıkar. Eşleştirilmiş çıktı yoksa yalnızca soru numaralarını ve oranlarını yaz.");
-        sb.AppendLine("3) basarili_ciktilar: Başarılı olunan öğrenme çıktıları. YALNIZCA \"HEDEFİ AŞAN ÖĞRENME ÇIKTILARI\" listesindekileri (kod ve ulaşma yüzdesiyle) yaz; liste boşsa hedefi aşan çıktı bulunmadığını belirt.");
-        sb.AppendLine("4) eksik_kazanimlar: Eksik kalan kazanımlar. YALNIZCA \"HEDEFİN ALTINDAKİ VEYA ÖLÇÜLMEYEN ÖĞRENME ÇIKTILARI\" listesindekileri yaz (hedefin altındakileri ulaşma yüzdesiyle, ölçülmeyenleri \"bu sınavda ölçülmedi\" diyerek); liste boşsa eksik kazanım bulunmadığını belirt. Listede olmayan bir çıktıyı ekleme, listedekini başarılı sayma.");
-        sb.AppendLine("5) iyilestirme_onerileri: Öğretim sürecine yönelik iyileştirme önerileri. En düşük oranda doğru cevaplanan soruların numaralarını ve ilgili konuları (öğrenme çıktısı açıklamalarından kısa konu adı çıkararak) belirt; " +
-                      "bu konuların derste tekrar edileceğini ve ders içi performans çalışmalarına yer verileceğini gelecek zaman, edilgen yapıyla yaz. " +
-                      "Örnek kalıp: \"Sınavda en düşük oranda doğru cevaplanan 4., 11. ve 16. soruların yer aldığı ... konuları derste tekrar edilecek ve ders içi performans çalışmalarına yer verilecektir.\"");
-        sb.AppendLine("6) oneriler: 2–6 somut iyileştirme önerisi. Her öneri: tur (konu_tekrari | ornek_soru | soru_ifadesi | diger), metin (Türkçe, tek cümle, en fazla 200 karakter), " +
+        sb.AppendLine("Raporda ortalama, medyan, öğrenme çıktısı yüzdeleri, en zor sorular, çeldiricili sorular ve eşleşmeyen sorular zaten ayrı bir kartta sayı olarak gösteriliyor. " +
+                      "Sen bu sayıları tekrar etme; yalnızca yorum yaz. Türkçe, resmî ve sade dil kullan. Uydurma bilgi yazma.");
+        sb.AppendLine("1) genel_basari (raporda \"Yorum\" başlığıyla gösterilir): 2-3 cümle, en fazla 350 karakter. Sonuçların ne anlama geldiğini söyle: başarı düzeyi, öğrencilerin hangi KONULARDA zorlandığı " +
+                      "(konu adını, zor soruların 1. öncelikli öğrenme çıktısı açıklamasından kısa bir ifadeyle çıkar), çeldirici şıkların belirgin olup olmadığı. " +
+                      "Sayı, yüzde, soru numarası ve çıktı kodu listeleme; en fazla bir önemli sayıya değinebilirsin. Bir bilgiyi bir kez söyle.");
+        sb.AppendLine("2) iyilestirme_onerileri (raporda \"İyileştirme\" başlığıyla): 1-2 cümle, en fazla 250 karakter. Zorlanılan konuların derste nasıl ele alınacağını gelecek zaman ve edilgen yapıyla yaz " +
+                      "(ör. \"Türev uygulamaları ve grafik çizimi konuları derste örnek sorularla yeniden işlenecek ve ders içi alıştırmalara yer verilecektir.\"). " +
+                      "Soru numarası listesi yazma, konu adlarını kullan. Zor sorular hiçbir çıktıyla eşleşmemişse konu adı uydurma; \"bu sorulardaki konular\" de.");
+        sb.AppendLine("3) oneriler: 2–6 somut iyileştirme önerisi. Her öneri: tur (konu_tekrari | ornek_soru | soru_ifadesi | diger), metin (Türkçe, tek cümle, en fazla 200 karakter), " +
                       "soru_nolari (ilgili soruların numaraları, aşağıdaki S numaraları), oran (bu soruların doğru oranının ortalaması, 0–100, aşağıdaki verilerden), " +
                       "cikti_kodlari (YALNIZCA bu sorulara bağlı ÖÇ kodları; yoksa boş liste). Yalnızca aşağıdaki verilere dayan; olmayan soru, oran ya da çıktı uydurma. " +
                       "soru_ifadesi türünü YALNIZCA \"(doğru şıktan fazla seçilmiş)\" notu olan sorular için kullan (sorunun ifadesinin gözden geçirilmesi önerisi). " +

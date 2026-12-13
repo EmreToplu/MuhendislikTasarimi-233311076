@@ -610,6 +610,6 @@ public class ExamAnalysisPromptTests
         Assert.Contains("S1: %30 doğru (doğru şık A), en çok seçilen yanlış şık B %60 (doğru şıktan fazla seçilmiş)", p);
         Assert.DoesNotContain("S2: %70 doğru (doğru şık A), en çok seçilen yanlış şık C %30 (doğru", p);
         Assert.Contains("S1 (%30) → ÖÇ1 [1]: Döngüleri kullanır", p);   // [YZ] çıktı yanında öncelik
-        Assert.Contains("ders içi performans çalışmalarına", p);
+        Assert.Contains("ders içi alıştırmalara", p);
     }
 }

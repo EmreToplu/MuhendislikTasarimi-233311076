@@ -61,7 +61,8 @@ public class ExamEvaluationTests
     {
         Assert.NotNull(ExamEvaluation.Validate(new EvaluationSections()));
         Assert.NotNull(ExamEvaluation.Validate(new EvaluationSections(GenelBasari: new string('a', 2001))));
-        Assert.Null(ExamEvaluation.Validate(new EvaluationSections(ZorlanilanKonular: "x")));
+        Assert.NotNull(ExamEvaluation.Validate(new EvaluationSections(ZorlanilanKonular: "x")));   // eski bölüm tek başına yetmez
+        Assert.Null(ExamEvaluation.Validate(new EvaluationSections(IyilestirmeOnerileri: "x")));
         Assert.Null(ExamEvaluation.Validate(new EvaluationSections(GenelBasari: new string('a', 2000))));
     }
 
@@ -69,11 +70,11 @@ public class ExamEvaluationTests
     public void Excel_satirlari_kisa_baslikli_ve_bos_bolumsuz()
     {
         var lines = ExamEvaluation.ExcelLines(new EvaluationSections("A.", "B.", "", "", "C."));
-        Assert.Equal(new[] { "Genel başarı: A.", "Zorlanılan konular: B.", "İyileştirme önerileri: C." }, lines);
+        Assert.Equal(new[] { "Yorum: A.", "İyileştirme: C." }, lines);
     }
 
     [Fact]
-    public void Dto_ve_pdf_bloklari_bes_alt_baslik_icerir()
+    public void Dto_ve_pdf_bloklari_yorum_ve_iyilestirme_icerir()
     {
         var exam = new Exam { AiGeneratedAt = DateTime.UtcNow, EvaluationJson = ExamEvaluation.ToJson(Full), EvaluationSource = "ai_edited", AiSummary = "x" };
         var dto = ReportService.AnalysisOf(exam)!;
@@ -81,8 +82,9 @@ public class ExamEvaluationTests
         Assert.True(dto.Edited);
         Assert.Equal(Full, dto.Sections);
         var texts = ReportBuilders.EvaluationBlocks(dto).OfType<ParagraphBlock>().Select(p => p.Text).ToList();
-        foreach (var t in new[] { "Genel başarı durumu", "Öğrencilerin zorlandığı konular", "Başarılı olunan öğrenme çıktıları", "Eksik kalan kazanımlar", "İyileştirme önerileri" })
-            Assert.Contains(t, texts);
+        Assert.Contains("Yorum", texts);
+        Assert.Contains("İyileştirme", texts);
+        Assert.DoesNotContain("Öğrencilerin zorlandığı konular", texts);   // tasarım A: sayılar karttan gelir
     }
 
     [Fact]
@@ -112,7 +114,8 @@ public class ExamEvaluationPromptTests
         var report = new ReportDto(null!, new(10, 60, 60, 10, 40, 90), 0, new(), new() { bk }, outcomes, new(), "AB",
             Unmeasured: new() { new("ÖÇ5", "Hiç eşleşmemiş") }, OutcomeThreshold: 60);
         var p = ExamAnalysisService.BuildPrompt(exam, report);
-        foreach (var k in new[] { "genel_basari", "zorlanilan_konular", "basarili_ciktilar", "eksik_kazanimlar", "iyilestirme_onerileri" }) Assert.Contains(k, p);
+        foreach (var k in new[] { "genel_basari", "iyilestirme_onerileri" }) Assert.Contains(k, p);
+        Assert.Contains("bu sayıları tekrar etme", p);   // tasarım A: sayılar kartta
         var good = p[p.IndexOf("### HEDEFİ AŞAN", StringComparison.Ordinal)..p.IndexOf("### HEDEFİN ALTINDAKİ", StringComparison.Ordinal)];
         var weak = p[p.IndexOf("### HEDEFİN ALTINDAKİ", StringComparison.Ordinal)..];
         Assert.Contains("ÖÇ2 (%90)", good);
@@ -161,9 +164,9 @@ public class ExamEvaluationGeminiTests
         exam.AiGeneratedAt = DateTime.UtcNow;
         var s = ExamEvaluation.Parse(exam.EvaluationJson)!;
         Assert.Equal("Ortalama 62.", s.GenelBasari);
-        Assert.Equal("S4 (%30) döngüler.", s.ZorlanilanKonular);
-        Assert.Equal("ÖÇ2 (%90).", s.BasariliCiktilar);
-        Assert.Equal("ÖÇ1 (%30).", s.EksikKazanimlar);
+        Assert.Equal("", s.ZorlanilanKonular);   // tasarım A: eski üç bölüm artık yazılmaz
+        Assert.Equal("", s.BasariliCiktilar);
+        Assert.Equal("", s.EksikKazanimlar);
         Assert.Equal("Döngüler tekrar edilecek.", s.IyilestirmeOnerileri);
         Assert.Equal("ai", exam.EvaluationSource);
         Assert.Equal(s.GenelBasari, exam.AiSummary);
@@ -191,5 +194,41 @@ public class ExamEvaluationGeminiTests
         Assert.Null(exam.AiModel);
         Assert.True(exam.AiEdited);
         Assert.Equal("", exam.AiSummary);
+    }
+
+    // ------------------------------------------------------------------ tasarım A: sistemce hesaplanan kart
+
+    private static QuestionStatDto Q(int no, string key, double rate, Dictionary<string, int> ch) => new(no, key, rate, ch, 1, rate / 100);
+
+    [Fact]
+    public void Kart_ozeti_zor_sorular_celdiriciler_ve_eslesmeyenler_hesaplanir()
+    {
+        var qs = new List<QuestionStatDto>
+        {
+            Q(1, "A", 80, new() { ["A"] = 8, ["B"] = 2 }),
+            Q(2, "B", 10, new() { ["A"] = 7, ["B"] = 1, ["C"] = 2 }),   // çeldirici: A %70 > %10
+            Q(3, "C", 30, new() { ["C"] = 3, ["D"] = 2, ["Boş"] = 5 }),
+            Q(4, "Tümü", 100, new() { ["A"] = 10 }),                       // iptal: zor soru sayılmaz
+            Q(5, "D", 50, new() { ["D"] = 5, ["A"] = 5 }),
+        };
+        var exam = new ExamDto(1, 1, "X", "Ders", "2026-2027", ExamType.Vize, ExamMethod.MultipleChoice, 5, 100, 5, 1, new double[] { 1, 1, 1, 1, 1 }, 0, null, null, null);
+        var r = new ReportDto(exam, new ScoreSummary(10, 41.3, 30.8, 15, 0, 100), 0, new(), new() { new BookletStatsDto("A", 10, qs) },
+            new()
+            {
+                new OutcomeStatDto("ÖÇ1", "Bir", new[] { 1, 2 }, 45, new()),
+                new OutcomeStatDto("ÖÇ2", "İki", new[] { 5 }, 70, new()),
+                new OutcomeStatDto("ÖÇ3", "Üç", Array.Empty<int>(), 0, new(), Status: "NotMeasured"),
+            }, new(), "ABCD", OutcomeThreshold: 60);
+        var f = EvaluationFacts.Build(r, multipleChoice: true);
+        Assert.Equal(41.3, f.Mean);
+        Assert.Equal(2, f.OutcomesMeasured);
+        Assert.Equal(1, f.OutcomesReached);
+        Assert.True(f.Outcomes.Single(o => o.Code == "ÖÇ1").Below);
+        Assert.DoesNotContain(f.Outcomes, o => o.Code == "ÖÇ3");             // ölçülmeyen çıktı kartta yok
+        Assert.Equal(new[] { 2 }, f.Hardest.Select(q => q.No));          // 4 soru → 1 zor soru, iptal hariç
+        Assert.Equal(new[] { 2 }, f.Distractors);
+        Assert.Equal(new[] { 3 }, f.Unmapped);                           // S4 iptal, sayılmaz
+        Assert.Equal("S2, S4 ve S6", EvaluationFacts.Questions(new[] { 2, 4, 6 }));
+        Assert.Equal(4, EvaluationFacts.HardestCount(40));
     }
 }

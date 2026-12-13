@@ -2,20 +2,22 @@ using System.Text.Json;
 
 namespace SinavDegerlendirme.Api.Logic;
 
-/// <summary>[YZ] Sınavın genel değerlendirmesi: beş bölüm (düz metin, boş olabilir).</summary>
+/// <summary>
+/// [YZ] Sınavın genel değerlendirmesi. 13.12.2026'dan beri (tasarım A) yalnızca iki metin yazılır: GenelBasari = "Yorum",
+/// IyilestirmeOnerileri = "İyileştirme". Sayılar, çıktılar ve zor sorular metne değil karta sistemce yazılır
+/// (Logic/EvaluationFacts.cs). Diğer üç alan eski kayıtlar için durur; gösterilmez, yeni kayıtta boş yazılır.
+/// </summary>
 public record EvaluationSections(string GenelBasari = "", string ZorlanilanKonular = "", string BasariliCiktilar = "",
     string EksikKazanimlar = "", string IyilestirmeOnerileri = "")
 {
     public bool IsEmpty => string.IsNullOrWhiteSpace(GenelBasari) && string.IsNullOrWhiteSpace(ZorlanilanKonular) &&
         string.IsNullOrWhiteSpace(BasariliCiktilar) && string.IsNullOrWhiteSpace(EksikKazanimlar) && string.IsNullOrWhiteSpace(IyilestirmeOnerileri);
 
-    /// <summary>(başlık, metin) çiftleri; boş bölümler atlanır.</summary>
-    public List<(string Title, string Text)> NonEmpty() => new[]
-    {
-        ("Genel başarı durumu", GenelBasari), ("Öğrencilerin zorlandığı konular", ZorlanilanKonular),
-        ("Başarılı olunan öğrenme çıktıları", BasariliCiktilar), ("Eksik kalan kazanımlar", EksikKazanimlar),
-        ("İyileştirme önerileri", IyilestirmeOnerileri),
-    }.Where(x => !string.IsNullOrWhiteSpace(x.Item2)).Select(x => (x.Item1, x.Item2.Trim())).ToList();
+    public const string YorumTitle = "Yorum", IyilestirmeTitle = "İyileştirme";
+
+    /// <summary>(başlık, metin) çiftleri: Yorum ve İyileştirme; boş olan atlanır.</summary>
+    public List<(string Title, string Text)> NonEmpty() => new[] { (YorumTitle, GenelBasari), (IyilestirmeTitle, IyilestirmeOnerileri) }
+        .Where(x => !string.IsNullOrWhiteSpace(x.Item2)).Select(x => (x.Item1, x.Item2.Trim())).ToList();
 }
 
 public static class ExamEvaluation
@@ -59,7 +61,8 @@ public static class ExamEvaluation
     public static string? Validate(EvaluationSections s)
     {
         var t = Trim(s);
-        if (t.IsEmpty) return "En az bir bölüm doldurulmalıdır.";
+        if (string.IsNullOrWhiteSpace(t.GenelBasari) && string.IsNullOrWhiteSpace(t.IyilestirmeOnerileri))
+            return "Yorum ya da iyileştirme alanlarından en az biri doldurulmalıdır.";
         if (new[] { t.GenelBasari, t.ZorlanilanKonular, t.BasariliCiktilar, t.EksikKazanimlar, t.IyilestirmeOnerileri }.Any(x => x.Length > MaxChars))
             return $"Her bölüm en fazla {MaxChars} karakter olabilir.";
         return null;
@@ -68,12 +71,7 @@ public static class ExamEvaluation
     /// <summary>Excel kutusu için kısa başlıklı birleşik metin (satır başına bir bölüm).</summary>
     public static List<string> ExcelLines(EvaluationSections s)
     {
-        var short_ = new[] { "Genel başarı", "Zorlanılan konular", "Başarılı çıktılar", "Eksik kazanımlar", "İyileştirme önerileri" };
-        var texts = new[] { s.GenelBasari, s.ZorlanilanKonular, s.BasariliCiktilar, s.EksikKazanimlar, s.IyilestirmeOnerileri };
-        var res = new List<string>();
-        for (int i = 0; i < 5; i++)
-            if (!string.IsNullOrWhiteSpace(texts[i])) res.Add($"{short_[i]}: {texts[i].Trim()}");
-        return res;
+        return s.NonEmpty().Select(x => $"{x.Title}: {x.Text}").ToList();
     }
 
     public static string Brief(string? s, int n = 120) => string.IsNullOrEmpty(s) ? "" : s.Length <= n ? s : s[..n].TrimEnd() + "…";

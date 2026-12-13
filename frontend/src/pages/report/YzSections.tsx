@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { EvaluationSections, ExamAnalysis, OutcomeStat, Report } from "../../api/types";
+import type { EvaluationFacts, EvaluationSections, ExamAnalysis, OutcomeStat, Report } from "../../api/types";
 import { asPriority, priorityStyle, PRIORITY_TITLE } from "../../lib/outcomePriority";
 import type { OutcomeContribution, Suggestion } from "../../api/yzTypes";
 import { useConfirm, useToast } from "../../components/feedback";
@@ -243,13 +243,62 @@ function EvaluationBox({ examId, initial, canWrite }: { examId: number; initial:
 
 // ------------------------------------------------------------------ genel değerlendirme
 
+// [YZ] Tasarım A (13.12.2026): sayılar karta sistemce yazılır, metin yalnızca yorum ve iyileştirmedir.
 const EVAL_FIELDS: { key: keyof EvaluationSections; title: string; hint: string }[] = [
-  { key: "genelBasari", title: "Genel başarı durumu", hint: "Sınavın genel başarısı, puan dağılımı." },
-  { key: "zorlanilanKonular", title: "Öğrencilerin zorlandığı konular", hint: "En düşük oranda doğru cevaplanan sorular ve konuları." },
-  { key: "basariliCiktilar", title: "Başarılı olunan öğrenme çıktıları", hint: "Hedefin üstüne ulaşılan çıktılar." },
-  { key: "eksikKazanimlar", title: "Eksik kalan kazanımlar", hint: "Hedefin altında kalan ya da ölçülmeyen çıktılar." },
-  { key: "iyilestirmeOnerileri", title: "İyileştirme önerileri", hint: "Öğretim sürecine yönelik öneriler." },
+  { key: "genelBasari", title: "Yorum", hint: "Sonuçların ne anlama geldiği: başarı düzeyi, zorlanılan konular, çeldiriciler (2-3 cümle)." },
+  { key: "iyilestirmeOnerileri", title: "İyileştirme", hint: "Zorlanılan konuların derste nasıl ele alınacağı (1-2 cümle)." },
 ];
+
+const qList = (nos: number[]) => nos.map((n) => `S${n}`).join(", ");
+
+/** Kartın sistemce hesaplanan kısmı: özet etiketleri, öğrenme çıktıları, en zor sorular. */
+function FactsBlock({ f }: { f: EvaluationFacts }) {
+  const chip = "inline-flex items-center rounded-md px-2 py-0.5 text-xs tabular-nums";
+  const reachedLow = f.outcomesMeasured > 0 && f.outcomesReached < f.outcomesMeasured;
+  return (
+    <div className="mt-3 space-y-4 print:space-y-2">
+      <div className="flex flex-wrap gap-1.5">
+        <span className={`${chip} bg-stone-100 text-stone-700`}>Ortalama {fmt(f.mean, 2)}</span>
+        <span className={`${chip} bg-stone-100 text-stone-700`}>Medyan {fmt(f.median, 2)}</span>
+        {f.passRate !== null && <span className={`${chip} bg-stone-100 text-stone-700`}>Geçme %{fmt(f.passRate, 1)}</span>}
+        {f.outcomesMeasured > 0 && (
+          <span className={`${chip} ${reachedLow ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>
+            Hedefe ulaşan çıktı {f.outcomesReached}/{f.outcomesMeasured}
+          </span>
+        )}
+      </div>
+      {f.outcomes.length > 0 && (
+        <div>
+          <div className="text-xs font-medium text-stone-500">Öğrenme çıktıları (hedef %{fmt(f.threshold, 0)})</div>
+          <div className="mt-1.5 grid gap-x-6 gap-y-1.5 md:grid-cols-2 print:grid-cols-2">
+            {f.outcomes.map((o) => (
+              <div key={o.code} className="grid grid-cols-[4.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm" title={o.description}>
+                <span className="truncate text-xs font-medium text-stone-700">{o.code}</span>
+                <div className="h-1.5 rounded-full bg-stone-100">
+                  {o.rate !== null && <div className="h-1.5 rounded-full" style={{ width: `${Math.min(100, o.rate)}%`, background: o.below ? LOW : BAR }} />}
+                </div>
+                <span className={`text-right text-xs tabular-nums ${o.below ? "font-semibold text-red-600" : "text-stone-700"}`}>
+                  {o.rate === null ? "ölçülmedi" : `%${fmt(o.rate, 1)}`}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {f.hardest.length > 0 && (
+        <div>
+          <div className="text-xs font-medium text-stone-500">En zor sorular</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {f.hardest.map((q) => <span key={q.no} className={`${chip} bg-orange-50 text-orange-800`}>S{q.no} · %{fmt(q.rate, 1)}</span>)}
+          </div>
+          {f.distractors.length > 0 && (
+            <p className="mt-1.5 text-xs text-stone-500">Yanlış şıkkın doğru şıktan çok seçildiği sorular: {qList(f.distractors)}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 const EMPTY_SECTIONS: EvaluationSections = { genelBasari: "", zorlanilanKonular: "", basariliCiktilar: "", eksikKazanimlar: "", iyilestirmeOnerileri: "" };
 const EVAL_MAX = 2000;
 
@@ -266,7 +315,7 @@ function AutoTextarea({ value, onChange, id, placeholder }: { value: string; onC
 }
 
 /** Sınavın tamamını kapsayan "Genel değerlendirme": yapay zekâ ile oluşturulur, öğretim elemanı düzenler ya da tamamen kendisi yazar. */
-export function EvaluationSection({ examId, analysis, canAnalyze, aiEnabled, canWrite }: { examId: number; analysis: ExamAnalysis | null; canAnalyze: boolean; aiEnabled: boolean; canWrite: boolean }) {
+export function EvaluationSection({ examId, facts, analysis, canAnalyze, aiEnabled, canWrite }: { examId: number; facts: EvaluationFacts | null; analysis: ExamAnalysis | null; canAnalyze: boolean; aiEnabled: boolean; canWrite: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
@@ -290,7 +339,7 @@ export function EvaluationSection({ examId, analysis, canAnalyze, aiEnabled, can
     },
   });
   const save = useMutation({
-    mutationFn: () => api.put<ExamAnalysis>(`/exams/${examId}/report/analysis`, { ...draft, manual }),
+    mutationFn: () => api.put<ExamAnalysis>(`/exams/${examId}/report/analysis`, { genelBasari: draft.genelBasari, iyilestirmeOnerileri: draft.iyilestirmeOnerileri, manual }),
     onSuccess: async () => {
       setEditing(false);
       await refresh();
@@ -318,14 +367,14 @@ export function EvaluationSection({ examId, analysis, canAnalyze, aiEnabled, can
   const aiBtnTitle = !aiEnabled ? AI_DISABLED_TEXT : canAnalyze ? undefined : "Sınava giren öğrenci yok";
 
   return (
-    <section className={`card p-5 print:p-3 ${analysis ? "" : "no-print"}`}>
+    <section className={`card p-5 print:p-3 ${analysis || facts ? "" : "no-print"}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2>Genel değerlendirme</h2>
           <p className="text-xs text-stone-500 print:hidden">
             {analysis
               ? <>{badge} · {new Date(analysis.generatedAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })} · Excel raporuna da yazılır</>
-              : "Sınavın genel başarısı, zorlanılan konular, çıktı durumu ve iyileştirme önerileri. Excel raporuna da yazılır."}
+              : "Sayılar sınav sonuçlarından hesaplanır; yorum ve iyileştirme metnini yapay zekâ ile oluşturabilir ya da kendiniz yazabilirsiniz."}
           </p>
           {analysis && <p className="hidden text-[10px] text-stone-500 print:block">{badge}</p>}
         </div>
@@ -366,6 +415,8 @@ export function EvaluationSection({ examId, analysis, canAnalyze, aiEnabled, can
       )}
       {generate.error && <div className="mt-3"><ErrorDetails error={generate.error} /></div>}
 
+      {facts && <FactsBlock f={facts} />}
+
       {editing ? (
         <div className="mt-3 space-y-3">
           {EVAL_FIELDS.map((f) => (
@@ -381,20 +432,26 @@ export function EvaluationSection({ examId, analysis, canAnalyze, aiEnabled, can
           </div>
         </div>
       ) : analysis ? (
-        <div className="mt-3 space-y-2 print:space-y-1">
+        <div className="mt-4 space-y-3 border-t border-stone-100 pt-3 print:space-y-1">
           {visible.map((f) => (
-            <div key={f.key} className="rounded-xl bg-stone-50 px-4 py-3 print:px-2 print:py-1.5">
-              <div className="text-xs font-semibold uppercase tracking-wide text-stone-500">{f.title}</div>
-              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-stone-800 print:text-[10px]">{sections[f.key]}</p>
+            <div key={f.key}>
+              <div className="text-xs font-medium text-stone-500">{f.title}</div>
+              <p className="mt-0.5 whitespace-pre-wrap text-sm leading-relaxed text-stone-800 print:text-[10px]">{sections[f.key]}</p>
             </div>
           ))}
         </div>
       ) : (
         !generate.isPending && !generate.error && (
-          <p className="no-print mt-3 text-sm text-stone-500">
-            Henüz değerlendirme yazılmadı.{canWrite && (aiEnabled ? <> <b>Yapay zekâ ile oluştur</b> ile tek tıkla hazırlayın ya da <b>Kendim yazacağım</b> ile kendiniz yazın.</> : <> <b>Kendim yazacağım</b> ile kendiniz yazın.</>)}
+          <p className="no-print mt-4 border-t border-stone-100 pt-3 text-sm text-stone-500">
+            Henüz yorum yazılmadı.{canWrite && (aiEnabled ? <> <b>Yapay zekâ ile oluştur</b> ile tek tıkla hazırlayın ya da <b>Kendim yazacağım</b> ile kendiniz yazın.</> : <> <b>Kendim yazacağım</b> ile kendiniz yazın.</>)}
           </p>
         )
+      )}
+      {facts && facts.unmapped.length > 0 && (
+        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {qList(facts.unmapped)} hiçbir öğrenme çıktısıyla eşleştirilmemiş; bu sorular çıktı başarısına katılmıyor.
+          {canWrite && <> Sınav girişinin 5. adımında eşleştirebilirsiniz.</>}
+        </p>
       )}
       {analysis && source !== "manual" && <AiDisclaimer className="mt-2" />}
       {!aiEnabled && canWrite && <p className="no-print mt-2 text-xs text-stone-500">{AI_DISABLED_TEXT}</p>}

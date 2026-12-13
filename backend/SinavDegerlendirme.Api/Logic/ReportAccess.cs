@@ -70,6 +70,7 @@ public static class ReportAccess
         {
             Histogram = new(), Booklets = new(), AllBooklets = null, AllNotes = null, AllMissing = null, OpenQuestions = null,
             Outcomes = new(), OutcomeExtras = null, Unmeasured = null, PointWarnings = null, Suggestions = null,
+            EvaluationFacts = r.EvaluationFacts == null ? null : r.EvaluationFacts with { Outcomes = new(), Unmapped = new() },
         };
     }
 

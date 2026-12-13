@@ -372,6 +372,15 @@ public class ExcelReportService
         const string Indent = "\u00A0\u00A0\u00A0\u00A0\u00A0";
         // [YZ] Kutuda: sınav analizi (YZ/öğretim üyesi) + kabul/düzenlenen iyileştirme önerileri + öğretim elemanının kendi değerlendirmesi
         var evalParts = new List<string>();
+        // [YZ] tasarım A: sistemin hesapladığı kısa özet (çıktılar zaten soldaki tabloda)
+        if (c.Report.EvaluationFacts is { } ef && (c.Exam.EvaluationJson != null || c.Exam.AiSummary != null))
+        {
+            var fl = new List<string>();
+            if (ef.OutcomesMeasured > 0) fl.Add($"Hedefe ulaşan çıktı {ef.OutcomesReached}/{ef.OutcomesMeasured}");
+            if (ef.Hardest.Count > 0) fl.Add("En zor sorular: " + string.Join(", ", ef.Hardest.Select(q => $"S{q.No} (%{q.Rate.ToString("0.#", new System.Globalization.CultureInfo("tr-TR"))})")));
+            if (ef.Distractors.Count > 0) fl.Add($"Çeldiricili sorular: {Logic.EvaluationFacts.Questions(ef.Distractors)}");
+            if (fl.Count > 0) evalParts.Add(string.Join(" · ", fl));
+        }
         // [YZ] Genel değerlendirme bölümleri varsa kısa başlıklı satırlar; yoksa eski AiSummary + AiAction
         if (Logic.ExamEvaluation.Parse(c.Exam.EvaluationJson) is { IsEmpty: false } secs) evalParts.AddRange(Logic.ExamEvaluation.ExcelLines(secs));
         else

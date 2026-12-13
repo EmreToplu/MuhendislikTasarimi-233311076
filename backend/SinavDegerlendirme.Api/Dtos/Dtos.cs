@@ -162,7 +162,9 @@ public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, Lis
     bool CanWrite = true,
     ReportFlowDto? Flow = null,   // [RAPOR] gönderim durumu ve bu kullanıcının yapabilecekleri
     // [RAPOR] kritik anomaliler ve görüntüleyen (Writer | DepartmentHead | Dean; içerik buna göre kırpılır, bkz. Logic/ReportAccess.cs)
-    List<ReportAnomalyDto>? Anomalies = null, string Viewer = "Writer");
+    List<ReportAnomalyDto>? Anomalies = null, string Viewer = "Writer",
+    // [YZ] genel değerlendirme kartının sistemce hesaplanan sayıları (bkz. Logic/EvaluationFacts.cs)
+    EvaluationFactsDto? EvaluationFacts = null);
 
 /// <summary>[RAPOR] Sınav raporunun gönderim durumu. CanSubmit: sorumlu için gönder / düzeltip yeniden gönder; CanRequestRevision: başkan/dekan için.</summary>
 public record ReportFlowDto(ReportStatus Status, DateTime? SubmittedAt, string? SubmittedBy, string? ReviewNote, DateTime? ReviewedAt,

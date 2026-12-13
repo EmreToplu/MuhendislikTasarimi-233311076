@@ -297,6 +297,15 @@ export interface ExamAnalysis {
   sections?: EvaluationSections | null;
   source?: EvaluationSource;
 }
+/** [YZ] Genel değerlendirme kartının sistemce hesaplanan sayıları (tasarım A). */
+export interface EvaluationFacts {
+  count: number; mean: number; median: number; passRate: number | null; threshold: number;
+  outcomesReached: number; outcomesMeasured: number;
+  outcomes: { code: string; description: string; rate: number | null; status: OutcomeStatus; below: boolean }[];
+  hardest: { no: number; rate: number }[];
+  distractors: number[];
+  unmapped: number[];
+}
 export interface EvaluationSections { genelBasari: string; zorlanilanKonular: string; basariliCiktilar: string; eksikKazanimlar: string; iyilestirmeOnerileri: string }
 export type EvaluationSource = "ai" | "ai_edited" | "manual";
 export interface QuestionStat {
@@ -368,6 +377,8 @@ export interface Report {
   /** [RAPOR] kritik anomaliler; görüntüleyen (içerik buna göre kırpılır) */
   anomalies?: ReportAnomaly[] | null;
   viewer?: ReportViewer;
+  /** [YZ] genel değerlendirme kartının sayıları */
+  evaluationFacts?: EvaluationFacts | null;
 }
 
 /** [RAPOR] Writer: dersi verenler (tam); DepartmentHead: öğrenci listesi yok, madde analizi özet; Dean: özet. */
