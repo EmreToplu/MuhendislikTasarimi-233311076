@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>Kabul testi: Bologna Dersler sayfasi ornegi</title></head>
+<body>
+<!-- CI kabul testi icin kucuk ornek. Gercek sayfanin ders tablosu yapisini taklit eder. -->
+<table class="table">
+  <thead><tr><th colspan="5">Dönem 1</th></tr>
+    <tr><th>Dersin Kodu</th><th>Ders Adı</th><th>AKTS</th><th>Tür</th><th>Koordinatör</th></tr></thead>
+  <tbody>
+    <tr><td>3301101</td><td><a href="#" onclick="sDgetir('90001')">Bilgisayar Mühendisliğine Giriş</a></td><td>5</td><td>Normal Ders (Zorunlu)</td><td>DR. ÖRNEK</td></tr>
+    <tr><td>3301151</td><td><a href="#" onclick="sDgetir('90002')">Matematik-1</a></td><td>6</td><td>Normal Ders (Zorunlu)</td><td>DR. ÖRNEK</td></tr>
+  </tbody>
+</table>
+<table class="table">
+  <thead><tr><th colspan="5">Dönem 2</th></tr></thead>
+  <tbody>
+    <tr><td>3301201</td><td><a href="#" onclick="sDgetir('90003')">Devre Analizi</a></td><td>4,5</td><td>Seçmeli Ders</td><td>DOÇ. DR. ÖRNEK</td></tr>
+  </tbody>
+</table>
+</body></html>

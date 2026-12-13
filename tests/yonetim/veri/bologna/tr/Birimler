@@ -1,0 +1,8 @@
+<html><body><div id="divBirimler"></div>
+<script>
+    $(function ($) {
+        var id = '';
+        var lang = 'tr';
+        $.ajax({ url: "/" + lang + "/partialBirimListele/", type: 'GET', data: { id: id } });
+    });
+</script></body></html>
