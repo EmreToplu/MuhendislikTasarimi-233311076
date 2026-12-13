@@ -3,7 +3,7 @@ import { PageHeader } from "../components/ui";
 import { usePageTour } from "../components/Tour";
 import AuditTab from "./admin/AuditTab";
 
-/** [KAYIT] Öğretim elemanı ve yardımcı için işlem kayıtları (/islem-kayitlari). */
+/** [KAYIT] Öğretim elemanı ve asistan için işlem kayıtları (/islem-kayitlari). */
 export default function AuditPage() {
   const { user } = useAuth();
   usePageTour("islemkayitlari");
@@ -11,7 +11,7 @@ export default function AuditPage() {
   return (
     <div>
       <PageHeader title="İşlem Kayıtları"
-        subtitle={assistant ? "Kendi işlemleriniz." : "Kendi işlemleriniz ve derslerinize atadığınız yardımcıların işlemleri."} />
+        subtitle={assistant ? "Kendi işlemleriniz." : "Kendi işlemleriniz ve derslerinize atadığınız asistanların işlemleri."} />
       <AuditTab scope={assistant ? "assistant" : "instructor"} />
     </div>
   );

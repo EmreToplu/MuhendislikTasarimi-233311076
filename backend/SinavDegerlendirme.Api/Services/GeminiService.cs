@@ -244,6 +244,7 @@ public class GeminiService
         HttpResponseMessage? res = null;
         string raw = "";
         string? version = null;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             for (int variant = 0; variant < 3; variant++)
@@ -270,19 +271,20 @@ public class GeminiService
                     _log.LogError(ex, "Gemini yanıtı işlenemedi");
                     throw Fail(502, "GEMINI_BAD_RESPONSE", "Gemini'den beklenmeyen biçimde bir yanıt geldi.", Trim(ex.Message + " | " + raw));
                 }
-                await LogCallAsync(feature, model, version, prompt.Length, raw.Length, true, null);
+                await LogCallAsync(feature, model, version, prompt.Length, raw.Length, true, null, sw.ElapsedMilliseconds, null);
                 return (json, version);
             }
         }
         catch (ApiException ex)
         {
-            await LogCallAsync(feature, model, version, prompt.Length, raw.Length, false, ex.Code);
+            await LogCallAsync(feature, model, version, prompt.Length, raw.Length, false, ex.Code, sw.ElapsedMilliseconds, ex.Message + (ex.Detail != null ? " | " + ex.Detail : ""));
             throw;
         }
     }
 
-    private Task LogCallAsync(string feature, string model, string? version, int promptChars, int responseChars, bool ok, string? code) =>
-        _support?.LogAsync(feature, model, version, promptChars, responseChars, ok, code) ?? Task.CompletedTask;
+    private Task LogCallAsync(string feature, string model, string? version, int promptChars, int responseChars, bool ok, string? code,
+        long durationMs, string? errorMessage) =>
+        _support?.LogAsync(feature, model, version, promptChars, responseChars, ok, code, durationMs, errorMessage) ?? Task.CompletedTask;
 
     /// <summary>Yanıttaki "modelVersion" alanı (ör. "gemini-3.8-flash-001").</summary>
     private static string? ModelVersionOf(string raw)

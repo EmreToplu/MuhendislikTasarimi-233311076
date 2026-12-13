@@ -571,7 +571,7 @@ public class ExcelReportService
         int cTop = rDiff + 3;
         int chartRows = 15;
 
-        // Histogram verisi: gizli yardımcı sütunlar (artan sırada)
+        // Histogram verisi: gizli asistan sütunlar (artan sırada)
         int hx = last + 3;
         var asc = Ranges.Reverse().ToArray();
         var ascCounts = counts.Reverse().ToArray();
@@ -614,7 +614,7 @@ public class ExcelReportService
         c2.YAxis.MinValue = 0;
         c2.YAxis.MaxValue = 100;
         c2.DataLabel.ShowValue = true;
-        c2.ShowHiddenData = true;   // veri gizli yardımcı sütunlarda
+        c2.ShowHiddenData = true;   // veri gizli asistan sütunlarda
         Anchor(c2, cTop - 1, split + 1, cTop - 1 + chartRows, last);
 
         // ---------- İmza
@@ -806,7 +806,7 @@ public class ExcelReportService
         Print(ws, last, 15);
     }
 
-    // ================================================================ yardımcılar
+    // ================================================================ asistanlar
 
     /// <summary>Veri olması gereken ama boş gelen hücre.</summary>
     private const string NoData = "Veri çekilemedi";

@@ -66,7 +66,7 @@ public static class AuditReportExtensions
 }
 
 /// <summary>
-/// Denetim kaydı yazar. Kritik işlemler (kullanıcı/rol/şifre, yardımcı atama, dönem, bölüm başkanı, başarısız giriş)
+/// Denetim kaydı yazar. Kritik işlemler (kullanıcı/rol/şifre, asistan atama, dönem, bölüm başkanı, başarısız giriş)
 /// buradan geçer. Eski/yeni değer JSON olarak saklanır; şifre ya da şifre özeti asla verilmemelidir.
 /// </summary>
 public class AuditService
@@ -128,9 +128,12 @@ public class AuditService
             OldValue = oldValue == null ? null : JsonSerializer.Serialize(oldValue, Json),
             NewValue = newValue == null ? null : JsonSerializer.Serialize(newValue, Json),
             Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
-            Ip = ctx?.Connection.RemoteIpAddress?.ToString(),
+            Ip = RequestInfo.Ip(ctx),
             DepartmentId = departmentId,
             CourseId = courseId,
+            UserRole = RequestInfo.Role(principal),
+            UserAgent = RequestInfo.Agent(ctx),
+            RequestPath = ctx == null ? null : $"{ctx.Request.Method} {ctx.Request.Path}",
         });
         await _db.SaveChangesAsync();
     }

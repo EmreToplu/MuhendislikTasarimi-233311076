@@ -6,7 +6,7 @@ import { errorText, useConfirm, useToast } from "./feedback";
 import { ErrorText, Modal, Spinner } from "./ui";
 
 /**
- * [ROLLER] Dersin yardımcı öğretim elemanları. canManage (sorumlu öğretim elemanı) ise yardımcı ekleyip kaldırabilir;
+ * [ROLLER] Dersin asistanları. canManage (sorumlu öğretim elemanı) ise asistan ekleyip kaldırabilir;
  * değilse liste salt okunurdur.
  */
 export function AssistantsModal({ courseId, open, onClose, canManage = false }:
@@ -36,7 +36,7 @@ export function AssistantsModal({ courseId, open, onClose, canManage = false }:
   const add = useMutation({
     mutationFn: (c: AssistantCandidate) => api.post(`/courses/${courseId}/assistants`, { userId: c.userId }),
     onSuccess: (_d, c) => {
-      toast.success(`${c.displayName} yardımcı olarak eklendi.`);
+      toast.success(`${c.displayName} asistan olarak eklendi.`);
       setSearch("");
       qc.invalidateQueries({ queryKey: ["assistants", courseId] });
     },
@@ -45,23 +45,23 @@ export function AssistantsModal({ courseId, open, onClose, canManage = false }:
   const remove = useMutation({
     mutationFn: (a: Assistant) => api.del(`/courses/${courseId}/assistants/${a.userId}`),
     onSuccess: (_d, a) => {
-      toast.success(`${a.displayName} yardımcılıktan çıkarıldı.`);
+      toast.success(`${a.displayName} asistanlıktan çıkarıldı.`);
       qc.invalidateQueries({ queryKey: ["assistants", courseId] });
     },
     onError: (e) => toast.error(errorText(e)),
   });
 
   const ask = async (a: Assistant) => {
-    if (await confirm({ title: "Yardımcı çıkarılsın mı?", message: `${a.displayName} bu dersten yardımcı olarak çıkarılsın mı?`, confirmText: "Kaldır", tone: "danger" }))
+    if (await confirm({ title: "Asistan çıkarılsın mı?", message: `${a.displayName} bu dersten asistan olarak çıkarılsın mı?`, confirmText: "Kaldır", tone: "danger" }))
       remove.mutate(a);
   };
 
   return (
-    <Modal open={open} title="Yardımcılar" onClose={onClose}
+    <Modal open={open} title="Asistanlar" onClose={onClose}
       footer={<button className="btn-outline" onClick={onClose}>Kapat</button>}>
       <div className="space-y-4">
         <p className="text-sm text-stone-600">
-          {canManage ? "Yardımcı, bu derste sınav ve rapor işlemlerini sizinle birlikte yapar." : "Yardımcıları bölüm başkanı atar."}
+          {canManage ? "Asistan, bu derste sınav ve rapor işlemlerini sizinle birlikte yapar." : "Asistanları bölüm başkanı atar."}
         </p>
         {list.isLoading ? <Spinner /> : (
           <div className="rounded-lg border border-stone-200">
@@ -77,14 +77,14 @@ export function AssistantsModal({ courseId, open, onClose, canManage = false }:
                 )}
               </div>
             ))}
-            {list.data?.length === 0 && <p className="p-3 text-sm text-stone-500">Bu derse henüz yardımcı atanmadı.</p>}
+            {list.data?.length === 0 && <p className="p-3 text-sm text-stone-500">Bu derse henüz asistan atanmadı.</p>}
           </div>
         )}
         <ErrorText error={list.error} />
 
         {canManage && (
           <div className="space-y-2">
-            <label className="text-sm font-medium text-stone-700">Yardımcı ekle</label>
+            <label className="text-sm font-medium text-stone-700">Asistan ekle</label>
             <input className="input" placeholder="Ad, e-posta veya personel no ile ara" value={search} onChange={(e) => setSearch(e.target.value)} />
             {candidates.isLoading ? <Spinner /> : (
               <div className="max-h-56 overflow-auto rounded-lg border border-stone-200">
@@ -99,7 +99,7 @@ export function AssistantsModal({ courseId, open, onClose, canManage = false }:
                 ))}
                 {candidates.data?.length === 0 && (
                   <p className="p-3 text-sm text-stone-500">
-                    {debounced ? "Aramanıza uyan hesap bulunamadı." : "Bölümünüzde atanabilecek yardımcı öğretim elemanı hesabı yok. Hesabı bölüm başkanı açar."}
+                    {debounced ? "Aramanıza uyan hesap bulunamadı." : "Bölümünüzde atanabilecek asistan hesabı yok. Hesabı bölüm başkanı açar."}
                   </p>
                 )}
               </div>

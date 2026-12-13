@@ -9,7 +9,7 @@ namespace SinavDegerlendirme.Api.Logic;
 
 /// <summary>
 /// Kapsamı kurmak için gereken olgular. Rol Dekan ise FacultyDepartmentIds (null: fakülte tanımsız, hepsi); Bölüm Başkanı ise
-/// DepartmentId, DepartmentUserIds, DepartmentCourseIds; diğer roller için AssistantsByCourse (sorumlu olunan ders → o dersin yardımcıları).
+/// DepartmentId, DepartmentUserIds, DepartmentCourseIds; diğer roller için AssistantsByCourse (sorumlu olunan ders → o dersin asistanları).
 /// </summary>
 public record AuditScopeFacts(
     UserRole Role, int UserId, int? DepartmentId = null,
@@ -45,11 +45,15 @@ public static class AuditScope
                     a => a.CourseId != null && courses.Contains(a.CourseId.Value));
             }
             case UserRole.Assistant:
-                return a => a.UserId == me;
+                // [YONETIM] asistanlar işlem kayıtlarını görmez (uç 403 döner); burada güvenli varsayılan
+                return a => false;
             default:
             {
-                // Öğretim elemanı: kendi işlemleri + sorumlu olduğu derste o derse atanmış yardımcıların işlemleri
+                // Öğretim elemanı: kendi işlemleri + sorumlu olduğu derste o derse atanmış asistanların işlemleri
                 var parts = new List<Expression<Func<AuditLog, bool>>> { a => a.UserId == me };
+                // [YONETIM] atadığı asistanların derse bağlı olmayan işlemleri (ör. şifre değişikliği) de görünür
+                var allAssistants = (f.AssistantsByCourse ?? new Dictionary<int, IReadOnlyCollection<int>>()).Values.SelectMany(v => v).Distinct().ToList();
+                if (allAssistants.Count > 0) parts.Add(a => a.CourseId == null && a.UserId != null && allAssistants.Contains(a.UserId.Value));
                 foreach (var (courseId, assistants) in f.AssistantsByCourse ?? new Dictionary<int, IReadOnlyCollection<int>>())
                 {
                     var cid = (int?)courseId;

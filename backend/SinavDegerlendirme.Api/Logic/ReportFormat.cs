@@ -3,7 +3,7 @@ using System.Globalization;
 namespace SinavDegerlendirme.Api.Logic;
 
 /// <summary>
-/// Rapor değerlerinin biçimlendirmesi — tek yardımcı. Ön uçtaki <c>fmt(n, digits)</c> ile aynı davranır
+/// Rapor değerlerinin biçimlendirmesi — tek asistan. Ön uçtaki <c>fmt(n, digits)</c> ile aynı davranır
 /// (en fazla <c>digits</c> ondalık, sondaki sıfırlar atılır, ondalık ayırıcı virgül), böylece PDF/Word/Excel
 /// çıktıları ekrandakiyle aynı görünür. Kültür verisine bağlı değildir.
 /// </summary>

@@ -158,7 +158,7 @@ public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, Lis
     // [RAPOR] sınıf geneli analiz, örnek kâğıtlar, çıktı ek bilgileri, ölçülmeyen çıktılar
     ClassAnalysisResult? Class = null, ExemplarsDto? Exemplars = null,
     List<OutcomeExtraDto>? OutcomeExtras = null, List<UnmeasuredOutcomeDto>? Unmeasured = null,
-    // [RAPOR2] Kullanıcı bu derse yazabiliyor mu (sorumlu/yardımcı)? Salt-okuma (bölüm başkanı, dekanlık) için false; analiz ve öneri düğmeleri gizlenir.
+    // [RAPOR2] Kullanıcı bu derse yazabiliyor mu (sorumlu/asistan)? Salt-okuma (bölüm başkanı, dekanlık) için false; analiz ve öneri düğmeleri gizlenir.
     bool CanWrite = true,
     ReportFlowDto? Flow = null);   // [RAPOR] gönderim durumu ve bu kullanıcının yapabilecekleri
 

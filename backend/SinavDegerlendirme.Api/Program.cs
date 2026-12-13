@@ -132,6 +132,12 @@ builder.Services.AddSingleton<IBolognaSource, CsvBolognaSource>();
 builder.Services.AddScoped<BolognaService>();
 builder.Services.AddHttpClient<SinavDegerlendirme.Api.Services.BolognaCatalogService>();
 builder.Services.AddSingleton<SinavDegerlendirme.Api.Services.BolognaSyncJobs>();
+builder.Services.AddSingleton<SinavDegerlendirme.Api.Services.BolognaImportJobs>();   // [YONETIM] Birimler sayfasından toplu aktarım
+builder.Services.AddHttpClient("bologna", c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(40);
+    c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (SinavDegerlendirme; Bologna birimler)");
+});
 builder.Services.AddScoped<AnswerKeyAiService>();
 builder.Services.AddSingleton<QuestionFileStore>(); // soru dosyaları yalnızca bellekte (veritabanına yazılmaz)
 builder.Services.AddHttpContextAccessor();

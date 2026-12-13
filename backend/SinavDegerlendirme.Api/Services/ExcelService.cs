@@ -6,7 +6,7 @@ namespace SinavDegerlendirme.Api.Services;
 public record ListStudent(string StudentNo, string FullName);
 public record ProjectScoreRow(string StudentNo, string FullName, double Score);
 
-/// <summary>Excel okuma (sınıf listesi, proje notları) ve yazma yardımcıları.</summary>
+/// <summary>Excel okuma (sınıf listesi, proje notları) ve yazma asistanları.</summary>
 public static class ExcelService
 {
     /// <summary>Sınıf listesi: 1. sütun Öğrenci No, 2. sütun Ad Soyad. Başlık satırı otomatik atlanır.</summary>

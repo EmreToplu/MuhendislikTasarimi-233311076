@@ -8,9 +8,9 @@ namespace SinavDegerlendirme.Api.Services;
 
 /// <summary>
 /// Ders erişim kuralı — tek nokta. Kararlar <see cref="AccessRules"/> (saf kurallar) ile verilir.
-///  - Yazma (<see cref="CanAccessAsync"/>): yalnızca dersin sorumlusu ya da yardımcısı (CourseInstructors kaydı).
+///  - Yazma (<see cref="CanAccessAsync"/>): yalnızca dersin sorumlusu ya da asistanı (CourseInstructors kaydı).
 ///  - Okuma (<see cref="CanViewAsync"/>): yazabilenler + Bölüm Başkanı (kendi bölümü) + Dekanlık (kendi fakültesi).
-///  - Sorumlu (<see cref="IsResponsibleAsync"/>): ders bilgisi düzenleme/silme, yardımcı atama.
+///  - Sorumlu (<see cref="IsResponsibleAsync"/>): ders bilgisi düzenleme/silme, asistan atama.
 ///  - Admin: ders işlemi yapmaz (yalnızca yönetim paneli / raporlama).
 /// Rol ve bölüm bilgisi her çağrıda veritabanından okunur (belirteçteki rol eski kalmış olabilir).
 /// </summary>
@@ -65,7 +65,7 @@ public class CourseAccessService
     /// <summary>Kullanıcı ve dersteki kapsamı (rapor akışı kuralları için).</summary>
     public Task<(Subject? s, CourseScope? c)> GetContextAsync(ClaimsPrincipal user, int courseId) => LoadAsync(user, courseId);
 
-    /// <summary>Yazma yetkisi: sorumlu ya da yardımcı.</summary>
+    /// <summary>Yazma yetkisi: sorumlu ya da asistan.</summary>
     public async Task<bool> CanAccessAsync(ClaimsPrincipal user, int courseId)
     {
         var (s, c) = await LoadAsync(user, courseId);
@@ -95,16 +95,16 @@ public class CourseAccessService
         return s != null && c != null && AccessRules.IsResponsible(s.Value, c.Value);
     }
 
-    /// <summary>Sorumlu değilse 403; sorumluysa dersi döner (ders düzenleme/silme, yardımcı atama).</summary>
+    /// <summary>Sorumlu değilse 403; sorumluysa dersi döner (ders düzenleme/silme, asistan atama).</summary>
     public async Task<Course> EnsureResponsibleAsync(ClaimsPrincipal user, int courseId)
     {
         var course = await _db.Courses.FirstOrDefaultAsync(c => c.Id == courseId) ?? throw ApiException.NotFound("Ders bulunamadı.");
         if (!await IsResponsibleAsync(user, courseId))
-            throw ApiException.Forbidden("Bu işlemi yalnızca dersin sorumlu öğretim elemanı yapabilir. Yardımcı öğretim elemanları ders bilgilerini değiştiremez, yardımcı atayamaz.");
+            throw ApiException.Forbidden("Bu işlemi yalnızca dersin sorumlu öğretim elemanı yapabilir. Asistanlar ders bilgilerini değiştiremez, asistan atayamaz.");
         return course;
     }
 
-    private const string WriteDenied = "Sınav ve not işlemlerini yalnızca dersin sorumlu ya da yardımcı öğretim elemanı yapabilir.";
+    private const string WriteDenied = "Sınav ve not işlemlerini yalnızca dersin sorumlu ya da asistan yapabilir.";
 
     /// <summary>Yazma yetkisiyle dersi getirir (sınav girişi, ders düzenleme dışı işlemler).</summary>
     public async Task<Course> GetCourseAsync(ClaimsPrincipal user, int courseId)
@@ -114,7 +114,7 @@ public class CourseAccessService
         if (!await CanAccessAsync(user, courseId))
             throw ApiException.Forbidden(await CanViewAsync(user, courseId)
                 ? "Bu derste yalnızca görüntüleme yetkiniz var. " + WriteDenied
-                : "Bu derse erişim yetkiniz yok. Sadece sorumlu ya da yardımcı olduğunuz derslere erişebilirsiniz.");
+                : "Bu derse erişim yetkiniz yok. Sadece sorumlu ya da asistan olduğunuz derslere erişebilirsiniz.");
         return course;
     }
 
@@ -142,7 +142,7 @@ public class CourseAccessService
         if (!await CanAccessAsync(user, exam.CourseId))
             throw ApiException.Forbidden(await CanViewAsync(user, exam.CourseId)
                 ? "Bu sınavı yalnızca görüntüleyebilirsiniz. " + WriteDenied
-                : "Bu sınava erişim yetkiniz yok. Sadece sorumlu ya da yardımcı olduğunuz derslere erişebilirsiniz.");
+                : "Bu sınava erişim yetkiniz yok. Sadece sorumlu ya da asistan olduğunuz derslere erişebilirsiniz.");
         return exam;
     }
 

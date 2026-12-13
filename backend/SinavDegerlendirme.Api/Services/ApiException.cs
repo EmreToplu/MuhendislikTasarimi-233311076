@@ -49,6 +49,9 @@ public class ErrorHandlingMiddleware
             if (ex.StatusCode == 403)
                 await SecurityLog.WriteIsolatedAsync(ctx, SinavDegerlendirme.Api.Domain.SecurityEventType.Forbidden,
                     ctx.User.Identity?.Name ?? "(oturum yok)", ParseUserId(ctx), $"{ctx.Request.Method} {ctx.Request.Path}: {ex.Message}");
+            // [YONETIM] sunucu taraflı (5xx) bilinen hatalar da hata kayıtlarına yazılır (ör. yapay zekâ servisi yanıt vermedi)
+            if (ex.StatusCode >= 500)
+                await PersistErrorAsync(ctx, Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), ex.StatusCode, ex.Code ?? "API_ERROR", ex.Message, ex);
             ctx.Response.StatusCode = ex.StatusCode;
             await ctx.Response.WriteAsJsonAsync(new { message = ex.Message, code = ex.Code, detail = ex.Detail });
         }
@@ -84,12 +87,16 @@ public class ErrorHandlingMiddleware
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<SinavDegerlendirme.Api.Data.AppDbContext>();
-            var detail = ex.ToString();
+            var detail = ex is ApiException api && api.Detail != null ? api.Detail + "\n\n" + ex : ex.ToString();
+            var query = ctx.Request.QueryString.Value;
             db.ErrorLogs.Add(new SinavDegerlendirme.Api.Domain.ErrorLog
             {
                 ErrorNo = id, At = DateTime.UtcNow, Status = status, Code = code,
                 Method = ctx.Request.Method, Path = ctx.Request.Path.Value ?? "", UserId = ParseUserId(ctx),
-                Message = message, Detail = detail.Length > 8000 ? detail[..8000] : detail,
+                Message = message, Detail = detail.Length > 12000 ? detail[..12000] : detail,
+                Query = string.IsNullOrEmpty(query) ? null : query.Length > 1000 ? query[..1000] : query,
+                Ip = RequestInfo.Ip(ctx), UserAgent = RequestInfo.Agent(ctx), UserName = ctx.User.Identity?.Name,
+                UserRole = RequestInfo.Role(ctx.User), TraceId = ctx.TraceIdentifier,
             });
             await db.SaveChangesAsync();
         }

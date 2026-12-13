@@ -8,7 +8,7 @@ namespace SinavDegerlendirme.Tests;
 // [KAYIT] İşlem kayıtlarının görme kapsamı, ders numarası çıkarımı ve CSV biçimi.
 public class AuditScopeTests
 {
-    // Bölüm 1: başkan 5, öğretim elemanı 6 (ders 100 sorumlusu), yardımcılar 7 (ders 100) ve 8 (ders 200, başka sorumlu). Bölüm 2: öğretim elemanı 9, ders 300.
+    // Bölüm 1: başkan 5, öğretim elemanı 6 (ders 100 sorumlusu), asistanlar 7 (ders 100) ve 8 (ders 200, başka sorumlu). Bölüm 2: öğretim elemanı 9, ders 300.
     private static readonly int[] Dept1Users = { 5, 6, 7, 8 };
     private static readonly int[] Dept1Courses = { 100, 200 };
 
@@ -55,7 +55,7 @@ public class AuditScopeTests
         Assert.Equal(2, v.Count);
         Assert.Contains(v, a => a.UserId == 6);
         Assert.Contains(v, a => a.UserId == 7 && a.CourseId == 100);
-        // yardımcının başka (sorumlusu olmadığım) dersteki kaydı görünmez
+        // asistanın başka (sorumlusu olmadığım) dersteki kaydı görünmez
         Assert.DoesNotContain(v, a => a.UserId == 7 && a.CourseId == 200);
         // başka öğretim elemanı hiç görünmez
         Assert.DoesNotContain(v, a => a.UserId == 9);
@@ -71,11 +71,18 @@ public class AuditScopeTests
     }
 
     [Fact]
-    public void Yardimci_yalniz_kendini_gorur()
+    public void Asistan_islem_kaydi_gormez()
     {
-        var v = Visible(new AuditScopeFacts(UserRole.Assistant, 7));
-        Assert.Equal(2, v.Count);
-        Assert.All(v, a => Assert.Equal(7, a.UserId));
+        Assert.Empty(Visible(new AuditScopeFacts(UserRole.Assistant, 7)));
+    }
+
+    [Fact]
+    public void Ogretim_elemani_asistaninin_dersten_bagimsiz_kaydini_gorur()
+    {
+        var f = new AuditScopeFacts(UserRole.Instructor, 6,
+            AssistantsByCourse: new Dictionary<int, IReadOnlyCollection<int>> { [100] = new[] { 7 } });
+        Assert.True(AuditScope.Allows(f, L(7, 1, null)));
+        Assert.False(AuditScope.Allows(f, L(9, 1, null)));
     }
 
     [Fact]

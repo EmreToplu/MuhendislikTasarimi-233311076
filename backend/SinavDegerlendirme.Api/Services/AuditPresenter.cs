@@ -37,8 +37,8 @@ public class AuditPresenter
         ["PasswordResetRejected"] = "Şifre sıfırlama reddedildi",
         ["PasswordChanged"] = "Şifre değiştirildi",
         ["LoginFailed"] = "Başarısız giriş denemesi",
-        ["AssistantAssigned"] = "Yardımcı atandı",
-        ["AssistantRemoved"] = "Yardımcı yetkisi kaldırıldı",
+        ["AssistantAssigned"] = "Asistan atandı",
+        ["AssistantRemoved"] = "Asistan yetkisi kaldırıldı",
         ["InstructorsAssigned"] = "Öğretim elemanı atandı",
         ["CourseUpdated"] = "Ders bilgisi değiştirildi",
         ["CourseDeleted"] = "Ders silindi",
@@ -101,8 +101,9 @@ public class AuditPresenter
         ["OpticalLayoutActivated"] = "Optik form düzeni etkinleştirildi",
         ["OpticalLayoutDeleted"] = "Optik form düzeni silindi",
         ["AiUnitChanged"] = "Birim için yapay zekâ ayarı değiştirildi",
-        ["FacultyBackupDownloaded"] = "Fakülte yedeği indirildi",
-        ["JobRestarted"] = "Arka plan işi yeniden başlatıldı",
+        ["BolognaUrlChanged"] = "Bologna Birimler adresi değiştirildi",
+        ["BolognaImportStarted"] = "Bologna'dan aktarım başlatıldı",
+        ["BolognaImportApplied"] = "Bologna'dan aktarım uygulandı",
         ["TempPasswordReset"] = "Yeni geçici şifre üretildi",
         ["ExamEvaluationEdited"] = "Sınav değerlendirmesi düzenlendi",
     };
@@ -183,10 +184,17 @@ public class AuditPresenter
             _terms = terms.ToDictionary(t => t.Id, t => $"{t.Year} {TermGuard.Label(t.Semester)} · {(t.DepartmentId is { } d && _depts.TryGetValue(d, out var dn) ? dn : "tüm bölümler")}");
         }
 
+        // [YONETIM] kaydın bölüm adı
+        var deptMissing = parsed.Where(p => p.Log.DepartmentId is { } d && !_depts.ContainsKey(d)).Select(p => p.Log.DepartmentId!.Value).Distinct().ToList();
+        if (deptMissing.Count > 0)
+            foreach (var d in await _db.Departments.AsNoTracking().Where(x => deptMissing.Contains(x.Id)).ToListAsync()) _depts[d.Id] = d.Name;
+
         return parsed.Select(p => new AuditLogDto(p.Log.Id, p.Log.At, p.Log.UserId, p.Log.UserName, p.Log.Action, p.Log.Entity, p.Log.EntityId,
             p.Log.OldValue, p.Log.NewValue, p.Log.Reason, p.Log.Ip, p.Log.DepartmentId,
             EntityName(p.Log, p.Old, p.New), Details(p.Log, p.Old, p.New),
-            p.Log.CourseId, p.Log.CourseId is { } cid ? (_courses.TryGetValue(cid, out var cn) ? cn : "silinmiş ders") : null)).ToList();
+            p.Log.CourseId, p.Log.CourseId is { } cid ? (_courses.TryGetValue(cid, out var cn) ? cn : "silinmiş ders") : null,
+            p.Log.UserRole, p.Log.UserAgent, p.Log.RequestPath,
+            p.Log.DepartmentId is { } did && _depts.TryGetValue(did, out var dname) ? dname : null)).ToList();
     }
 
     // ------------------------------------------------------------------ varlık adı
@@ -357,7 +365,7 @@ public class AuditPresenter
             "Role" => v switch
             {
                 "Dean" or "0" => "Dekanlık Yönetimi", "Instructor" or "2" => "Öğretim Elemanı", "DepartmentHead" or "3" => "Bölüm Başkanı",
-                "Assistant" or "4" => "Yardımcı Öğretim Elemanı", "Responsible" => "Sorumlu", _ => v,
+                "Assistant" or "4" => "Asistan", "Responsible" => "Sorumlu", _ => v,
             },
             "Status" => v switch
             {
@@ -380,7 +388,7 @@ public class AuditPresenter
     /// <summary>Eski kayıtlardaki proje yöntemi adlarını Türkçeye çevirir ("AddOnTop" → "sınava ek").</summary>
     private static string ProjectText(string v) => v.Replace("AddOnTop", "sınava ek").Replace("Include", "sınava dahil");
 
-    // ------------------------------------------------------------------ yardımcılar
+    // ------------------------------------------------------------------ asistanlar
 
     private static void CollectRefs(JsonElement e, Action<string, int?> need)
     {

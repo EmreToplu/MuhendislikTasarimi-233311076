@@ -29,7 +29,10 @@ public record SysCreateUserResult(SysUserDto User, string TempPassword, DateTime
 public record SysPasswordRequestDto(int Id, int UserId, string UserName, string Email, UserRole Role, string? FacultyName, string? DepartmentName,
     ResetStatus Status, DateTime CreatedAt, DateTime? ResolvedAt);
 
-public record SysFacultyDto(int Id, string Name, string Code, bool IsActive, bool AiEnabled, int DepartmentCount, int UserCount, int CourseCount, string? DeanNames);
+public record SysFacultyDto(int Id, string Name, string Code, bool IsActive, bool AiEnabled, int DepartmentCount, int UserCount, int CourseCount, string? DeanNames,
+    int? DeanUserId, DateTime? BolognaSyncedAt);
+public record SysSetDeanRequest(int? UserId);
+public record SysDeanCandidateDto(int Id, string Name, string Email, string Role, string? DepartmentName);
 public record SysSaveFacultyRequest(string? Name, string? Code);
 public record SysDepartmentDto(int Id, int FacultyId, string FacultyName, string Name, string Code, string? HeadName, bool IsActive, bool AiEnabled,
     int UserCount, int CourseCount);
@@ -41,10 +44,12 @@ public record SystemStatusDto(bool Maintenance, string? MaintenanceMessage, stri
 public record SysAiGlobalDto(bool AiEnabled, bool KeyConfigured);
 public record SysAiUnitDto(int Id, string Kind, string Name, int? FacultyId, bool Enabled, int Requests30d, int Errors30d);
 public record SysAiUsageRowDto(string Unit, int Requests, int Errors, long PromptChars, long ResponseChars);
-public record SysAiLogDto(long Id, DateTime At, string? UserName, string? Unit, string Feature, string Model, int PromptChars, int ResponseChars, bool Success, string? ErrorCode);
+public record SysAiLogDto(long Id, DateTime At, string? UserName, string? Unit, string Feature, string Model, int PromptChars, int ResponseChars, bool Success, string? ErrorCode,
+    string? ModelVersion, string? UserRole, string? Email, string? Ip, string? UserAgent, string? RequestPath, long DurationMs, string? ErrorMessage);
 public record SysAiUsageDto(List<SysAiUsageRowDto> ByUnit, List<SysAiUsageRowDto> ByModel, List<SysAiLogDto> Recent, int Total30d, int Errors30d);
 
-public record SysErrorDto(long Id, string ErrorNo, DateTime At, int Status, string Code, string Method, string Path, int? UserId, string? UserName, string Message, string Detail);
+public record SysErrorDto(long Id, string ErrorNo, DateTime At, int Status, string Code, string Method, string Path, int? UserId, string? UserName, string Message, string Detail,
+    string? Query, string? Ip, string? UserAgent, string? UserRole, string? TraceId);
 public record SysSecurityEventDto(long Id, DateTime At, SecurityEventType Type, string Account, string Ip, string Path, string Detail);
 public record SysJobDto(string Kind, string Name, string State, DateTime? StartedAt, DateTime? FinishedAt, string? Error, int Done, int Total, int? DepartmentId, bool CanRestart);
 public record SysPage<T>(List<T> Items, int Total, int Page, int PageSize);

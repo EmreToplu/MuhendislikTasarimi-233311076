@@ -33,6 +33,12 @@ public class ErrorLog
     public int? UserId { get; set; }
     public string Message { get; set; } = "";
     public string Detail { get; set; } = "";
+    public string? Query { get; set; }
+    public string? Ip { get; set; }
+    public string? UserAgent { get; set; }
+    public string? UserName { get; set; }
+    public string? UserRole { get; set; }
+    public string? TraceId { get; set; }
 }
 
 /// <summary>Güvenlik olayı türleri.</summary>

@@ -2,9 +2,9 @@ using SinavDegerlendirme.Api.Domain;
 
 namespace SinavDegerlendirme.Api.Dtos;
 
-// [ROLLER] Yardımcı öğretim elemanı, organizasyon, dönem, denetim ve bölüm paneli DTO'ları.
+// [ROLLER] Asistan, organizasyon, dönem, denetim ve bölüm paneli DTO'ları.
 
-// ---------------------------------------------------------------- Yardımcı öğretim elemanı
+// ---------------------------------------------------------------- Asistan
 public record AssistantDto(int UserId, string DisplayName, string Email, string StaffNo, string? DepartmentName,
     DateTime AssignedAt, string? AssignedBy);
 public record AddAssistantRequest(int UserId);
@@ -52,7 +52,8 @@ public record SetTermStatusRequest(TermStatus Status, string? Reason);
 // ---------------------------------------------------------------- Denetim kaydı
 public record AuditLogDto(long Id, DateTime At, int? UserId, string UserName, string Action, string Entity, string? EntityId,
     string? OldValue, string? NewValue, string? Reason, string? Ip, int? DepartmentId,
-    string? EntityName = null, List<AuditDetailDto>? Details = null, int? CourseId = null, string? CourseName = null);
+    string? EntityName = null, List<AuditDetailDto>? Details = null, int? CourseId = null, string? CourseName = null,
+    string? UserRole = null, string? UserAgent = null, string? RequestPath = null, string? DepartmentName = null);
 /// <summary>İşlem kaydı ayrıntısının okunur satırı: alan adı, önceki ve yeni değer (yoksa null).</summary>
 public record AuditDetailDto(string Label, string? Old, string? New);
 public record AuditOptionDto(string Value, string Label);
@@ -86,5 +87,5 @@ public record CreateDeptCourseRequest(string? Year, string? Code, string? Name, 
 public record OpenCatalogCourseRequest(string Year, Semester Semester, List<int> UserIds, List<int>? AssistantUserIds = null);
 public record OpenMatchedRequest(string Year, Semester? Semester);
 public record OpenMatchedResultDto(int Opened, int Skipped, List<string> Errors);
-/// <summary>Bölüm başkanı ders ataması: sorumlu öğretim elemanları ve (isteğe bağlı) yardımcı hesapları birlikte seçilir.</summary>
+/// <summary>Bölüm başkanı ders ataması: sorumlu öğretim elemanları ve (isteğe bağlı) asistan hesapları birlikte seçilir.</summary>
 public record SetCourseInstructorsRequest(List<int> UserIds, List<int>? AssistantUserIds = null);

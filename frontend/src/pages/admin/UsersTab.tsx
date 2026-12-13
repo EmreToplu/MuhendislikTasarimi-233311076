@@ -22,7 +22,7 @@ const roleBadge: Record<UserRole, string> = {
 export default function UsersTab() {
   const qc = useQueryClient();
   const { user: me, refreshUser } = useAuth();
-  // [ROLLER] Hesapları yalnızca bölüm başkanı yönetir; yalnızca kendi bölümündeki öğretim elemanı ve yardımcı hesapları (sunucu süzer).
+  // [ROLLER] Hesapları yalnızca bölüm başkanı yönetir; yalnızca kendi bölümündeki öğretim elemanı ve asistan hesapları (sunucu süzer).
   const users = useQuery({ queryKey: ["admin-users"], queryFn: () => api.get<AdminUser[]>("/admin/users") });
   const courses = useQuery({ queryKey: ["admin-courses"], queryFn: () => api.get<AdminCourse[]>("/admin/courses") });
   const departments = useQuery({ queryKey: ["org-departments"], queryFn: () => api.get<Department[]>("/organization/departments") });
@@ -65,7 +65,7 @@ export default function UsersTab() {
         <div>
           <h2>Kullanıcı işlemleri</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Kurumsal kimlik servisi yokken bölümünüzdeki öğretim elemanı ve yardımcı hesaplarını ekleyin, düzenleyin ve derslerini atayın. Kullanıcı ilk girişte şifresini değiştirene kadar geçici şifresini "Şifre bekliyor" etiketine tıklayarak görebilirsiniz.
+            Kurumsal kimlik servisi yokken bölümünüzdeki öğretim elemanı ve asistan hesaplarını ekleyin, düzenleyin ve derslerini atayın. Kullanıcı ilk girişte şifresini değiştirene kadar geçici şifresini "Şifre bekliyor" etiketine tıklayarak görebilirsiniz.
           </p>
         </div>
         <div className="flex gap-2">
@@ -235,7 +235,7 @@ function UserFormModal({ open, user, courses, onClose, onSaved }: {
         {showCourses && (
           <div>
             <div className="flex items-center justify-between">
-              <label className="label">{role === "Assistant" ? "Yardımcı olduğu dersler" : "Sorumlu olduğu dersler"} ({courseIds.size})</label>
+              <label className="label">{role === "Assistant" ? "Asistan olduğu dersler" : "Sorumlu olduğu dersler"} ({courseIds.size})</label>
               <input className="input w-48 py-1 text-xs" placeholder="Ders ara…" value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} />
             </div>
             <div className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-stone-200">

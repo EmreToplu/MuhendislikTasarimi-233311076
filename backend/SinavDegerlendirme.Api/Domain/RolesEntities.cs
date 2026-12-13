@@ -16,6 +16,8 @@ public class Faculty
     public bool IsActive { get; set; } = true;
     /// <summary>[YONETIM] Yapay zekâ bu fakültede açık mı (sistem genelinde kapalıysa yine kapalıdır).</summary>
     public bool AiEnabled { get; set; } = true;
+    /// <summary>[YONETIM] Bologna Birimler sayfasından en son aktarıldığı zaman.</summary>
+    public DateTime? BolognaSyncedAt { get; set; }
     public List<Department> Departments { get; set; } = new();
 }
 
@@ -34,6 +36,9 @@ public class Department
     public bool IsActive { get; set; } = true;
     /// <summary>[YONETIM] Yapay zekâ bu bölümde açık mı.</summary>
     public bool AiEnabled { get; set; } = true;
+    /// <summary>[YONETIM] Bologna program türü (Lisans, Önlisans, Lisans (İngilizce)…) ve son aktarım zamanı.</summary>
+    public string? ProgramType { get; set; }
+    public DateTime? BolognaSyncedAt { get; set; }
 }
 
 /// <summary>[ROLLER] Bologna sayfasından çekilen bölüm ders kataloğu (kod, ad, dönem, AKTS, tür, koordinatör).</summary>
@@ -101,4 +106,8 @@ public class AuditLog
     public int? DepartmentId { get; set; }
     /// <summary>[KAYIT] Kaydın ilgili olduğu ders (öğretim elemanı kapsamı ve ders süzgeci için).</summary>
     public int? CourseId { get; set; }
+    /// <summary>[YONETIM] İşlemi yapanın rolü (o anki), tarayıcı bilgisi ve istek adresi.</summary>
+    public string? UserRole { get; set; }
+    public string? UserAgent { get; set; }
+    public string? RequestPath { get; set; }
 }

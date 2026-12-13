@@ -14,7 +14,7 @@ public static class ReportFlow
     /// <summary>Bölüm başkanlığı/dekanlık bakışında rapora (ve toplu raporlara) girebilir mi? Taslak: hayır.</summary>
     public static bool IsReleased(ReportStatus status) => status != ReportStatus.Draft;
 
-    /// <summary>Gönderme: yalnızca dersin sorumlusu (yardımcı değil); sınav tamamlanmış; durum Taslak ya da Revizyon istendi.</summary>
+    /// <summary>Gönderme: yalnızca dersin sorumlusu (asistan değil); sınav tamamlanmış; durum Taslak ya da Revizyon istendi.</summary>
     public static bool CanSubmit(Subject s, CourseScope c, Exam exam)
         => AccessRules.IsResponsible(s, c) && exam.CompletedStep >= 5
            && exam.ReportStatus is ReportStatus.Draft or ReportStatus.RevisionRequested;

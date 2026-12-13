@@ -3,53 +3,41 @@ import { Logo } from "./ui";
 import { useSystemStatus } from "./SystemBanner"; // [YONETIM]
 
 /**
- * Giriş ve şifre ekranlarının ortak düzeni:
- * solda beyaz zeminde sade form, sağda (geniş ekranda) marka paneli.
+ * Giriş ve şifre ekranlarının ortak düzeni: yumuşak renkli zeminde ortalanmış iki bölmeli kart. Solda üniversite logosu ve adı,
+ * sağda başlık, açıklama ve form. Dar ekranda logo bölmesi küçülerek üste geçer.
  */
-export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+export function AuthShell({ title, subtitle, children, brandTitle = "Selçuk Üniversitesi", brandSubtitle = "Sınav Değerlendirme Sistemi" }: {
+  title: string; subtitle?: ReactNode; children: ReactNode; brandTitle?: string; brandSubtitle?: ReactNode;
+}) {
   const status = useSystemStatus().data;   // [YONETIM] bakım ve duyuru giriş ekranında da görünür
   return (
-    <div className="flex min-h-screen bg-white">
-      {/* Form */}
-      <div className="flex w-full flex-col px-6 py-8 sm:px-12 lg:w-[46%] lg:px-16 xl:px-24">
-        <div className="flex items-center gap-3">
-          <Logo size={40} />
-          <div className="leading-tight">
-            <div className="text-sm font-semibold text-stone-900">Selçuk Üniversitesi</div>
-            <div className="text-xs text-stone-500">Sınav Değerlendirme Sistemi</div>
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-sky-100 via-stone-50 to-amber-50 px-4 py-10">
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-[28px] bg-white shadow-[0_24px_60px_-20px_rgba(15,23,42,0.18)] md:grid-cols-[0.95fr_1.05fr]">
+        {/* Marka bölmesi */}
+        <div className="flex flex-col items-center justify-center bg-[#fffdf6] px-8 py-10 text-center md:py-16">
+          <div className="rounded-full bg-white p-2 shadow-[0_0_0_10px_rgba(251,191,36,0.08),0_12px_40px_-8px_rgba(234,88,12,0.25)]">
+            <Logo size={168} />
           </div>
+          <div className="mt-7 text-[22px] font-semibold tracking-tight text-stone-900">{brandTitle}</div>
+          <div className="mt-1.5 max-w-[16rem] text-[15px] leading-relaxed text-stone-500">{brandSubtitle}</div>
         </div>
 
-        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
-          <h1 className="text-[28px] font-semibold tracking-tight text-stone-900">{title}</h1>
+        {/* Form bölmesi */}
+        <div className="flex flex-col justify-center px-7 py-10 sm:px-12 md:py-16 lg:px-16">
+          <h1 className="text-[30px] font-bold tracking-tight text-stone-900">{title}</h1>
           {subtitle && <p className="mt-2 text-[15px] leading-relaxed text-stone-500">{subtitle}</p>}
           {status?.maintenance && (
-            <div role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            <div role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
               {status.maintenanceMessage || "Sistem bakımda. Kısa süre sonra yeniden deneyin."}
             </div>
           )}
           {status?.announcement && (
-            <div className="mt-6 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">{status.announcement}</div>
+            <div className="mt-6 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">{status.announcement}</div>
           )}
           <div className="mt-8">{children}</div>
+          <p className="mt-10 text-center text-xs text-stone-400">© {new Date().getFullYear()} Selçuk Üniversitesi</p>
         </div>
-
-        <p className="text-xs text-stone-400">© {new Date().getFullYear()} Selçuk Üniversitesi</p>
       </div>
-
-      {/* Marka paneli: sade */}
-      <aside className="relative hidden flex-1 overflow-hidden bg-gradient-to-br from-orange-500 to-orange-600 lg:flex">
-        <img src="/selcuk-logo.svg" alt="" aria-hidden
-          className="pointer-events-none absolute -bottom-28 -right-28 h-[480px] w-[480px] opacity-[0.12] mix-blend-luminosity" />
-        <div className="relative z-10 flex w-full flex-col justify-center p-14 xl:p-20">
-          <h2 className="max-w-md text-4xl font-semibold leading-[1.15] tracking-tight text-white xl:text-[42px]">
-            Sınav değerlendirmesi, tek bir platformda.
-          </h2>
-          <p className="mt-5 max-w-md text-base leading-relaxed text-orange-50/90">
-            Optik okumadan harf notuna kadar tüm süreç, baştan sona otomatik.
-          </p>
-        </div>
-      </aside>
     </div>
   );
 }
@@ -67,31 +55,34 @@ type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   hint?: ReactNode;
   error?: ReactNode;
   action?: ReactNode;
+  /** Alanın sağında sabit ek (ör. "@selcuk.edu.tr"). */
+  suffix?: ReactNode;
 };
 
 /** Etiketli, ikonlu giriş alanı. type="password" ise göster/gizle düğmesi eklenir. */
-export function AuthField({ label, icon, hint, error, action, id, type, ...rest }: FieldProps) {
+export function AuthField({ label, icon, hint, error, action, suffix, id, type, ...rest }: FieldProps) {
   const [visible, setVisible] = useState(false);
   const isPassword = type === "password";
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-stone-700">{label}</label>
+        <label htmlFor={id} className="text-xs font-semibold uppercase tracking-wide text-stone-500">{label}</label>
         {action}
       </div>
-      <div className="relative">
+      <div className={`relative flex overflow-hidden rounded-xl border bg-stone-50 transition focus-within:bg-white focus-within:ring-4 ${
+        error ? "border-red-300 focus-within:border-red-400 focus-within:ring-red-100" : "border-stone-200 focus-within:border-orange-400 focus-within:ring-orange-500/10"
+      }`}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"
-          className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-stone-400">
+          className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-stone-400">
           {icons[icon]}
         </svg>
         <input
           id={id}
           type={isPassword && visible ? "text" : type}
-          className={`h-11 w-full rounded-lg border bg-white pl-10 ${isPassword ? "pr-11" : "pr-3.5"} text-[15px] text-stone-900 shadow-sm outline-none transition placeholder:text-stone-400 focus:ring-4 ${
-            error ? "border-red-300 focus:border-red-400 focus:ring-red-100" : "border-stone-300 focus:border-orange-400 focus:ring-orange-500/10"
-          }`}
+          className={`h-12 min-w-0 flex-1 bg-transparent pl-11 ${isPassword ? "pr-11" : "pr-3.5"} text-[15px] text-stone-900 outline-none placeholder:text-stone-400`}
           {...rest}
         />
+        {suffix && <span className="flex shrink-0 items-center border-l border-stone-200 bg-white px-4 text-[15px] text-stone-600">{suffix}</span>}
         {isPassword && (
           <button type="button" onClick={() => setVisible((v) => !v)} tabIndex={-1}
             aria-label={visible ? "Şifreyi gizle" : "Şifreyi göster"}
@@ -113,9 +104,10 @@ export function AuthField({ label, icon, hint, error, action, id, type, ...rest 
 export function AuthButton({ busy, children, disabled }: { busy?: boolean; children: ReactNode; disabled?: boolean }) {
   return (
     <button type="submit" disabled={busy || disabled}
-      className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-orange-500 text-[15px] font-medium text-white shadow-sm transition hover:bg-orange-600 focus:outline-none focus:ring-4 focus:ring-orange-500/25 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400">
+      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-500 text-base font-semibold text-white shadow-sm transition hover:bg-orange-600 focus:outline-none focus:ring-4 focus:ring-orange-500/25 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400">
       {busy && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />}
       {children}
+      {!busy && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>}
     </button>
   );
 }

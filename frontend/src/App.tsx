@@ -74,7 +74,7 @@ export default function App() {
         <Route path="/ders/:courseId/iyilestirme" element={<RequireRole allow={hasCourses}><ImprovementPage /></RequireRole>} />{/* [RAPOR] */}
         <Route path="/sinav/:examId" element={<RequireRole allow={hasCourses}><ExamWizardPage /></RequireRole>} />
         <Route path="/sinav/:examId/rapor" element={<RequireRole allow={canViewCourses}><ReportPage /></RequireRole>} />
-        <Route path="/islem-kayitlari" element={<RequireRole allow={(r) => !isDeanRole(r) && !isDeptHead(r)}><AuditPage /></RequireRole>} />{/* [KAYIT] */}
+        <Route path="/islem-kayitlari" element={<RequireRole allow={(r) => r === "Instructor"}><AuditPage /></RequireRole>} />{/* [KAYIT] */}
         <Route path="/dekanlik" element={<RequireRole allow={isDeanRole}><AdminPage /></RequireRole>} />
         <Route path="/admin" element={<Navigate to="/dekanlik" replace />} />
         <Route path="/yonetim" element={<Navigate to="/dekanlik" replace />} />

@@ -182,7 +182,7 @@ public class BackupService
         catch { _sessionsValidAfter = null; }
     }
 
-    // ---- Yardımcılar
+    // ---- Asistanlar
 
     /// <summary>"postgres" bakım veritabanında komut çalıştırır (veritabanı oluşturma/silme/ad değiştirme).</summary>
     private async Task AdminSqlAsync(string sql, CancellationToken ct)

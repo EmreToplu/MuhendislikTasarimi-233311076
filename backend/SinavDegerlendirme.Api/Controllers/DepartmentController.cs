@@ -325,7 +325,7 @@ public class DepartmentController : ControllerBase
 
     /// <summary>
     /// Bölüm başkanı: elle yeni ders açar (katalogda olmasa da). Dönem yarıyıldan çıkar: tek yarıyıl Güz, çift Bahar.
-    /// Öğretim elemanı ve yardımcı seçimi isteğe bağlıdır; seçilmezse ders "öğretim elemanı atanmamış" görünür.
+    /// Öğretim elemanı ve asistan seçimi isteğe bağlıdır; seçilmezse ders "öğretim elemanı atanmamış" görünür.
     /// </summary>
     [HttpPost("courses")]
     public async Task<DeptCourseDto> CreateCourse(CreateDeptCourseRequest req)
@@ -381,7 +381,7 @@ public class DepartmentController : ControllerBase
         return new OpenMatchedResultDto(opened, pending.Count - opened, errors);
     }
 
-    /// <summary>Bölüm başkanı: bölümündeki dersin sorumlu öğretim elemanlarını belirler (yardımcılar korunur). En az bir kişi seçilmelidir.</summary>
+    /// <summary>Bölüm başkanı: bölümündeki dersin sorumlu öğretim elemanlarını belirler (asistanlar korunur). En az bir kişi seçilmelidir.</summary>
     [HttpPut("courses/{courseId:int}/instructors")]
     public async Task<DeptCourseDto> SetInstructors(int courseId, SetCourseInstructorsRequest req)
     {
@@ -411,7 +411,7 @@ public class DepartmentController : ControllerBase
             TermService.CanEvaluate(fresh.Exams), fresh.CurriculumSemester);
     }
 
-    /// <summary>Sorumlu ve yardımcı atamasını doğrulayıp derse uygular (kaydetmez). Yeni (henüz kaydedilmemiş) derste de çalışır.</summary>
+    /// <summary>Sorumlu ve asistan atamasını doğrulayıp derse uygular (kaydetmez). Yeni (henüz kaydedilmemiş) derste de çalışır.</summary>
     private async Task ApplyInstructorsAsync(Course course, SetCourseInstructorsRequest req, Subject s, bool allowEmpty = false)
     {
         var wanted = (req.UserIds ?? new()).Distinct().ToHashSet();
@@ -421,17 +421,17 @@ public class DepartmentController : ControllerBase
         // Derste zaten görevli olanlar korunabilir; yeni eklenenler kendi bölümünden, aktif ve ders verebilen kullanıcı olmalı
         var already = course.Instructors.Select(i => i.UserId).ToHashSet();
         if (users.FirstOrDefault(u => u.Role == UserRole.Assistant) is { } asst)
-            throw ApiException.BadRequest($"{asst.DisplayName} yardımcı öğretim elemanıdır; dersin sorumlusu olamaz, yalnızca yardımcı olarak atanabilir.");
+            throw ApiException.BadRequest($"{asst.DisplayName} asistandır; dersin sorumlusu olamaz, yalnızca asistan olarak atanabilir.");
         if (users.Any(u => !already.Contains(u.Id) && (!u.IsActive || u.DepartmentId != s.DepartmentId || !AccessRules.CanBeResponsible(u.Role))))
             throw ApiException.BadRequest("Yalnızca kendi bölümünüzdeki aktif öğretim elemanları sorumlu olarak atanabilir.");
 
-        // Yardımcılar: bölümdeki aktif Yardımcı Öğretim Elemanı hesapları. Listede olmayan yardımcılar dersten çıkarılır.
+        // Asistanlar: bölümdeki aktif Asistan hesapları. Listede olmayan asistanlar dersten çıkarılır.
         var assistantIds = (req.AssistantUserIds ?? new()).Distinct().ToHashSet();
-        if (assistantIds.Overlaps(wanted)) throw ApiException.BadRequest("Aynı kişi hem sorumlu hem yardımcı olarak atanamaz.");
+        if (assistantIds.Overlaps(wanted)) throw ApiException.BadRequest("Aynı kişi hem sorumlu hem asistan olarak atanamaz.");
         var assistants = await _db.Users.Where(u => assistantIds.Contains(u.Id)).ToListAsync();
-        if (assistants.Count != assistantIds.Count) throw ApiException.BadRequest("Geçersiz yardımcı seçimi.");
+        if (assistants.Count != assistantIds.Count) throw ApiException.BadRequest("Geçersiz asistan seçimi.");
         if (assistants.Any(u => !u.IsActive || u.DepartmentId != s.DepartmentId || u.Role != UserRole.Assistant))
-            throw ApiException.BadRequest("Yardımcı olarak yalnızca kendi bölümünüzdeki aktif Yardımcı Öğretim Elemanı hesapları atanabilir.");
+            throw ApiException.BadRequest("Asistan olarak yalnızca kendi bölümünüzdeki aktif Asistan hesapları atanabilir.");
 
         foreach (var ci in course.Instructors.Where(i => i.Role == CourseRole.Responsible && !wanted.Contains(i.UserId)).ToList())
         {
@@ -446,7 +446,7 @@ public class DepartmentController : ControllerBase
             else if (existing.Role != CourseRole.Responsible)
                 existing.Role = CourseRole.Responsible;
         }
-        // Yardımcılar: liste gönderildiyse dersin yardımcıları buna göre eşitlenir (gönderilmediyse olduğu gibi kalır).
+        // Asistanlar: liste gönderildiyse dersin asistanları buna göre eşitlenir (gönderilmediyse olduğu gibi kalır).
         if (req.AssistantUserIds != null)
         {
             foreach (var ci in course.Instructors.Where(i => i.Role == CourseRole.Assistant && !assistantIds.Contains(i.UserId)).ToList())
@@ -459,7 +459,7 @@ public class DepartmentController : ControllerBase
                 var existing = course.Instructors.FirstOrDefault(i => i.UserId == uid);
                 if (existing == null)
                     course.Instructors.Add(new CourseInstructor { UserId = uid, Role = CourseRole.Assistant, AssignedByUserId = s.UserId, AssignedAt = DateTime.UtcNow });
-                else existing.Role = CourseRole.Assistant; // yanlışlıkla sorumlu yazılmışsa yardımcıya çevrilir
+                else existing.Role = CourseRole.Assistant; // yanlışlıkla sorumlu yazılmışsa asistana çevrilir
             }
         }
     }

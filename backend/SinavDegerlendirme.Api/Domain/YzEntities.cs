@@ -24,6 +24,12 @@ public class AiRequestLog
     public int ResponseChars { get; set; }
     public bool Success { get; set; }
     public string? ErrorCode { get; set; }
+    /// <summary>[YONETIM] Ayrıntı: istek IP'si, tarayıcı, istek adresi, süre, hata iletisi.</summary>
+    public string? Ip { get; set; }
+    public string? UserAgent { get; set; }
+    public string? RequestPath { get; set; }
+    public long DurationMs { get; set; }
+    public string? ErrorMessage { get; set; }
 }
 
 /// <summary>Yapay zekânın ürettiği ve sunucuda gerçek istatistikle doğrulanmış iyileştirme önerisi.</summary>

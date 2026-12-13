@@ -104,7 +104,7 @@ public static class SecurityLog
                 Type = type,
                 Account = account.Length > 200 ? account[..200] : account,
                 UserId = userId,
-                Ip = ctx?.Connection.RemoteIpAddress?.ToString() ?? "",
+                Ip = RequestInfo.Ip(ctx) ?? "",
                 Path = ctx?.Request.Path.Value ?? "",
                 Detail = detail.Length > 500 ? detail[..500] : detail,
             });
@@ -123,5 +123,31 @@ public static class SecurityLog
             await WriteAsync(db, ctx, type, account, userId, detail);
         }
         catch { }
+    }
+}
+
+/// <summary>[YONETIM] Kayıtlar için istek bilgileri: IP (ters vekil arkasında X-Forwarded-For'dan), tarayıcı, rol adı.</summary>
+public static class RequestInfo
+{
+    public static string? Ip(HttpContext? ctx) => ctx?.Connection.RemoteIpAddress?.ToString();
+
+    public static string? Agent(HttpContext? ctx)
+    {
+        var ua = ctx?.Request.Headers.UserAgent.ToString();
+        return string.IsNullOrWhiteSpace(ua) ? null : ua.Length > 400 ? ua[..400] : ua;
+    }
+
+    public static string? Role(System.Security.Claims.ClaimsPrincipal? user)
+    {
+        if (user?.Identity?.IsAuthenticated != true) return null;
+        if (user.FindFirst(TokenService.SysAdminIdClaim) != null) return "Sistem yöneticisi";
+        return user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value switch
+        {
+            "Dean" => "Dekan",
+            "DepartmentHead" => "Bölüm başkanı",
+            "Instructor" => "Öğretim elemanı",
+            "Assistant" => "Asistan",
+            var r => r,
+        };
     }
 }

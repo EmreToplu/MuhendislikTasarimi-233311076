@@ -5,7 +5,7 @@ using SinavDegerlendirme.Api.Domain;
 namespace SinavDegerlendirme.Api.Services;
 
 /// <summary>
-/// [YZ] GeminiService'in yardımcısı: yapay zekâ açık mı denetimi (SystemSettings.AiEnabled) ve her çağrının
+/// [YZ] GeminiService'in asistanı: yapay zekâ açık mı denetimi (SystemSettings.AiEnabled) ve her çağrının
 /// kaydı (AiRequestLog). Paralel isteklerde DbContext çakışmaması için her işlem kendi kapsamını (scope) açar.
 /// Yapay zekâ yalnızca öneri üretir; bu sınıf ve YZ servisleri not alanlarına dokunmaz.
 /// </summary>
@@ -74,7 +74,8 @@ public class AiSupport
         catch { return genel; }
     }
 
-    public virtual async Task LogAsync(string feature, string model, string? modelVersion, int promptChars, int responseChars, bool success, string? errorCode)
+    public virtual async Task LogAsync(string feature, string model, string? modelVersion, int promptChars, int responseChars, bool success, string? errorCode,
+        long durationMs = 0, string? errorMessage = null)
     {
         try
         {
@@ -87,6 +88,10 @@ public class AiSupport
             {
                 At = DateTime.UtcNow, UserId = userId, Feature = feature, Model = model, ModelVersion = modelVersion,
                 PromptChars = promptChars, ResponseChars = responseChars, Success = success, ErrorCode = errorCode,
+                Ip = RequestInfo.Ip(_http.HttpContext), UserAgent = RequestInfo.Agent(_http.HttpContext),
+                RequestPath = _http.HttpContext == null ? null : $"{_http.HttpContext.Request.Method} {_http.HttpContext.Request.Path}",
+                DurationMs = durationMs,
+                ErrorMessage = errorMessage == null ? null : errorMessage.Length > 2000 ? errorMessage[..2000] : errorMessage,
             });
             await db.SaveChangesAsync();
         }

@@ -127,8 +127,8 @@ public class AdminController : ControllerBase
 
     // =================================================================== 2) Kullanıcı işlemleri
 
-    // Sorumlu olunan dersler (yardımcı olunanlar kullanıcı formundaki ders listesine karışmaz)
-    /// <summary>Kullanıcı penceresindeki derslerin rolü: yardımcı hesap yalnızca yardımcı, diğerleri sorumlu olur.</summary>
+    // Sorumlu olunan dersler (asistan olunanlar kullanıcı formundaki ders listesine karışmaz)
+    /// <summary>Kullanıcı penceresindeki derslerin rolü: asistan hesap yalnızca asistan, diğerleri sorumlu olur.</summary>
     private static CourseRole RoleIn(User u) => u.Role == UserRole.Assistant ? CourseRole.Assistant : CourseRole.Responsible;
 
     private static AdminUserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.StaffNo, u.Title, u.Role, u.IsActive,
@@ -216,7 +216,7 @@ public class AdminController : ControllerBase
         await EnsureUserManagerAsync();
         var role = req.Role;
         if (role is not (UserRole.Instructor or UserRole.Assistant))
-            throw ApiException.Forbidden("Bölüm başkanı yalnızca Öğretim Elemanı ya da Yardımcı Öğretim Elemanı hesabı açabilir.");
+            throw ApiException.Forbidden("Bölüm başkanı yalnızca Öğretim Elemanı ya da Asistan hesabı açabilir.");
         var (name, email, staffNo) = await ValidateUser(req, null);
         var dept = await ResolveDepartmentAsync(req.DepartmentId);
         if (role == UserRole.DepartmentHead && dept == null)
@@ -275,7 +275,7 @@ public class AdminController : ControllerBase
         await EnsureUserManagerAsync();
         if (id == _actor.UserId) throw ApiException.BadRequest("Kendi yetkinizi değiştiremezsiniz.");
         if (req.Role is not (UserRole.Instructor or UserRole.Assistant))
-            throw ApiException.Forbidden("Bölüm başkanlığını yalnızca Dekanlık atar. Bu ekrandan yalnızca Öğretim Elemanı ya da Yardımcı rolü verilebilir.");
+            throw ApiException.Forbidden("Bölüm başkanlığını yalnızca Dekanlık atar. Bu ekrandan yalnızca Öğretim Elemanı ya da Asistan rolü verilebilir.");
         var user = await _db.Users.Include(u => u.Courses).FirstOrDefaultAsync(u => u.Id == id) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
         EnsureCanManage(user);
         var before = Snapshot(user);
@@ -284,7 +284,7 @@ public class AdminController : ControllerBase
             if (user.DepartmentId == null)
                 throw ApiException.BadRequest("Bölüm başkanı yapmak için önce kullanıcının bölümünü seçin (kullanıcıyı düzenleyin) ya da Fakülte/Bölümler sekmesinden başkan atayın.");
             if (!AccessRules.CanBecomeDepartmentHead(user.Role))
-                throw ApiException.BadRequest("Dekanlık rolündeki kullanıcı bölüm başkanı yapılamaz.");
+                throw ApiException.BadRequest("Dekan rolündeki kullanıcı bölüm başkanı yapılamaz.");
             var dept = await _db.Departments.FirstAsync(d => d.Id == user.DepartmentId);
             await _org.AssignHeadAsync(dept, user);
         }
@@ -299,8 +299,8 @@ public class AdminController : ControllerBase
     }
 
     /// <summary>
-    /// Kullanıcının derslerini eşitler. Öğretim elemanı seçilen derslere sorumlu olarak atanır (yardımcılık kayıtlarına dokunulmaz;
-    /// yardımcı olduğu ders listeye eklenirse sorumlu yapılır). Yardımcı öğretim elemanı hesabı seçilen derslere yalnızca yardımcı
+    /// Kullanıcının derslerini eşitler. Öğretim elemanı seçilen derslere sorumlu olarak atanır (asistanlık kayıtlarına dokunulmaz;
+    /// asistan olduğu ders listeye eklenirse sorumlu yapılır). Asistan hesabı seçilen derslere yalnızca asistan
     /// olarak atanır ve hiçbir derste sorumlu kalamaz. Bölüm başkanı yalnızca kendi bölümünün derslerini atayabilir/kaldırabilir.
     /// </summary>
     [HttpPut("users/{id:int}/courses")]
@@ -343,7 +343,7 @@ public class AdminController : ControllerBase
             else if (existing.Role != role)
                 existing.Role = role;
         }
-        // Yardımcı hesapta eskiden kalmış sorumluluk kaydı olmamalı: yardımcıya çevrilir
+        // Asistan hesapta eskiden kalmış sorumluluk kaydı olmamalı: asistana çevrilir
         if (role == CourseRole.Assistant)
             foreach (var ci in user.Courses.Where(c => c.Role == CourseRole.Responsible)) ci.Role = CourseRole.Assistant;
 

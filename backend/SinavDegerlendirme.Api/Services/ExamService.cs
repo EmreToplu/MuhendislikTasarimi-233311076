@@ -25,7 +25,7 @@ public class ExamService
         e.OpticalFileName, e.ClassListFileName, e.ExamTypeWarning,
         e.Title, e.Sequence, e.McQuestionCount);
 
-    // ------------------------------------------------------------------ [SINAV] Yöntem yardımcıları
+    // ------------------------------------------------------------------ [SINAV] Yöntem asistanları
 
     /// <summary>Optik dosya kullanan yöntemler: çoktan seçmeli ve karma.</summary>
     public static bool UsesOptical(Exam e) => e.Method != ExamMethod.OpenEnded;

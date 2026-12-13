@@ -42,7 +42,7 @@ export default function CoursePage() {
   if (course.isLoading) return <Spinner />;
   if (course.error) return <ErrorText error={course.error} />;
   const c = course.data!;
-  // [ROLLER] yazma: sorumlu/yardımcı; sorumlu: ders bilgisi; diğerleri (bölüm başkanı, dekanlık) salt-okuma
+  // [ROLLER] yazma: sorumlu/asistan; sorumlu: ders bilgisi; diğerleri (bölüm başkanı, dekanlık) salt-okuma
   const canWrite = c.canWrite ?? true;
   const isResponsible = c.isResponsible ?? true;
   const backTo = canWrite ? "/panel" : homePath(user?.role);
@@ -63,7 +63,7 @@ export default function CoursePage() {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-orange-600" aria-hidden>
                   <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
                 </svg>
-                Yardımcılar
+                Asistanlar
               </button>
             )}
             {canWrite && <button className="btn-outline" onClick={() => setOutcomesOpen(true)}>
@@ -77,13 +77,13 @@ export default function CoursePage() {
         }
       />
       {c.myRole === "Assistant" && (
-        <div className="mb-6"><Alert kind="info">Bu derse <b>yardımcı</b> olarak atandınız: sınav ve rapor işlemlerini yapabilirsiniz.</Alert></div>
+        <div className="mb-6"><Alert kind="info">Bu derse <b>asistan</b> olarak atandınız: sınav ve rapor işlemlerini yapabilirsiniz.</Alert></div>
       )}
       {c.termClosed && (
         <div className="mb-6"><Alert kind="info">Bu dersin dönemi kapalı; değişiklik için bölüm başkanından dönemi açtırın.</Alert></div>
       )}
       {!canWrite && (
-        <div className="mb-6"><Alert kind="info">Bu ders <b>salt-okuma</b> olarak görüntüleniyor. Sınav girişi ve not işlemlerini yalnızca dersin sorumlu ya da yardımcı öğretim elemanı yapabilir.</Alert></div>
+        <div className="mb-6"><Alert kind="info">Bu ders <b>salt-okuma</b> olarak görüntüleniyor. Sınav girişi ve not işlemlerini yalnızca dersin sorumlu ya da asistan yapabilir.</Alert></div>
       )}
       {canWrite && !c.department && (
         <div className="mb-6">

@@ -527,7 +527,8 @@ public class YzGeminiTests
         public List<(string Feature, string Model, string? Version, int PromptChars, int ResponseChars, bool Ok, string? Code)> Logs = new();
         public FakeSupport() : base(null!, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<AiSupport>.Instance) { }
         public override Task<bool> IsEnabledAsync() => Task.FromResult(Enabled);
-        public override Task LogAsync(string feature, string model, string? modelVersion, int promptChars, int responseChars, bool success, string? errorCode)
+        public override Task LogAsync(string feature, string model, string? modelVersion, int promptChars, int responseChars, bool success, string? errorCode,
+            long durationMs = 0, string? errorMessage = null)
         {
             Logs.Add((feature, model, modelVersion, promptChars, responseChars, success, errorCode));
             return Task.CompletedTask;

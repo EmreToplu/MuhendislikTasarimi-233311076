@@ -96,7 +96,7 @@ public class CoursesController : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<CourseDto> Update(int id, CreateCourseRequest req)
     {
-        var course = await _access.EnsureResponsibleAsync(User, id);   // [ROLLER] yardımcı ders bilgilerini değiştiremez
+        var course = await _access.EnsureResponsibleAsync(User, id);   // [ROLLER] asistan ders bilgilerini değiştiremez
         await _terms.EnsureWritableAsync(id);   // [ROLLER] kapalı/arşivli dönemde ders verisi değişmez
         var originalDeptId = course.DepartmentId;
         var name = (req.Name ?? "").Trim();
@@ -424,7 +424,7 @@ public class CoursesController : ControllerBase
         bool hasUnreleased = mine == null && c.Exams.Any(e => e.CompletedStep >= 5 && !ReportFlow.IsReleased(e.ReportStatus));
         return new CourseDto(c.Id, c.Code, c.Name, c.AcademicYear, c.Semester,
             c.Department, c.EducationType, c.ClassLevel,
-            // Eğitmen listesinde yalnızca sorumlular (yardımcılar yazılmaz)
+            // Eğitmen listesinde yalnızca sorumlular (asistanlar yazılmaz)
             c.Instructors.Where(i => i.Role == CourseRole.Responsible).OrderBy(i => i.AssignedAt).Select(i => i.User.DisplayName).ToList(),
             exams,
             !hasUnreleased && EvaluationPlans.CanEvaluate(c.Exams, planWeights is { Count: > 0 } ? planWeights : EvaluationPlans.DefaultWeights), // [SINAV] plana göre; [RAPOR] gönderilmemiş sınav varken başkan/dekan için kapalı

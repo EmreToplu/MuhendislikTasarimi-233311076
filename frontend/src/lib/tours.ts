@@ -57,7 +57,7 @@ export const TOURS: Record<string, Tour> = {
     { target: "ders-tablo", title: "Dersler", text: "Derslerin öğretim elemanları ve sınav durumları. Atamayı satırdan yapın." },
   ] },
   "bolum.hesaplar": { title: "Öğretim elemanları", steps: [
-    { target: "kullanici-ekle", title: "Yeni hesap", text: "Öğretim elemanı ya da yardımcı için hesap açın." },
+    { target: "kullanici-ekle", title: "Yeni hesap", text: "Öğretim elemanı ya da asistan için hesap açın." },
     { target: "kullanici-tablo", title: "Hesaplar", text: "Hesapları düzenleyin, ders atayın, geçici şifreyi görün." },
   ] },
   "bolum.raporlar": { title: "Bölüm raporları", steps: [
@@ -75,7 +75,7 @@ export const TOURS: Record<string, Tour> = {
   ] },
 
   // ------------------------------------------------------------------ Ders tarafı
-  islemkayitlari: { title: "İşlem kayıtları", steps: AUDIT_STEPS("Sizin ve derslerinize atadığınız yardımcıların") },
+  islemkayitlari: { title: "İşlem kayıtları", steps: AUDIT_STEPS("Sizin ve derslerinize atadığınız asistanların") },
   panel: { title: "Ders Panosu", steps: [
     { target: "sayfa-islemler", title: "Akademik yıl", text: "Derslerini görmek istediğiniz yılı seçin." },
     { target: "panel-donem", title: "Dönem", text: "Güz, Bahar ya da Yaz derslerini süzün." },
@@ -83,7 +83,7 @@ export const TOURS: Record<string, Tour> = {
     { target: "nav-islem", title: "İşlem kayıtları", text: "Yaptığınız işlemleri görün ve indirin." },
   ] },
   ders: { title: "Ders sayfası", steps: [
-    { target: "sayfa-islemler", title: "Ders işlemleri", text: "Ders bilgileri, yardımcılar, öğrenme çıktıları ve sürekli iyileştirme." },
+    { target: "sayfa-islemler", title: "Ders işlemleri", text: "Ders bilgileri, asistanlar, öğrenme çıktıları ve sürekli iyileştirme." },
     { target: "sinav-kart", title: "Sınav kartları", text: "Vize, final ve bütünleme. Girişi buradan başlatın ya da sürdürün." },
     { target: "bilesen-ekle", title: "Bileşen", text: "Sınava proje, ödev, uygulama ya da kısa sınav notu ekleyin." },
     { target: "sinav-analiz", title: "Analiz", text: "Tamamlanan sınavın raporunu açın." },

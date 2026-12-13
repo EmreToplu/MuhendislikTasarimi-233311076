@@ -223,14 +223,17 @@ def main():
         ("GET", "/api/sysadmin/backups", None), ("POST", "/api/sysadmin/backups", None),
         ("PUT", "/api/sysadmin/backups/schedule", {"intervalHours": 24, "time": "03:00", "retentionDays": 3}),
         ("POST", "/api/sysadmin/backups/sinav_20260101_1200.dump/restore", None),
-        ("GET", "/api/sysadmin/backups/faculty/1", None),
         ("GET", "/api/sysadmin/errors", None), ("GET", "/api/sysadmin/security-events", None),
-        ("POST", "/api/sysadmin/jobs/bologna/%d/restart" % depA, None), ("GET", "/api/sysadmin/audit", None)]
+        ("GET", "/api/sysadmin/bologna/status", None), ("POST", "/api/sysadmin/bologna/scan", {"url": None}),
+        ("POST", "/api/sysadmin/bologna/start", {"units": ["Teknoloji Fakültesi"]}), ("POST", "/api/sysadmin/bologna/apply", {}),
+        ("PUT", "/api/sysadmin/faculties/1/dean", {"userId": None}), ("PUT", "/api/sysadmin/optical-layouts/all", {"name": "X"}),
+        ("GET", "/api/sysadmin/audit", None)]
     for kim, api_ in [("Oturumsuz", anon), ("Dekan", dean), ("Baskan", baskanA), ("Ogretim el.", hocaA), ("Yardimci", yard)]:
         for m, p, b in sysadmin_uclari:
             reddet(api_, m, p, kim + " yonetim paneli", b, kabul=(401,))
     reddet(hocaA, "POST", "/api/sysadmin/backups/upload", "Ogretim el. yedek yukleme", files={"file": ("sinav_20260101_1200.dump", b"PGDMP", "application/octet-stream")}, form={"restore": "true"}, kabul=(401,))
     reddet(dean, "POST", "/api/admin/backups", "Dekanlikta eski yedek ucu kaldirildi", kabul=(404, 405))
+    reddet(yard, "GET", "/api/audit", "Asistan islem kayitlarini goremez", kabul=(403,))
     reddet(dean, "POST", "/api/admin/ai-keys", "Dekanlikta eski YZ anahtar ucu kaldirildi", {"label": "x", "key": "x" * 40}, kabul=(404, 405))
 
     # ---------------------------------------------------------------- yardimci

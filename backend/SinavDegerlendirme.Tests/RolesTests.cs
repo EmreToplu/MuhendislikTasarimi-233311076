@@ -44,7 +44,7 @@ public class AccessRulesTests
         Assert.True(AccessRules.CanView(h, c));
         Assert.False(AccessRules.CanWrite(h, c));
         Assert.False(AccessRules.IsResponsible(h, c));
-        Assert.True(AccessRules.CanManageAssistants(h, c));                 // yardımcıyı bölüm başkanı atar
+        Assert.True(AccessRules.CanManageAssistants(h, c));                 // asistanı bölüm başkanı atar
         Assert.False(AccessRules.CanManageAssistants(Head(6, DeptEle), c)); // başka bölümün başkanı atayamaz
     }
 
@@ -97,14 +97,14 @@ public class AccessRulesTests
     public void Dekanlik_ogretim_elemani_kendi_dersine_yazabilir()
         => Assert.True(AccessRules.CanWrite(DeanInstr(), Course(CourseRole.Responsible)));
 
-    // ---- Kabul kriteri 2: yardımcı atanabilir ve yetkisi kaldırılabilir
+    // ---- Kabul kriteri 2: asistan atanabilir ve yetkisi kaldırılabilir
     [Fact]
     public void Bolum_baskani_yardimci_atayabilir_sorumlu_atayamaz()
     {
         var head = Head(5);
-        var target = new Subject(UserRole.Assistant, 2, DeptBil, Faculty1);   // yardımcı yalnızca Yardımcı hesabıdır
+        var target = new Subject(UserRole.Assistant, 2, DeptBil, Faculty1);   // asistan yalnızca Asistan hesabıdır
         Assert.Null(AccessRules.CheckAssistantAssignment(head, Course(null), target, true, null));
-        Assert.NotNull(AccessRules.CheckAssistantAssignment(head, Course(null), Instr(2), true, null));     // öğretim elemanı yardımcı olamaz
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(head, Course(null), Instr(2), true, null));     // öğretim elemanı asistan olamaz
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class AccessRulesTests
         var scope = Course(CourseRole.Responsible);
         Assert.True(AccessRules.CanManageAssistants(Instr(1), scope));
         Assert.Null(AccessRules.CheckAssistantAssignment(Instr(1), scope, target, true, null));
-        Assert.NotNull(AccessRules.CheckAssistantAssignment(Instr(1), scope, Instr(3), true, null));   // yalnızca Yardımcı hesabı
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(Instr(1), scope, Instr(3), true, null));   // yalnızca Asistan hesabı
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public class AccessRulesTests
         Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, owner, true, null));                       // kendisi
         Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Instr(2), false, null));                   // pasif
         Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Dean(), true, null));                      // yönetici
-        Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Instr(2), true, CourseRole.Assistant));    // zaten yardımcı
+        Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Instr(2), true, CourseRole.Assistant));    // zaten asistan
         Assert.NotNull(AccessRules.CheckAssistantAssignment(owner, scope, Instr(2), true, CourseRole.Responsible));  // zaten sorumlu
     }
 
@@ -204,7 +204,7 @@ public class AccessRulesTests
         // Dekanlık hesap yönetmez
         Assert.False(AccessRules.CanManageUser(Dean(), Instr(2)));
         Assert.False(AccessRules.CanManageUser(Dean(), Head(6)));
-        // Bölüm başkanı kendi bölümündeki öğretim elemanı ve yardımcı hesaplarını yönetir
+        // Bölüm başkanı kendi bölümündeki öğretim elemanı ve asistan hesaplarını yönetir
         Assert.True(AccessRules.CanManageUser(Head(5, DeptBil), Instr(2)));
         Assert.True(AccessRules.CanManageUser(Head(5, DeptBil), new Subject(UserRole.Assistant, 3, DeptBil, Faculty1)));
         Assert.False(AccessRules.CanManageUser(Head(5, DeptBil), Instr(2, DeptEle)));

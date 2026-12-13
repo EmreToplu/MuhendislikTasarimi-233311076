@@ -9,7 +9,7 @@ public enum UserRole
     Dean = 0,             // Dekanlık Yönetimi: dönem, bölüm, optik/not/yapay zekâ ayarları, raporlar. Dersi varsa Ders Panosu da görünür.
     Instructor = 2,       // Öğretim Elemanı: kendi dersleri (sorumlu)
     DepartmentHead = 3,   // Bölüm Başkanı: Bölüm Yönetimi (dersler, atamalar, hesaplar, Bologna), Bölüm Raporları, varsa Ders Panosu
-    Assistant = 4         // Yardımcı Öğretim Elemanı: yalnızca kendisine atanmış dersler (sorumlu ile aynı işlemler)
+    Assistant = 4         // Asistan: yalnızca kendisine atanmış dersler (sorumlu ile aynı işlemler)
 }
 
 public class User
@@ -95,7 +95,7 @@ public class CourseInstructor
     public Course Course { get; set; } = null!;
     public int UserId { get; set; }
     public User User { get; set; } = null!;
-    /// <summary>[ROLLER] 0 = Sorumlu, 1 = Yardımcı.</summary>
+    /// <summary>[ROLLER] 0 = Sorumlu, 1 = Asistan.</summary>
     public CourseRole Role { get; set; } = CourseRole.Responsible;
     public int? AssignedByUserId { get; set; }
     public DateTime AssignedAt { get; set; } = DateTime.UtcNow;
@@ -415,6 +415,8 @@ public class SystemSettings
     // [KABUL] Otomatik yedek: kaç saatte bir (6, 12, 24, 48, 168) ve hangi saatte (Türkiye saati, "SS:dd"); kaç gün saklanır
     public int BackupIntervalHours { get; set; } = 24;
     public string BackupTime { get; set; } = "02:30";
+    /// <summary>[YONETIM] Bologna "Birimler" sayfası (fakülte ve bölümlerin listesi).</summary>
+    public string BolognaUnitsUrl { get; set; } = "https://bologna.selcuk.edu.tr/tr/Birimler";
     public int BackupRetentionDays { get; set; } = 14;
     // [YONETIM] Şifre politikası (yönetim panelinden değişir)
     public int PasswordMinLength { get; set; } = 8;

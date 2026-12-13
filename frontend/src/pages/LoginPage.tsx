@@ -5,6 +5,10 @@ import { useAuth } from "../auth/AuthContext";
 import { Alert, ErrorText, Modal } from "../components/ui";
 import { AuthButton, AuthError, AuthField, AuthShell } from "../components/AuthShell";
 
+/** Yalnızca kullanıcı adı yazılırsa kurumsal alan adı eklenir; tam adres yazılırsa olduğu gibi kullanılır. */
+const DOMAIN = "@selcuk.edu.tr";
+const fullEmail = (v: string) => (v.includes("@") ? v.trim() : v.trim() + DOMAIN);
+
 export default function LoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
@@ -21,7 +25,7 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const u = await login(email, password);
+      const u = await login(fullEmail(email), password);
       navigate(u.mustChangePassword ? "/sifre-degistir" : "/", { replace: true });
     } catch (err) {
       setError(err);
@@ -31,16 +35,18 @@ export default function LoginPage() {
   };
 
   return (
-    <AuthShell title="Giriş yapın" subtitle="Kurumsal e-posta adresiniz ve şifrenizle devam edin.">
+    <AuthShell title="Personel girişi" subtitle="Sınav Değerlendirme Sistemi'ne erişmek için bilgilerinizi girin.">
       <form onSubmit={submit} className="space-y-5">
-        <AuthField id="email" label="E-posta" icon="mail" type="email" autoComplete="username" required autoFocus
-          value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ad.soyad@selcuk.edu.tr" />
+        <AuthField id="email" label="Kurumsal e-posta" icon="mail" type="text" inputMode="email" autoComplete="username" required autoFocus
+          value={email} onChange={(e) => setEmail(e.target.value)} placeholder="e-posta"
+          suffix={email.includes("@") ? undefined : DOMAIN}
+          hint={email.includes("@") ? undefined : "Farklı alan adlı hesaplar için adresin tamamını yazın."} />
         <AuthField id="password" label="Şifre" icon="lock" type="password" autoComplete="current-password" required
           value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••"
           action={
             <button type="button" onClick={() => setForgotOpen(true)}
               className="text-sm font-medium text-stone-500 transition hover:text-stone-900">
-              Şifremi unuttum
+              Şifremi unuttum?
             </button>
           } />
         <AuthError error={error} />
@@ -48,7 +54,7 @@ export default function LoginPage() {
           <AuthButton busy={busy}>{busy ? "Giriş yapılıyor…" : "Giriş yap"}</AuthButton>
         </div>
       </form>
-      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} initialEmail={email} />
+      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} initialEmail={email ? fullEmail(email) : ""} />
     </AuthShell>
   );
 }

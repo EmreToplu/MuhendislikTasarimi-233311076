@@ -59,7 +59,7 @@ public static class OutcomeWeights
     }
 }
 
-/// <summary>[YZ] Soru–çıktı önceliği yardımcıları (saf).</summary>
+/// <summary>[YZ] Soru–çıktı önceliği asistanları (saf).</summary>
 public static class OutcomePriorities
 {
     /// <summary>Geriye uyum: 1 → Birincil, 2/3 → İkincil.</summary>

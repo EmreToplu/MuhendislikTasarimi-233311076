@@ -165,8 +165,7 @@ public class SysAdminController : ControllerBase
                 await _db.Users.CountAsync(), await _db.Users.CountAsync(u => u.IsActive), await _db.Faculties.CountAsync(),
                 await _db.Departments.CountAsync(), await _db.Courses.CountAsync(), await _db.Exams.CountAsync()),
             new SysPendingDto(
-                await _db.PasswordResetRequests.CountAsync(r => r.Status == ResetStatus.Pending
-                    && (r.User.Role == UserRole.Dean || r.User.Role == UserRole.DepartmentHead)),
+                await _db.PasswordResetRequests.CountAsync(r => r.Status == ResetStatus.Pending),
                 await _db.Users.CountAsync(u => u.LockedAt != null),
                 _jobs.All().Count(j => j.Status.State == "Failed"),
                 await _db.ErrorLogs.CountAsync(e => e.At >= since),
@@ -271,7 +270,7 @@ public class SysAdminController : ControllerBase
         if (req.Role == UserRole.Dean)
         {
             if (req.FacultyId == null || !await _db.Faculties.AnyAsync(f => f.Id == req.FacultyId))
-                throw ApiException.BadRequest("Dekanlık hesabı için fakülte seçin.");
+                throw ApiException.BadRequest("Dekan hesabı için fakülte seçin.");
             return (req.FacultyId, null);
         }
         var dept = req.DepartmentId == null ? null : await _db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == req.DepartmentId);
@@ -311,7 +310,7 @@ public class SysAdminController : ControllerBase
         u.Role = req.Role;
         u.FacultyId = fid;
         u.DepartmentId = did;
-        // Yardımcı hesap derste sorumlu olamaz; rol değişince dersteki rol kayıtları uyumlu hâle getirilir
+        // Asistan hesap derste sorumlu olamaz; rol değişince dersteki rol kayıtları uyumlu hâle getirilir
         if (roleChanged && req.Role == UserRole.Assistant)
             await _db.CourseInstructors.Where(ci => ci.UserId == id && ci.Role == CourseRole.Responsible)
                 .ExecuteUpdateAsync(x => x.SetProperty(ci => ci.Role, CourseRole.Assistant));
@@ -404,7 +403,7 @@ public class SysAdminController : ControllerBase
     public async Task<List<SysPasswordRequestDto>> PasswordRequests([FromQuery] ResetStatus status = ResetStatus.Pending)
     {
         var rows = await _db.PasswordResetRequests.AsNoTracking()
-            .Where(r => r.Status == status && (r.User.Role == UserRole.Dean || r.User.Role == UserRole.DepartmentHead))
+            .Where(r => r.Status == status)
             .OrderByDescending(r => r.CreatedAt).Take(300)
             .Select(r => new { r.Id, r.UserId, r.User.FullName, r.User.Title, r.User.Email, r.User.Role, r.User.FacultyId, r.User.DepartmentId, r.Status, r.CreatedAt, r.ResolvedAt })
             .ToListAsync();
@@ -424,8 +423,6 @@ public class SysAdminController : ControllerBase
     {
         var r = await _db.PasswordResetRequests.Include(x => x.User).FirstOrDefaultAsync(x => x.Id == id)
                 ?? throw ApiException.NotFound("Talep bulunamadı.");
-        if (r.User.Role != UserRole.Dean && r.User.Role != UserRole.DepartmentHead)
-            throw ApiException.Forbidden("Öğretim elemanı ve yardımcı talepleri bölüm başkanı tarafından onaylanır.");
         if (r.Status != ResetStatus.Pending) throw ApiException.BadRequest("Bu talep zaten sonuçlandırılmış.");
         return r;
     }
@@ -460,12 +457,14 @@ public class SysAdminSettingsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly AuditService _audit;
     private readonly OpticalLayoutService _optical;
+    private readonly SessionGate _gate;
 
-    public SysAdminSettingsController(AppDbContext db, AuditService audit, OpticalLayoutService optical)
+    public SysAdminSettingsController(AppDbContext db, AuditService audit, OpticalLayoutService optical, SessionGate gate)
     {
         _db = db;
         _audit = audit;
         _optical = optical;
+        _gate = gate;
     }
 
     // ------------------------------------------------------------- Fakülteler
@@ -474,7 +473,7 @@ public class SysAdminSettingsController : ControllerBase
     {
         var faculties = await _db.Faculties.AsNoTracking().OrderBy(f => f.Name).ToListAsync();
         var depts = await _db.Departments.AsNoTracking().Select(d => new { d.Id, d.FacultyId }).ToListAsync();
-        var users = await _db.Users.AsNoTracking().Select(u => new { u.FacultyId, u.DepartmentId, u.Role, u.FullName, u.Title, u.IsActive }).ToListAsync();
+        var users = await _db.Users.AsNoTracking().Select(u => new { u.Id, u.FacultyId, u.DepartmentId, u.Role, u.FullName, u.Title, u.IsActive }).ToListAsync();
         var courses = await _db.Courses.AsNoTracking().Where(c => c.DepartmentId != null).Select(c => c.DepartmentId!.Value).ToListAsync();
         var deptFac = depts.ToDictionary(d => d.Id, d => d.FacultyId);
         int? FacOf(int? f, int? d) => f ?? (d != null && deptFac.TryGetValue(d.Value, out var x) ? x : null);
@@ -483,7 +482,9 @@ public class SysAdminSettingsController : ControllerBase
             users.Count(u => FacOf(u.FacultyId, u.DepartmentId) == f.Id),
             courses.Count(c => deptFac.TryGetValue(c, out var x) && x == f.Id),
             string.Join(", ", users.Where(u => u.Role == UserRole.Dean && u.IsActive && u.FacultyId == f.Id)
-                .Select(u => string.IsNullOrWhiteSpace(u.Title) ? u.FullName : $"{u.Title} {u.FullName}")))).ToList();
+                .Select(u => string.IsNullOrWhiteSpace(u.Title) ? u.FullName : $"{u.Title} {u.FullName}")),
+            users.Where(u => u.Role == UserRole.Dean && u.IsActive && u.FacultyId == f.Id).Select(u => (int?)u.Id).FirstOrDefault(),
+            f.BolognaSyncedAt)).ToList();
     }
 
     [HttpPost("faculties")]
@@ -522,6 +523,62 @@ public class SysAdminSettingsController : ControllerBase
         f.IsActive = req.Active;
         await _db.SaveChangesAsync();
         await _audit.LogAsync(req.Active ? "FacultyActivated" : "FacultyDeactivated", "Faculty", id.ToString(), null, new { f.Name }, null);
+        return (await Faculties()).First(x => x.Id == id);
+    }
+
+    /// <summary>Fakültenin dekanı olabilecek kişiler: fakültedeki etkin hesaplar (bölüm başkanları hariç) ve mevcut dekan(lar).</summary>
+    [HttpGet("faculties/{id:int}/dean-candidates")]
+    public async Task<List<SysDeanCandidateDto>> DeanCandidates(int id)
+    {
+        var deptIds = await _db.Departments.Where(d => d.FacultyId == id).Select(d => d.Id).ToListAsync();
+        var rows = await _db.Users.AsNoTracking().Where(u => u.IsActive && u.Role != UserRole.DepartmentHead
+                && (u.FacultyId == id || (u.DepartmentId != null && deptIds.Contains(u.DepartmentId.Value))))
+            .OrderBy(u => u.FullName).ToListAsync();
+        var names = await _db.Departments.AsNoTracking().Where(d => deptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name);
+        return rows.Select(u => new SysDeanCandidateDto(u.Id, u.DisplayName, u.Email, SysAdminAiController.RoleName(u.Role),
+            u.DepartmentId != null && names.TryGetValue(u.DepartmentId.Value, out var n) ? n : null)).ToList();
+    }
+
+    /// <summary>
+    /// Fakültenin dekanını değiştirir. Seçilen kişi Dekan olur (bölümü korunur; ders veriyorsa Ders Panosu'nu kullanmaya devam eder).
+    /// Önceki dekan bir bölümdeyse Öğretim Elemanı olur, bölümü yoksa hesabı pasife alınır. UserId null: fakültenin dekanı kaldırılır.
+    /// </summary>
+    [HttpPut("faculties/{id:int}/dean")]
+    public async Task<SysFacultyDto> SetDean(int id, SysSetDeanRequest req)
+    {
+        var f = await _db.Faculties.FindAsync(id) ?? throw ApiException.NotFound("Fakülte bulunamadı.");
+        User? next = null;
+        if (req.UserId != null)
+        {
+            next = await _db.Users.FindAsync(req.UserId.Value) ?? throw ApiException.NotFound("Kullanıcı bulunamadı.");
+            if (!next.IsActive) throw ApiException.BadRequest("Pasif bir hesap dekan yapılamaz.");
+            if (next.Role == UserRole.DepartmentHead)
+                throw ApiException.BadRequest("Bölüm başkanı dekan yapılamaz; önce başkanlığı fakültenin dekanı başka birine devretmelidir.");
+            var inFaculty = next.FacultyId == id || (next.DepartmentId != null && await _db.Departments.AnyAsync(d => d.Id == next.DepartmentId && d.FacultyId == id));
+            if (!inFaculty && next.Role != UserRole.Dean) throw ApiException.BadRequest("Dekan yalnızca bu fakültedeki hesaplar arasından seçilebilir.");
+        }
+        var olds = await _db.Users.Where(u => u.Role == UserRole.Dean && u.FacultyId == id && (next == null || u.Id != next.Id)).ToListAsync();
+        foreach (var o in olds)
+        {
+            if (o.DepartmentId != null) o.Role = UserRole.Instructor;
+            else o.IsActive = false;
+            o.SessionsValidAfter = DateTime.UtcNow;
+            _gate.Invalidate(o.Id);
+            await _audit.LogAsync(AuditActions.UserUpdated, "User", o.Id.ToString(), new { Role = "Dean" },
+                new { Role = o.IsActive ? "Instructor" : "Dean (pasif)" }, $"{f.Name} dekanlığı devredildi", o.DepartmentId);
+        }
+        if (next != null && (next.Role != UserRole.Dean || next.FacultyId != id))
+        {
+            var before = next.Role.ToString();
+            next.Role = UserRole.Dean;
+            next.FacultyId = id;
+            next.SessionsValidAfter = DateTime.UtcNow;
+            // asistan olarak atandığı dersler aynen kalır; dekan dersin sorumlusu da olabilir
+            _gate.Invalidate(next.Id);
+            await _audit.LogAsync(AuditActions.UserUpdated, "User", next.Id.ToString(), new { Role = before }, new { Role = "Dean", FacultyId = id },
+                $"{f.Name} dekanı atandı", next.DepartmentId);
+        }
+        await _db.SaveChangesAsync();
         return (await Faculties()).First(x => x.Id == id);
     }
 
@@ -611,6 +668,25 @@ public class SysAdminSettingsController : ControllerBase
         var l = await _optical.CreateAsync(facultyId, req);
         await _audit.LogAsync("OpticalLayoutCreated", "OpticalLayout", l.Id.ToString(), null, new { l.Name, l.FacultyId }, "Yönetim panelinden");
         return l;
+    }
+
+    /// <summary>
+    /// "Tümü": düzeni bütün fakültelere yazar. Her fakültede aynı adlı düzen varsa güncellenir, yoksa eklenir; düzen her fakültede
+    /// etkin yapılır.
+    /// </summary>
+    [HttpPut("optical-layouts/all")]
+    public async Task<IActionResult> SaveLayoutForAll(OpticalLayout req)
+    {
+        OpticalLayoutService.Validate(req);
+        var faculties = await _db.Faculties.Select(f => f.Id).ToListAsync();
+        foreach (var fid in faculties)
+        {
+            var existing = (await _optical.ListAsync(fid)).FirstOrDefault(l => l.Name.Trim().ToLower() == req.Name.Trim().ToLower());
+            var layout = existing == null ? await _optical.CreateAsync(fid, req) : await _optical.UpdateAsync(existing.Id, req, null);
+            await _optical.ActivateAsync(layout.Id, null);
+        }
+        await _audit.LogAsync("OpticalLayoutUpdated", "OpticalLayout", null, null, new { req.Name, Fakulteler = faculties.Count }, "Bütün fakültelere yazıldı (yönetim paneli)");
+        return NoContent();
     }
 
     [HttpPut("optical-layouts/{id:int}")]
@@ -741,7 +817,7 @@ public class SysAdminAiController : ControllerBase
         var logs = await _db.AiRequestLogs.AsNoTracking().Where(l => l.At >= since).ToListAsync();
         var userIds = logs.Where(l => l.UserId != null).Select(l => l.UserId!.Value).Distinct().ToList();
         var users = await _db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.FullName, u.Title, u.DepartmentId, u.FacultyId }).ToDictionaryAsync(u => u.Id);
+            .Select(u => new { u.Id, u.FullName, u.Title, u.DepartmentId, u.FacultyId, u.Email, u.Role }).ToDictionaryAsync(u => u.Id);
         var depts = await _db.Departments.AsNoTracking().Include(d => d.Faculty).ToDictionaryAsync(d => d.Id);
         var facs = await _db.Faculties.AsNoTracking().ToDictionaryAsync(f => f.Id, f => f.Name);
         string Unit(int? uid)
@@ -759,9 +835,17 @@ public class SysAdminAiController : ControllerBase
         var byModel = logs.GroupBy(l => GeminiModelCatalog.NameOf(l.Model)).Select(g => Row(g.Key, g)).OrderByDescending(r => r.Requests).ToList();
         var recent = logs.Where(l => !errorsOnly || !l.Success).OrderByDescending(l => l.Id).Take(200).Select(l => new SysAiLogDto(l.Id, l.At,
             l.UserId != null && users.TryGetValue(l.UserId.Value, out var u) ? (string.IsNullOrWhiteSpace(u.Title) ? u.FullName : $"{u.Title} {u.FullName}") : null,
-            Unit(l.UserId), l.Feature, GeminiModelCatalog.NameOf(l.Model), l.PromptChars, l.ResponseChars, l.Success, l.ErrorCode)).ToList();
+            Unit(l.UserId), l.Feature, GeminiModelCatalog.NameOf(l.Model), l.PromptChars, l.ResponseChars, l.Success, l.ErrorCode,
+            l.ModelVersion, l.UserId != null && users.TryGetValue(l.UserId.Value, out var ru) ? RoleName(ru.Role) : null,
+            l.UserId != null && users.TryGetValue(l.UserId.Value, out var eu) ? eu.Email : null,
+            l.Ip, l.UserAgent, l.RequestPath, l.DurationMs, l.ErrorMessage)).ToList();
         return new SysAiUsageDto(byUnit, byModel, recent, logs.Count, logs.Count(l => !l.Success));
     }
+
+    public static string RoleName(UserRole r) => r switch
+    {
+        UserRole.Dean => "Dekan", UserRole.DepartmentHead => "Bölüm başkanı", UserRole.Assistant => "Asistan", _ => "Öğretim elemanı",
+    };
 
     // Birim bazında aç/kapa
     [HttpGet("units")]
@@ -810,7 +894,7 @@ public class SysAdminAiController : ControllerBase
 }
 
 // =====================================================================================================================
-// Fakülte yedeği, izleme
+// İzleme
 // =====================================================================================================================
 [ApiController]
 [SysAdminAuth]
@@ -820,78 +904,11 @@ public class SysAdminMonitorController : ControllerBase
     private readonly AppDbContext _db;
     private readonly AuditService _audit;
     private readonly AuditPresenter _presenter;
-    private readonly BolognaSyncJobs _jobs;
-    private readonly BackupService _backups;
-
-    public SysAdminMonitorController(AppDbContext db, AuditService audit, AuditPresenter presenter, BolognaSyncJobs jobs, BackupService backups)
+    public SysAdminMonitorController(AppDbContext db, AuditService audit, AuditPresenter presenter)
     {
         _db = db;
         _audit = audit;
         _presenter = presenter;
-        _jobs = jobs;
-        _backups = backups;
-    }
-
-    // ------------------------------------------------------------- Fakülte bazında yedek (dışa aktarma)
-    /// <summary>
-    /// Bir fakültenin bütün verisini (bölümler, kullanıcılar, dersler, sınavlar ve alt kayıtları, çıktılar, dönemler, katalog)
-    /// JSON dosyaları hâlinde ZIP olarak verir. Şifre özetleri ve geçici şifreler dosyaya yazılmaz.
-    /// </summary>
-    [HttpGet("backups/faculty/{id:int}")]
-    public async Task<IActionResult> FacultyBackup(int id)
-    {
-        var faculty = await _db.Faculties.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id) ?? throw ApiException.NotFound("Fakülte bulunamadı.");
-        var depts = await _db.Departments.AsNoTracking().Where(d => d.FacultyId == id).ToListAsync();
-        var deptIds = depts.Select(d => d.Id).ToList();
-        var users = await _db.Users.AsNoTracking().Where(u => u.FacultyId == id || (u.DepartmentId != null && deptIds.Contains(u.DepartmentId.Value)))
-            .Select(u => new { u.Id, u.FullName, u.Title, u.Email, u.StaffNo, Role = u.Role.ToString(), u.IsActive, u.FacultyId, u.DepartmentId, u.CreatedAt })
-            .ToListAsync();
-        var courses = await _db.Courses.AsNoTracking().Where(c => c.DepartmentId != null && deptIds.Contains(c.DepartmentId.Value)).ToListAsync();
-        var courseIds = courses.Select(c => c.Id).ToList();
-        var codes = courses.Select(c => c.Code).Distinct().ToList();
-        var instructors = await _db.CourseInstructors.AsNoTracking().Where(ci => courseIds.Contains(ci.CourseId))
-            .Select(ci => new { ci.CourseId, ci.UserId, Role = ci.Role.ToString() }).ToListAsync();
-        var exams = await ExamService.IncludeAll(_db.Exams.AsNoTracking().Where(e => courseIds.Contains(e.CourseId))).ToListAsync();
-        var outcomes = await _db.LearningOutcomes.AsNoTracking().Where(o => codes.Contains(o.CourseCode)).ToListAsync();
-        var terms = await _db.AcademicTerms.AsNoTracking().Where(t => t.DepartmentId != null && deptIds.Contains(t.DepartmentId.Value)).ToListAsync();
-        var catalog = await _db.DepartmentCatalogCourses.AsNoTracking().Where(c => deptIds.Contains(c.DepartmentId)).ToListAsync();
-        var layouts = await _db.OpticalLayouts.AsNoTracking().Where(l => l.FacultyId == id).ToListAsync();
-
-        var json = new JsonSerializerOptions
-        {
-            WriteIndented = true, ReferenceHandler = ReferenceHandler.IgnoreCycles,
-            Converters = { new JsonStringEnumConverter() },
-            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        };
-        using var ms = new MemoryStream();
-        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
-        {
-            void Add(string name, object data)
-            {
-                var e = zip.CreateEntry(name, CompressionLevel.Optimal);
-                using var s = e.Open();
-                JsonSerializer.Serialize(s, data, json);
-            }
-            Add("bilgi.json", new
-            {
-                Fakulte = faculty.Name, faculty.Code, Olusturulma = DateTime.UtcNow, Surum = SysAdminController.Version,
-                Aciklama = "Fakülte bazında dışa aktarma (salt okunur yedek). Şifre bilgileri içermez.",
-                Bolum = depts.Count, Kullanici = users.Count, Ders = courses.Count, Sinav = exams.Count,
-            });
-            Add("fakulte.json", faculty);
-            Add("bolumler.json", depts);
-            Add("kullanicilar.json", users);
-            Add("dersler.json", courses);
-            Add("ders_ogretim_elemanlari.json", instructors);
-            Add("sinavlar.json", exams);
-            Add("ogrenme_ciktilari.json", outcomes);
-            Add("donemler.json", terms);
-            Add("bolum_katalogu.json", catalog);
-            Add("optik_duzenler.json", layouts);
-        }
-        await _audit.LogAsync("FacultyBackupDownloaded", "Faculty", id.ToString(), null, new { faculty.Name, Courses = courses.Count, Exams = exams.Count }, null);
-        var safe = new string(faculty.Name.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
-        return File(ms.ToArray(), "application/zip", $"fakulte_{safe}_{DateTime.UtcNow.AddHours(3):yyyyMMdd_HHmm}.zip");
     }
 
     // ------------------------------------------------------------- Hata kayıtları
@@ -913,7 +930,8 @@ public class SysAdminMonitorController : ControllerBase
         var uids = rows.Where(r => r.UserId != null).Select(r => r.UserId!.Value).Distinct().ToList();
         var names = await _db.Users.AsNoTracking().Where(u => uids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
         return new SysPage<SysErrorDto>(rows.Select(e => new SysErrorDto(e.Id, e.ErrorNo, e.At, e.Status, e.Code, e.Method, e.Path, e.UserId,
-            e.UserId != null && names.TryGetValue(e.UserId.Value, out var n) ? n : null, e.Message, e.Detail)).ToList(), total, page, pageSize);
+            e.UserId != null && names.TryGetValue(e.UserId.Value, out var n) ? n : e.UserName, e.Message, e.Detail,
+            e.Query, e.Ip, e.UserAgent, e.UserRole, e.TraceId)).ToList(), total, page, pageSize);
     }
 
     // ------------------------------------------------------------- Güvenlik olayları
@@ -935,60 +953,6 @@ public class SysAdminMonitorController : ControllerBase
         var rows = await query.OrderByDescending(e => e.Id).Skip((page - 1) * pageSize).Take(pageSize)
             .Select(e => new SysSecurityEventDto(e.Id, e.At, e.Type, e.Account, e.Ip, e.Path, e.Detail)).ToListAsync();
         return new SysPage<SysSecurityEventDto>(rows, total, page, pageSize);
-    }
-
-    // ------------------------------------------------------------- Arka plan işleri
-    [HttpGet("jobs")]
-    public async Task<List<SysJobDto>> Jobs()
-    {
-        var list = new List<SysJobDto>();
-        var depts = await _db.Departments.AsNoTracking().Include(d => d.Faculty).ToDictionaryAsync(d => d.Id);
-        foreach (var (deptId, st) in _jobs.All().OrderByDescending(j => j.Status.StartedAt))
-        {
-            var name = depts.TryGetValue(deptId, out var d) ? $"{d.Faculty.Name} · {d.Name}" : $"Bölüm #{deptId}";
-            list.Add(new SysJobDto("bologna", $"Bologna aktarımı: {name}", st.State, st.StartedAt, st.FinishedAt, st.Error, st.Done, st.Total, deptId,
-                st.State != "Running" && d != null && !string.IsNullOrWhiteSpace(d.BolognaUrl)));
-        }
-        // Otomatik yedek
-        var settings = await Seed.SettingsAsync(_db);
-        DateTime? lastAuto = null;
-        if (Directory.Exists(_backups.Directory))
-            lastAuto = new DirectoryInfo(_backups.Directory).EnumerateFiles("*.dump")
-                .Where(f => BackupLogic.IsBackupName(f.Name) && BackupLogic.KindOf(f.Name) == "Otomatik")
-                .Select(f => (DateTime?)DateTime.SpecifyKind(f.LastWriteTimeUtc, DateTimeKind.Utc)).OrderByDescending(x => x).FirstOrDefault();
-        var reason = await _backups.UnavailableReasonAsync();
-        var next = BackupLogic.NextSlotUtc(DateTime.UtcNow, settings.BackupIntervalHours, settings.BackupTime);
-        list.Insert(0, new SysJobDto("backup", $"Otomatik yedek (her {settings.BackupIntervalHours} saatte bir, {settings.BackupTime})",
-            reason != null ? "Unavailable" : "Scheduled", lastAuto, next, reason, 0, 0, null, true));
-        return list;
-    }
-
-    /// <summary>Bologna aktarımını bölümün kayıtlı adresinden yeniden başlatır (elle düzenlenen dersler korunur).</summary>
-    [HttpPost("jobs/bologna/{departmentId:int}/restart")]
-    public async Task<SysJobDto> RestartBologna(int departmentId)
-    {
-        var dept = await _db.Departments.AsNoTracking().Include(d => d.Faculty).FirstOrDefaultAsync(d => d.Id == departmentId)
-                   ?? throw ApiException.NotFound("Bölüm bulunamadı.");
-        if (string.IsNullOrWhiteSpace(dept.BolognaUrl)) throw ApiException.BadRequest("Bu bölümün kayıtlı Bologna adresi yok.");
-        var url = dept.BolognaUrl;
-        var who = User.Identity?.Name ?? "Sistem yöneticisi";
-        var st = _jobs.Start(departmentId, "sysadmin", async (sp, progress) =>
-        {
-            var db = sp.GetRequiredService<AppDbContext>();
-            var catalog = sp.GetRequiredService<BolognaCatalogService>();
-            var audit = sp.GetRequiredService<AuditService>();
-            var d = await db.Departments.FirstAsync(x => x.Id == departmentId);
-            var fetched = await catalog.FetchAsync(url, default, progress);
-            var (added, kept) = await catalog.ReplaceCatalogAsync(d, url, fetched, false);
-            await db.SaveChangesAsync();
-            await CourseOutcomeSync.ApplyCatalogAsync(db, departmentId);
-            await audit.LogAsync(AuditActions.DepartmentUpdated, "Department", departmentId.ToString(), null,
-                new { Courses = added, KeptEdited = kept, OutcomeFailures = fetched.OutcomeFailures.Count }, "Bologna aktarımı yönetim panelinden yeniden başlatıldı",
-                departmentId, who, null);
-            return new CatalogSyncResultDto(await catalog.ReadAsync(d), added, kept, fetched.OutcomeFailures);
-        });
-        await _audit.LogAsync("JobRestarted", "Department", departmentId.ToString(), null, new { Job = "Bologna", dept.Name }, null, departmentId);
-        return new SysJobDto("bologna", $"Bologna aktarımı: {dept.Faculty.Name} · {dept.Name}", st.State, st.StartedAt, st.FinishedAt, st.Error, st.Done, st.Total, departmentId, false);
     }
 
     // ------------------------------------------------------------- Bütün işlem kayıtları (salt okunur)
@@ -1035,6 +999,115 @@ public class SysAdminMonitorController : ControllerBase
         }).ToList();
         await _audit.LogAsync(SinavDegerlendirme.Api.Services.AuditActions.AuditExported, "AuditLog", null, null, new { Format = "csv", Rows = table.Count }, "Yönetim paneli");
         return File(AuditExportFormat.Csv(table), "text/csv; charset=utf-8", AuditExportFormat.FileName("csv", DateTime.UtcNow));
+    }
+}
+
+// =====================================================================================================================
+// Bologna'dan aktarma (Birimler sayfası → fakülte, bölüm, ders, öğrenme çıktısı)
+// =====================================================================================================================
+public record BiSettingsDto(string Url, string DefaultUrl);
+public record BiSaveSettingsRequest(string? Url);
+public record BiFacultyRowDto(int Id, string Name, bool IsActive, int DepartmentCount, int BolognaDepartmentCount, int CatalogCourseCount,
+    int OutcomeCount, DateTime? BolognaSyncedAt);
+
+[ApiController]
+[SysAdminAuth]
+[Route("api/sysadmin/bologna")]
+public class SysAdminBolognaController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly AuditService _audit;
+    private readonly BolognaImportJobs _jobs;
+    private readonly IHttpClientFactory _http;
+
+    public SysAdminBolognaController(AppDbContext db, AuditService audit, BolognaImportJobs jobs, IHttpClientFactory http)
+    {
+        _db = db;
+        _audit = audit;
+        _jobs = jobs;
+        _http = http;
+    }
+
+    [HttpGet("settings")]
+    public async Task<BiSettingsDto> GetSettings() =>
+        new((await Seed.SettingsAsync(_db)).BolognaUnitsUrl, BolognaUnitsParser.DefaultUrl);
+
+    [HttpPut("settings")]
+    public async Task<BiSettingsDto> SaveSettings(BiSaveSettingsRequest req)
+    {
+        var url = string.IsNullOrWhiteSpace(req.Url) ? BolognaUnitsParser.DefaultUrl : req.Url.Trim();
+        var err = BolognaUnitsParser.ValidateUrl(url, out _);
+        if (err != null) throw ApiException.BadRequest(err);
+        var s = await Seed.SettingsAsync(_db);
+        var before = s.BolognaUnitsUrl;
+        s.BolognaUnitsUrl = url;
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync("BolognaUrlChanged", "SystemSettings", "1", new { Adres = before }, new { Adres = url }, null);
+        return new BiSettingsDto(url, BolognaUnitsParser.DefaultUrl);
+    }
+
+    /// <summary>Sistemdeki fakülteler/birimler: bölüm, katalog dersi ve öğrenme çıktısı sayısı, son Bologna aktarımı.</summary>
+    [HttpGet("faculties")]
+    public async Task<List<BiFacultyRowDto>> Faculties()
+    {
+        var facs = await _db.Faculties.AsNoTracking().OrderBy(f => f.Name).ToListAsync();
+        var depts = await _db.Departments.AsNoTracking().Select(d => new { d.Id, d.FacultyId, HasUrl = d.BolognaUrl != null }).ToListAsync();
+        var courses = await _db.DepartmentCatalogCourses.AsNoTracking().GroupBy(c => c.DepartmentId)
+            .Select(g => new { g.Key, N = g.Count(), O = g.Sum(c => c.Outcomes.Count) }).ToDictionaryAsync(x => x.Key);
+        return facs.Select(f =>
+        {
+            var ds = depts.Where(d => d.FacultyId == f.Id).ToList();
+            return new BiFacultyRowDto(f.Id, f.Name, f.IsActive, ds.Count, ds.Count(d => d.HasUrl),
+                ds.Sum(d => courses.TryGetValue(d.Id, out var c) ? c.N : 0), ds.Sum(d => courses.TryGetValue(d.Id, out var c) ? c.O : 0), f.BolognaSyncedAt);
+        }).ToList();
+    }
+
+    /// <summary>Birimler sayfasını tarar: yalnızca birim adları ve program sayıları (enstitüler hariç).</summary>
+    [HttpPost("scan")]
+    public async Task<BiScanDto> Scan(BiSaveSettingsRequest req)
+    {
+        var url = string.IsNullOrWhiteSpace(req.Url) ? (await Seed.SettingsAsync(_db)).BolognaUnitsUrl : req.Url.Trim();
+        var (uri, units, institutes) = await BolognaImportJobs.FetchUnitsAsync(_http.CreateClient("bologna"), url);
+        var facs = await _db.Faculties.AsNoTracking().ToListAsync();
+        var tr = new System.Globalization.CultureInfo("tr-TR");
+        return new BiScanDto(uri.ToString(), units.Select(u =>
+        {
+            var f = facs.FirstOrDefault(x => x.Name.Trim().ToLower(tr) == u.Name.Trim().ToLower(tr));
+            return new BiUnitScanDto(u.Name, u.Programs.Count, f != null, f?.Id, f?.BolognaSyncedAt);
+        }).ToList(), institutes);
+    }
+
+    [HttpPost("start")]
+    public async Task<BiStatusDto> Start(BiStartRequest req)
+    {
+        if (req.Units == null || req.Units.Count == 0) throw ApiException.BadRequest("En az bir birim seçin.");
+        var url = string.IsNullOrWhiteSpace(req.Url) ? (await Seed.SettingsAsync(_db)).BolognaUnitsUrl : req.Url.Trim();
+        var err = BolognaUnitsParser.ValidateUrl(url, out _);
+        if (err != null) throw ApiException.BadRequest(err);
+        var who = User.Identity?.Name ?? "Sistem yöneticisi";
+        var st = _jobs.Start(url, req.Units, who);
+        await _audit.LogAsync("BolognaImportStarted", "Faculty", null, null, new { Birimler = string.Join(", ", req.Units), Adres = url }, null);
+        return st;
+    }
+
+    [HttpGet("status")]
+    public BiStatusDto Status() => _jobs.Status();
+
+    [HttpGet("preview")]
+    public BiPreviewDto Preview() => _jobs.Preview() ?? throw ApiException.NotFound("Önizleme yok.");
+
+    [HttpGet("preview/department")]
+    public BiDepartmentDetailDto PreviewDepartment([FromQuery] string key) =>
+        _jobs.Department(key) ?? throw ApiException.NotFound("Bölüm önizlemede bulunamadı.");
+
+    [HttpPost("apply")]
+    public BiStatusDto Apply(BiApplyRequest req) => _jobs.Apply(req, User.Identity?.Name ?? "Sistem yöneticisi");
+
+    [HttpPost("discard")]
+    public IActionResult Discard()
+    {
+        _jobs.Discard();
+        return NoContent();
     }
 }
 

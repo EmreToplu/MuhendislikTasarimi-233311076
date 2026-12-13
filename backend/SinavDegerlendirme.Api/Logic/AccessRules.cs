@@ -16,15 +16,15 @@ public static class AccessRules
     /// <summary>Dekanlık Yönetimi.</summary>
     public static bool IsDean(UserRole r) => r is UserRole.Dean;
 
-    /// <summary>Derse atanabilen roller. Dekan ve bölüm başkanı da ders verebilir; yardımcı yalnızca yardımcı olarak atanır.</summary>
+    /// <summary>Derse atanabilen roller. Dekan ve bölüm başkanı da ders verebilir; asistan yalnızca asistan olarak atanır.</summary>
     public static bool CanTeach(UserRole r) => r is UserRole.Instructor or UserRole.Dean or UserRole.DepartmentHead or UserRole.Assistant;
 
-    /// <summary>Sorumlu öğretim elemanı olarak atanabilen roller (yardımcı hesabı sorumlu olamaz).</summary>
+    /// <summary>Sorumlu öğretim elemanı olarak atanabilen roller (asistan hesabı sorumlu olamaz).</summary>
     public static bool CanBeResponsible(UserRole r) => r is UserRole.Instructor or UserRole.Dean or UserRole.DepartmentHead;
 
     // ------------------------------------------------------------------ Ders erişimi
 
-    /// <summary>Yazma (sınav girişi, puanlama, eşleştirme): yalnızca dersin sorumlusu ya da yardımcısı.</summary>
+    /// <summary>Yazma (sınav girişi, puanlama, eşleştirme): yalnızca dersin sorumlusu ya da asistanı.</summary>
     public static bool CanWrite(Subject s, CourseScope c) => c.MyRole != null && CanTeach(s.Role);
 
     public static bool IsResponsible(Subject s, CourseScope c) => CanWrite(s, c) && c.MyRole == CourseRole.Responsible;
@@ -43,12 +43,12 @@ public static class AccessRules
         return false;
     }
 
-    /// <summary>Ders bilgilerini değiştirme / silme: yalnızca sorumlu (yardımcı değil).</summary>
+    /// <summary>Ders bilgilerini değiştirme / silme: yalnızca sorumlu (asistan değil).</summary>
     public static bool CanEditCourseInfo(Subject s, CourseScope c) => IsResponsible(s, c);
 
     /// <summary>
-    /// Yardımcı atama / yetkisini kaldırma: dersin sorumlu öğretim elemanı ya da dersin bölümünün başkanı.
-    /// Yardımcı (Assistant) başka yardımcı atayamaz.
+    /// Asistan atama / yetkisini kaldırma: dersin sorumlu öğretim elemanı ya da dersin bölümünün başkanı.
+    /// Asistan (Assistant) başka asistan atayamaz.
     /// </summary>
     public static bool CanManageAssistants(Subject s, CourseScope c)
         => (s.Role == UserRole.DepartmentHead && s.DepartmentId != null && s.DepartmentId == c.DepartmentId)
@@ -62,12 +62,12 @@ public static class AccessRules
     public static string? CheckAssistantAssignment(Subject actor, CourseScope course, Subject target, bool targetActive, CourseRole? targetCurrentRole)
     {
         if (!CanManageAssistants(actor, course))
-            return "Derse yardımcıyı dersin sorumlu öğretim elemanı ya da bölüm başkanı atar.";
-        if (target.UserId == actor.UserId) return "Kendinizi yardımcı olarak atayamazsınız.";
-        if (!targetActive) return "Pasif bir kullanıcı yardımcı olarak atanamaz.";
-        if (target.Role != UserRole.Assistant) return "Derse yardımcı olarak yalnızca Yardımcı Öğretim Elemanı hesabı atanabilir.";
+            return "Derse asistanı dersin sorumlu öğretim elemanı ya da bölüm başkanı atar.";
+        if (target.UserId == actor.UserId) return "Kendinizi asistan olarak atayamazsınız.";
+        if (!targetActive) return "Pasif bir kullanıcı asistan olarak atanamaz.";
+        if (target.Role != UserRole.Assistant) return "Derse asistan olarak yalnızca Asistan hesabı atanabilir.";
         if (targetCurrentRole == CourseRole.Responsible) return "Bu kullanıcı zaten dersin sorumlu öğretim elemanı.";
-        if (targetCurrentRole == CourseRole.Assistant) return "Bu kullanıcı zaten dersin yardımcısı.";
+        if (targetCurrentRole == CourseRole.Assistant) return "Bu kullanıcı zaten dersin asistanı.";
         return null;
     }
 
@@ -77,7 +77,7 @@ public static class AccessRules
 
     /// <summary>
     /// Kullanıcı yönetimi: Dekanlık hesap yönetmez (bölüm başkanına bırakıldı). Bölüm Başkanı yalnızca kendi bölümündeki
-    /// öğretim elemanı ve yardımcı hesaplarını yönetir. allowSelf: kullanıcı kendi bilgilerini düzenleyebilir.
+    /// öğretim elemanı ve asistan hesaplarını yönetir. allowSelf: kullanıcı kendi bilgilerini düzenleyebilir.
     /// </summary>
     public static bool CanManageUser(Subject actor, Subject target, bool allowSelf = false)
     {

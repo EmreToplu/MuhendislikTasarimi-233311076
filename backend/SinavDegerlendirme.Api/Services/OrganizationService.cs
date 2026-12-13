@@ -4,7 +4,7 @@ using SinavDegerlendirme.Api.Domain;
 
 namespace SinavDegerlendirme.Api.Services;
 
-/// <summary>[ROLLER] Fakülte/bölüm yardımcıları: bölüm başkanı atama ve bölüm adı eşitleme.</summary>
+/// <summary>[ROLLER] Fakülte/bölüm asistanları: bölüm başkanı atama ve bölüm adı eşitleme.</summary>
 public class OrganizationService
 {
     private readonly AppDbContext _db;

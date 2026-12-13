@@ -38,10 +38,10 @@ export const displayName = (u?: { title?: string | null; fullName: string } | nu
 
 // [ROLLER] Arayüzde gösterilen rol adları
 export const roleLabel: Record<UserRole, string> = {
-  Dean: "Dekanlık Yönetimi",
+  Dean: "Dekan",
   Instructor: "Öğretim Elemanı",
   DepartmentHead: "Bölüm Başkanı",
-  Assistant: "Yardımcı Öğretim Elemanı",
+  Assistant: "Asistan",
 };
 
 export const semesterLabel: Record<Semester, string> = { Guz: "Güz", Bahar: "Bahar", Yaz: "Yaz" };
@@ -72,7 +72,7 @@ export const canViewCourses = (r?: UserRole) => r !== undefined;
 /** Rolün karşılık geldiği başlangıç sayfası. */
 export const homePath = (r?: UserRole) => (r === "Dean" ? "/dekanlik" : r === "DepartmentHead" ? "/bolum-yonetimi" : "/panel");
 
-export const courseRoleLabel: Record<CourseRole, string> = { Responsible: "Sorumlu", Assistant: "Yardımcı" };
+export const courseRoleLabel: Record<CourseRole, string> = { Responsible: "Sorumlu", Assistant: "Asistan" };
 
 export const termStatusLabel: Record<TermStatus, string> = { Open: "Açık", Closed: "Kapalı", Archived: "Arşivli" };
 
@@ -99,8 +99,8 @@ export const auditActionLabel: Record<string, string> = {
   PasswordResetRejected: "Şifre sıfırlama reddedildi",
   PasswordChanged: "Şifre değiştirildi",
   LoginFailed: "Başarısız giriş denemesi",
-  AssistantAssigned: "Yardımcı atandı",
-  AssistantRemoved: "Yardımcı yetkisi kaldırıldı",
+  AssistantAssigned: "Asistan atandı",
+  AssistantRemoved: "Asistan yetkisi kaldırıldı",
   InstructorsAssigned: "Öğretim elemanı atandı",
   CourseUpdated: "Ders bilgisi değiştirildi",
   CourseDeleted: "Ders silindi",

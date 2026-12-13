@@ -32,7 +32,7 @@ public class TermGuard
 
     /// <summary>
     /// [ROLLER] Kapalı dönem iletisi (tek yer). Dönemleri yalnızca Dekanlık açar/kapatır/arşivler (Dekanlık &gt; Dönemler):
-    /// öğretim elemanı/yardımcı dersin bölüm başkanından, bölüm başkanı Dekanlıktan açtırmalıdır. Arşivden geri dönüş yoktur.
+    /// öğretim elemanı/asistan dersin bölüm başkanından, bölüm başkanı Dekanlıktan açtırmalıdır. Arşivden geri dönüş yoktur.
     /// </summary>
     public static string MessageFor(TermStatus status, UserRole? role)
     {

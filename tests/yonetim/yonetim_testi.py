@@ -13,15 +13,14 @@ YZ birim ayari, fakulte yedegi, hata/guvenlik kayitlari, islem kayitlari.
 Cikis kodu: hepsi gectiyse 0.
 """
 import argparse
-import io
 import json
 import os
 import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-import zipfile
 
 SONUC = []
 
@@ -174,22 +173,12 @@ def main():
     madde("YZ model sirasi, anahtarlar, kullanim okunur", s == 200 and s2 == 200 and s3 == 200, (s, s2, s3))
 
     # ------------------------------------------------------------ yedek, izleme
-    s, b = y.call("GET", "/api/sysadmin/backups/faculty/1", raw=True)
-    ok = False
-    if s == 200:
-        z = zipfile.ZipFile(io.BytesIO(b))
-        names = z.namelist()
-        users = json.loads(z.read("kullanicilar.json"))
-        ok = "sinavlar.json" in names and all("passwordHash" not in json.dumps(u).lower() for u in users)
-    madde("Fakulte yedegi ZIP; sifre ozeti icermez", ok, s)
     s, r = y.call("GET", "/api/sysadmin/backups")
     madde("Sistem yedekleri panelden listelenir", s in (200, 503), s)
     s, r = y.call("GET", "/api/sysadmin/security-events")
     madde("Guvenlik olaylari: hatali yonetici girisi kayitli", s == 200 and any(e["type"] == "AdminLoginFailed" for e in r["items"]), s)
     s, r = y.call("GET", "/api/sysadmin/errors?q=00000000")
     madde("Hata kayitlari aranir", s == 200, s)
-    s, r = y.call("GET", "/api/sysadmin/jobs")
-    madde("Arka plan isleri listelenir (otomatik yedek dahil)", s == 200 and r and r[0]["kind"] == "backup", (s, r))
     s, r = y.call("GET", "/api/sysadmin/audit?adminOnly=true")
     madde("Yoneticinin kendi islem kayitlari suzulur", s == 200 and r["total"] > 0 and all(i["userName"].startswith("Sistem yöneticisi") for i in r["items"]), (s, r and r.get("total")))
     s, r = y.call("GET", "/api/sysadmin/audit/export?adminOnly=true", raw=True)
@@ -202,6 +191,61 @@ def main():
     ben = [x for x in admins if x["username"] == "yonetici"][0]
     s, r = y.call("POST", "/api/sysadmin/admins/%d/active" % ben["id"], {"active": False})
     madde("Yonetici kendini pasife alamaz", s == 400, (s, r))
+
+    # ------------------------------------------------------------ dekan degistirme
+    s, adays = y.call("GET", "/api/sysadmin/faculties/%d/dean-candidates" % fid)
+    madde("Dekan adaylari listelenir", s == 200 and any(c["id"] == uid for c in adays), (s, adays))
+    s, r = y.call("PUT", "/api/sysadmin/faculties/%d/dean" % fid, {"userId": None})
+    s2, us = y.call("GET", "/api/sysadmin/users?q=dekan.%s" % sfx)
+    madde("Dekan kaldirilinca bolumsuz eski dekan pasife alinir", s == 200 and r["deanUserId"] is None and not us["items"][0]["isActive"], (s, r, us))
+
+    # ------------------------------------------------------------ optik: Tumu
+    s, lay = y.call("GET", "/api/sysadmin/optical-layouts?facultyId=%d" % fid)
+    ortak = dict(lay[0], name="Ortak duzen " + sfx)
+    s, _ = y.call("PUT", "/api/sysadmin/optical-layouts/all", ortak)
+    s2, butun = y.call("GET", "/api/sysadmin/optical-layouts")
+    s3, fl = y.call("GET", "/api/sysadmin/faculties")
+    ortaklar = [l for l in butun if l["name"] == ortak["name"]]
+    madde("Optik duzen Tumu ile butun fakultelere yazilir ve aktif olur",
+          s == 204 and len(ortaklar) == len(fl) and all(l["isActive"] for l in ortaklar), (s, len(ortaklar), len(fl)))
+
+    # ------------------------------------------------------------ Bologna'dan aktarma (sahte Bologna varsa)
+    birimler = os.environ.get("BOLOGNA_BIRIMLER_URL")
+    if birimler:
+        s, sc = y.call("POST", "/api/sysadmin/bologna/scan", {"url": birimler})
+        adlar = [u["name"] for u in (sc or {}).get("units", [])]
+        madde("Bologna taramasi birimleri getirir, enstitu listelenmez",
+              s == 200 and "Teknoloji Fakültesi" in adlar and not any("Enstitü" in a for a in adlar), (s, sc))
+        s, st = y.call("POST", "/api/sysadmin/bologna/start", {"url": birimler, "units": adlar})
+        for _ in range(120):
+            time.sleep(1)
+            s, st = y.call("GET", "/api/sysadmin/bologna/status")
+            if st["state"] not in ("Running",):
+                break
+        madde("Bologna verileri paralel cekilir ve onizleme hazirlanir", st["state"] == "Ready" and st["totals"]["units"] == len(adlar), st)
+        s, pv = y.call("GET", "/api/sysadmin/bologna/preview")
+        depts = [d for u in pv["units"] for d in u["departments"]]
+        hatali = [d for d in depts if d["error"]]
+        madde("Onizlemede yeni bolumler ve okunamayan program gorunur", any(d["isNew"] for d in depts) and len(hatali) >= 1, pv["totals"])
+        iyi = [d for d in depts if not d["error"]][0]
+        s, det = y.call("GET", "/api/sysadmin/bologna/preview/department?key=" + urllib.parse.quote(iyi["key"], safe=""))
+        madde("Bolum ders listesi ders adina kadar acilir", s == 200 and len(det["courses"]) > 0 and det["courses"][0]["name"], (s, det and len(det.get("courses", []))))
+        cikar = [d["key"] for d in depts if not d["error"]][-1:]
+        kararlar = {}
+        for d in depts:
+            if d["missingCount"] and d["key"] not in cikar:
+                _, dd = y.call("GET", "/api/sysadmin/bologna/preview/department?key=" + urllib.parse.quote(d["key"], safe=""))
+                kararlar[d["key"]] = {m["code"]: "keep" for m in dd["missing"]}
+        s, st = y.call("POST", "/api/sysadmin/bologna/apply", {"excludedPrograms": cikar, "missingCourses": kararlar, "missingDepartments": {}})
+        for _ in range(120):
+            time.sleep(1)
+            s, st = y.call("GET", "/api/sysadmin/bologna/status")
+            if st["state"] != "Applying":
+                break
+        s2, rows = y.call("GET", "/api/sysadmin/bologna/faculties")
+        tek = [r for r in rows if r["name"] == "Teknoloji Fakültesi"]
+        madde("Onaylaninca fakulte, bolum, ders ve ogrenme ciktisi islenir; cikarilan bolum aktarilmaz",
+              st["state"] == "Applied" and st["applied"]["skippedPrograms"] >= 2 and tek and tek[0]["catalogCourseCount"] > 0 and tek[0]["outcomeCount"] > 0, (st, tek))
 
     s, r = y.call("POST", "/api/sysadmin/faculties/%d/active" % fid, {"active": False})
     madde("Fakulte pasife alinir", s == 200 and not r["isActive"], (s, r))

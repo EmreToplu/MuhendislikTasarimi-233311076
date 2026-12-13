@@ -125,9 +125,9 @@ function CourseCard({ course }: { course: Course }) {
           </span>
         </div>
         <h2 className="mt-3 group-hover:underline">{course.name}</h2>
-        {/* [ROLLER] yardımcı olarak atanılan derslerde rozet */}
+        {/* [ROLLER] asistan olarak atanılan derslerde rozet */}
         {course.myRole === "Assistant" && (
-          <span className="badge mt-2 bg-sky-50 text-sky-700 ring-1 ring-sky-200">Yardımcı olarak atandınız</span>
+          <span className="badge mt-2 bg-sky-50 text-sky-700 ring-1 ring-sky-200">Asistan olarak atandınız</span>
         )}
         {!course.isMine && <p className="mt-1 text-xs text-stone-500">Öğretim elemanı: {course.instructors.join(", ")}</p>}
         {course.myRole === "Assistant" && course.instructors.length > 0 && <p className="mt-1 text-xs text-stone-500">Sorumlu: {course.instructors.join(", ")}</p>}

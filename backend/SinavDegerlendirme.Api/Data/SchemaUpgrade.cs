@@ -223,8 +223,8 @@ public static class SchemaUpgrade
         "ALTER TABLE \"OpticalLayouts\" ADD COLUMN IF NOT EXISTS \"SampleLine\" text NULL",
         "ALTER TABLE \"Exams\" ADD COLUMN IF NOT EXISTS \"BookletOptionMapsJson\" text NULL",
         "ALTER TABLE \"Exams\" ADD COLUMN IF NOT EXISTS \"AutoMatchResultJson\" text NULL",
-        // Yardımcı öğretim elemanı hiçbir derste sorumlu olamaz: kullanıcı penceresinden ders seçilince yanlışlıkla
-        // sorumlu yazılmış kayıtlar yardımcıya çevrilir (her açılışta, etkisi yoksa hiçbir şey yapmaz).
+        // Asistan hiçbir derste sorumlu olamaz: kullanıcı penceresinden ders seçilince yanlışlıkla
+        // sorumlu yazılmış kayıtlar asistana çevrilir (her açılışta, etkisi yoksa hiçbir şey yapmaz).
         "UPDATE \"CourseInstructors\" ci SET \"Role\" = 1 FROM \"Users\" u WHERE u.\"Id\" = ci.\"UserId\" AND u.\"Role\" = 4 AND ci.\"Role\" = 0",
         "ALTER TABLE \"Exams\" ADD COLUMN IF NOT EXISTS \"ParentWeight\" double precision NOT NULL DEFAULT 0",
         "ALTER TABLE \"Courses\" ADD COLUMN IF NOT EXISTS \"DepartmentId\" integer NULL",
@@ -377,7 +377,7 @@ public static class SchemaUpgrade
         """,
         """
         INSERT INTO "Roles" ("Id", "Name") VALUES
-            (0, 'Dekanlık Yönetimi'), (2, 'Öğretim Elemanı'), (3, 'Bölüm Başkanı'), (4, 'Yardımcı Öğretim Elemanı')
+            (0, 'Dekan'), (2, 'Öğretim Elemanı'), (3, 'Bölüm Başkanı'), (4, 'Asistan')
         ON CONFLICT ("Id") DO UPDATE SET "Name" = EXCLUDED."Name"
         """,
         """
@@ -439,6 +439,24 @@ public static class SchemaUpgrade
         """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "TempPasswordHours" integer NOT NULL DEFAULT 72""",
         """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "LockoutThreshold" integer NOT NULL DEFAULT 5""",
         """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "ExtraCommonPasswords" text NOT NULL DEFAULT ''""",
+        """ALTER TABLE "AuditLogs" ADD COLUMN IF NOT EXISTS "UserRole" text NULL""",
+        """ALTER TABLE "AuditLogs" ADD COLUMN IF NOT EXISTS "UserAgent" text NULL""",
+        """ALTER TABLE "AuditLogs" ADD COLUMN IF NOT EXISTS "RequestPath" text NULL""",
+        """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "Ip" text NULL""",
+        """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "UserAgent" text NULL""",
+        """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "RequestPath" text NULL""",
+        """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "DurationMs" bigint NOT NULL DEFAULT 0""",
+        """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "ErrorMessage" text NULL""",
+        """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "Query" text NULL""",
+        """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "Ip" text NULL""",
+        """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "UserAgent" text NULL""",
+        """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "UserName" text NULL""",
+        """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "UserRole" text NULL""",
+        """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "TraceId" text NULL""",
+        """ALTER TABLE "Faculties" ADD COLUMN IF NOT EXISTS "BolognaSyncedAt" timestamp with time zone NULL""",
+        """ALTER TABLE "Departments" ADD COLUMN IF NOT EXISTS "ProgramType" text NULL""",
+        """ALTER TABLE "Departments" ADD COLUMN IF NOT EXISTS "BolognaSyncedAt" timestamp with time zone NULL""",
+        """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "BolognaUnitsUrl" text NOT NULL DEFAULT 'https://bologna.selcuk.edu.tr/tr/Birimler'""",
         """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "MaintenanceMode" boolean NOT NULL DEFAULT false""",
         """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "MaintenanceMessage" text NOT NULL DEFAULT ''""",
         """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "Announcement" text NOT NULL DEFAULT ''""",
@@ -467,7 +485,7 @@ public static class SchemaUpgrade
             """),
         // [ROLLER-2] AdminInstructor (1) rolü kaldırıldı: dekan + öğretim elemanı tek hesapta (Dekan = 0).
         ("2026-12-admininstructor-dekan", """UPDATE "Users" SET "Role" = 0 WHERE "Role" = 1"""),
-        // [ROLLER-2] Yalnızca yardımcı olarak atanmış öğretim elemanları ayrı Yardımcı hesabına (Assistant = 4) geçer.
+        // [ROLLER-2] Yalnızca asistan olarak atanmış öğretim elemanları ayrı Asistan hesabına (Assistant = 4) geçer.
         ("2026-12-yardimci-hesaplari", """
             UPDATE "Users" u SET "Role" = 4
             WHERE u."Role" = 2

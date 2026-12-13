@@ -26,7 +26,7 @@ const TITLES: Record<string, string> = {
 };
 
 /**
- * [ROLLER] Bölüm Yönetimi (/bolum-yonetimi): Bölüm Başkanının işleri, sol menüde. Derslere öğretim elemanı ve yardımcı atama,
+ * [ROLLER] Bölüm Yönetimi (/bolum-yonetimi): Bölüm Başkanının işleri, sol menüde. Derslere öğretim elemanı ve asistan atama,
  * bölüm hesapları, bölüm raporları, şifre sıfırlama talepleri ve Bologna'dan ders aktarımı.
  */
 export default function BolumYonetimiPage() {

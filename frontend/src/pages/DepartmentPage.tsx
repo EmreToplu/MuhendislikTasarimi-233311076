@@ -204,7 +204,7 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
                   <div className="flex flex-col items-start gap-1">
                     {r.course.instructors.map((i) => (
                       <span key={i.userId} className={`badge ${i.role === "Responsible" ? "bg-stone-100 text-stone-700" : "bg-sky-50 text-sky-700"}`} title={`${courseRoleLabel[i.role]} · ${i.email}`}>
-                        {i.displayName}{i.role === "Assistant" && " (Yardımcı)"}
+                        {i.displayName}{i.role === "Assistant" && " (Asistan)"}
                       </span>
                     ))}
                     {r.course.instructors.length === 0 && <span className="text-xs text-red-600">Atanmadı</span>}
@@ -286,7 +286,7 @@ export function AssignModal({ course: existing, pending, overview, onClose }: { 
   const toast = useToast();
   // pending: katalogdaki ders seçili dönem için açılır ve atanır; adı eşleşen Bologna koordinatörü önceden seçilidir
   const course = existing ?? { id: 0, code: pending!.code, instructors: [] as DeptCourse["instructors"] };
-  // Yardımcı öğretim elemanı hesabı sorumlu olamaz: eski kayıtta sorumlu görünse bile yardımcılar listesinde seçili gelir
+  // Asistan hesabı sorumlu olamaz: eski kayıtta sorumlu görünse bile asistanlar listesinde seçili gelir
   const assistantIds = new Set(overview.people.filter((p) => p.role === "Assistant").map((p) => p.userId));
   const [sel, setSel] = useState<Set<number>>(new Set((existing
     ? existing.instructors.filter((i) => i.role === "Responsible").map((i) => i.userId)
@@ -313,7 +313,7 @@ export function AssignModal({ course: existing, pending, overview, onClose }: { 
       ? api.post(`/department/catalog/courses/${pending.catalogCourseId}/open`, { year: pending.year || overview.year, semester: pending.semester, userIds: [...sel], assistantUserIds: [...selA] })
       : api.put(`/department/courses/${course.id}/instructors`, { userIds: [...sel], assistantUserIds: [...selA] }),
     onSuccess: () => {
-      toast.success(pending ? `${course.code} dersi ${pending.year || overview.year} ${semesterLabel[pending.semester]} döneminde açıldı.` : `${course.code} için öğretim elemanları ve yardımcılar güncellendi.`);
+      toast.success(pending ? `${course.code} dersi ${pending.year || overview.year} ${semesterLabel[pending.semester]} döneminde açıldı.` : `${course.code} için öğretim elemanları ve asistanlar güncellendi.`);
       qc.invalidateQueries({ queryKey: ["dept-overview"] });
       onClose();
     },
@@ -339,7 +339,7 @@ export function AssignModal({ course: existing, pending, overview, onClose }: { 
   );
 
   return (
-    <Modal open title={pending ? `${course.code} · Dersi aç ve ata` : `${course.code} · Öğretim elemanı ve yardımcı ata`} onClose={onClose}
+    <Modal open title={pending ? `${course.code} · Dersi aç ve ata` : `${course.code} · Öğretim elemanı ve asistan ata`} onClose={onClose}
       footer={<>
         <button className="btn-outline" onClick={onClose}>Vazgeç</button>
         <button className="btn-primary" disabled={(!pending && sel.size === 0) || save.isPending} onClick={() => save.mutate()}>{pending ? "Dersi aç" : "Kaydet"}</button>
@@ -356,8 +356,8 @@ export function AssignModal({ course: existing, pending, overview, onClose }: { 
           <List items={instructors} selected={sel} onToggle={(id, on) => toggle(sel, setSel, id, on)} empty="Bölümde uygun öğretim elemanı yok." />
         </div>
         <div>
-          <p className="mb-1.5 text-sm font-medium text-stone-700">Yardımcılar</p>
-          <List items={assistants} selected={selA} onToggle={(id, on) => toggle(selA, setSelA, id, on)} empty="Bölümde Yardımcı Öğretim Elemanı hesabı yok." />
+          <p className="mb-1.5 text-sm font-medium text-stone-700">Asistanlar</p>
+          <List items={assistants} selected={selA} onToggle={(id, on) => toggle(selA, setSelA, id, on)} empty="Bölümde Asistan hesabı yok." />
         </div>
         <ErrorText error={save.error} />
       </div>

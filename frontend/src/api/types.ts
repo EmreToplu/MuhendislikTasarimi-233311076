@@ -3,7 +3,7 @@ import type { CourseRole } from "./rolesTypes"; // [ROLLER]
 import type { OutcomeContribution, OutcomeLink, OutcomeStatus, QuestionFile, RetiredLink, Suggestion } from "./yzTypes"; // [YZ]
 import type { ClassAnalysis, Exemplars, ItemStat, OpenDist, OutcomeExtra, StudentOutcomeScore, UnmeasuredOutcome } from "./raporTypes"; // [RAPOR]
 
-export type UserRole = "Dean" | "Instructor" | "DepartmentHead" | "Assistant"; // [ROLLER] Dekanlık Yönetimi · Öğretim Elemanı · Bölüm Başkanı · Yardımcı Öğretim Elemanı
+export type UserRole = "Dean" | "Instructor" | "DepartmentHead" | "Assistant"; // [ROLLER] Dekanlık Yönetimi · Öğretim Elemanı · Bölüm Başkanı · Asistan
 // [SINAV] Proje/Ödev/Uygulama/Kısa sınav birden fazla olabilir (bileşen)
 export type ExamType = "Vize" | "Final" | "Butunleme" | "Proje" | "Odev" | "Uygulama" | "KisaSinav";
 // [SINAV] Mixed = karma (ilk K soru çoktan seçmeli, kalanı açık uçlu)
@@ -78,7 +78,7 @@ export interface Course {
   exams: ExamSummary[];
   canEvaluateTerm: boolean;
   isMine: boolean;
-  // [ROLLER] myRole: dersi veren (Sorumlu / Yardımcı) ya da null (yalnızca görüntüleyen: bölüm başkanı, dekanlık)
+  // [ROLLER] myRole: dersi veren (Sorumlu / Asistan) ya da null (yalnızca görüntüleyen: bölüm başkanı, dekanlık)
   myRole?: CourseRole | null;
   canWrite?: boolean;
   isResponsible?: boolean;

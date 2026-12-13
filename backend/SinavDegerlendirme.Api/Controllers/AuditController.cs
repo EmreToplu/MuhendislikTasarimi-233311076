@@ -12,7 +12,7 @@ namespace SinavDegerlendirme.Api.Controllers;
 
 /// <summary>
 /// [KAYIT] İşlem kayıtları. Görme kapsamı (<see cref="AuditScope"/>): Dekanlık fakültedeki hepsini, Bölüm Başkanı kendi bölümünün
-/// kullanıcı ve derslerini, Öğretim Elemanı kendisi + sorumlu olduğu derslerdeki yardımcıları, Yardımcı yalnızca kendisini görür.
+/// kullanıcı ve derslerini, Öğretim Elemanı kendisi + sorumlu olduğu derslerdeki asistanları, Asistan yalnızca kendisini görür.
 /// Süzgeçler her zaman kapsamın içine uygulanır. Eski adres api/admin/audit aynı işi yapar.
 /// </summary>
 [ApiController]
@@ -53,7 +53,7 @@ public class AuditController : ControllerBase
                     };
                 break;
             case UserRole.Assistant:
-                break;
+                throw ApiException.Forbidden("Asistanlar işlem kayıtlarını görüntüleyemez.");
             default:
             {
                 var mine = await _db.CourseInstructors.AsNoTracking()

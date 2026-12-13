@@ -1,5 +1,5 @@
 // [ROLLER] Bölüm başkanının elle ders açması (tasarım A: tek sayfa). Bölüm, öğretim türü ve unvan sorulmaz; dönem yarıyıldan çıkar
-// (tek yarıyıl Güz, çift Bahar). Öğretim elemanı ve yardımcı isteğe bağlıdır.
+// (tek yarıyıl Güz, çift Bahar). Öğretim elemanı ve asistan isteğe bağlıdır.
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
@@ -76,7 +76,7 @@ export default function NewDeptCourseModal({ overview, year: fixedYear, semester
           </select>
         </div>
         <div>
-          <label className="label">Yardımcı (isteğe bağlı)</label>
+          <label className="label">Asistan (isteğe bağlı)</label>
           <select className="input" value={asst} onChange={(e) => setAsst(e.target.value)}>
             <option value="">Seçilmedi</option>
             {assistants.map((p) => <option key={p.userId} value={p.userId}>{p.displayName}</option>)}

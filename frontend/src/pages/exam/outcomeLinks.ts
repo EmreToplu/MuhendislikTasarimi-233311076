@@ -1,4 +1,4 @@
-// [YZ] 5. adım: soru–çıktı bağlantılarının istemci durumu ve öncelik yardımcıları.
+// [YZ] 5. adım: soru–çıktı bağlantılarının istemci durumu ve öncelik asistanları.
 // Ağırlık istemcide tutulmaz: sunucu öncelikten hesaplar (OutcomeWeights.FromPriorities).
 import type { OutcomeLink } from "../../api/yzTypes";
 import type { Priority } from "../../lib/outcomePriority";

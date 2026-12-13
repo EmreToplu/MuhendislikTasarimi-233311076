@@ -20,7 +20,7 @@ export default function Step4Grades(props: StepProps) {
   return <Grades {...props} d={data.data!} />;
 }
 
-// ---------------------------------------------------------------- yardımcılar
+// ---------------------------------------------------------------- asistanlar
 
 interface Draft {
   /** resultId → öğrenciye özel bonus (ortak bonusa ek) */

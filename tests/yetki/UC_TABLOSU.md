@@ -9,13 +9,13 @@ belirteçleri 401. `MustChangePasswordMiddleware`: şifresini değiştirmemiş k
 Rol kararları her zaman veritabanındaki rolle verilir (belirteçteki rol iddiası hiçbir yerde kullanılmaz).
 
 Kısaltmalar (kontrol yeri):
-- **Yaz**: `CourseAccessService.GetCourseAsync` / `GetExamAsync`: dersin sorumlusu ya da yardımcısı.
+- **Yaz**: `CourseAccessService.GetCourseAsync` / `GetExamAsync`: dersin sorumlusu ya da asistanı.
 - **Oku**: `GetCourseForViewAsync` / `GetExamForViewAsync`: Yaz + kendi bölümünün başkanı + fakültenin dekanlığı (sınav raporu başkan/dekana yalnızca gönderildikten sonra).
-- **Sor**: `EnsureResponsibleAsync`: yalnızca sorumlu (yardımcı değil).
+- **Sor**: `EnsureResponsibleAsync`: yalnızca sorumlu (asistan değil).
 - **Dekan**: `EnsureDeanAsync` / `RequireDeanAsync` / `EnsureDeanAsync` (OrganizationController) - veritabanındaki rol.
 - **Başkan**: `EnsureUserManagerAsync` (AdminController) / `EnsureHeadDepartmentAsync` (DepartmentController) - veritabanındaki rol, kendi bölümü.
 - **BB+D**: `EnsureViewerAsync` + `ResolveAsync` / `ViewerAsync`: başkan (yalnızca kendi bölümü, `departmentId` yok sayılır) ya da dekan (kendi fakültesi).
-- **T**: `TermGuard.EnsureWritableAsync` (kapalı/arşiv dönemde 409 `TERM_CLOSED`), yetkiden sonra, yazmadan önce. İleti tek yerde (`TermGuard.MessageFor`) veritabanındaki role göre: öğretim elemanı/yardımcı "dersin bölüm başkanından dönemi açtırmasını isteyin", bölüm başkanı "dekanlıktan dönemin açılmasını isteyin" (dönemleri yalnızca Dekanlık açar), dekan "önce dönemi açın"; arşivde "arşivlenmiştir". Dersin hiçbir verisi kapalı dönemde değişmez; okuma uçları, rapor gönderme ve revizyon isteme açık kalır.
+- **T**: `TermGuard.EnsureWritableAsync` (kapalı/arşiv dönemde 409 `TERM_CLOSED`), yetkiden sonra, yazmadan önce. İleti tek yerde (`TermGuard.MessageFor`) veritabanındaki role göre: öğretim elemanı/asistan "dersin bölüm başkanından dönemi açtırmasını isteyin", bölüm başkanı "dekanlıktan dönemin açılmasını isteyin" (dönemleri yalnızca Dekanlık açar), dekan "önce dönemi açın"; arşivde "arşivlenmiştir". Dersin hiçbir verisi kapalı dönemde değişmez; okuma uçları, rapor gönderme ve revizyon isteme açık kalır.
 - "Önce?" sütunu: yetki denetimi her veritabanı yazımından, dosya işleminden ve YZ çağrısından önce mi. **(düzeltildi)** bu dalda değişen yer.
 
 ## AuthController `api/auth`
@@ -31,7 +31,7 @@ Kısaltmalar (kontrol yeri):
 | Uç | Kim | Kontrol | Önce? |
 |---|---|---|---|
 | GET password-requests | Başkan | Başkan + `CanManage` süzgeci | evet |
-| POST password-requests/{id}/approve, /reject | Başkan (kendi bölümünün öğr. el./yardımcısı) | Başkan + `EnsureCanManage(req.User)` | evet |
+| POST password-requests/{id}/approve, /reject | Başkan (kendi bölümünün öğr. el./asistanı) | Başkan + `EnsureCanManage(req.User)` | evet |
 | GET users/{id}/temp-password | Başkan (kendi bölümü) | Başkan + `EnsureCanManage` | evet (yalnızca denetim kaydı) |
 | POST users/{id}/reset-password | Başkan (kendi bölümü) | Başkan + `EnsureCanManage` | evet |
 | GET users | Başkan | Başkan + süzgeç | evet |
@@ -83,10 +83,10 @@ Kısaltmalar (kontrol yeri):
 | POST | kimse (eski uç) | her zaman 403 | evet |
 | PUT {id} | sorumlu | Sor + T; bölüm değişikliği yalnızca bölüm başkanı (öğretim elemanı farklı bölümde 403; bölümü boş eski derste yalnızca kendi bölümü) **(eklendi)** | evet |
 | DELETE {id} | sorumlu | Sor + T **(eklendi)** | evet |
-| POST {id}/exams | sorumlu/yardımcı | Yaz + T | evet |
-| PUT {id}/exams/{examId}/parent-weight | sorumlu/yardımcı | Yaz + T; sınav `examId && CourseId == id` ile aranır (başka dersin sınavı 404) | evet |
+| POST {id}/exams | sorumlu/asistan | Yaz + T | evet |
+| PUT {id}/exams/{examId}/parent-weight | sorumlu/asistan | Yaz + T; sınav `examId && CourseId == id` ile aranır (başka dersin sınavı 404) | evet |
 | GET {id}/outcomes | dersi görebilen | Oku; katalogdan çıktı doldurma (yazma) yalnızca dersi verenlerde **(düzeltildi: başkan/dekan bakışı yazıyordu)** | evet |
-| POST/PUT/DELETE {id}/outcomes…, PUT {id}/outcome-threshold, POST {id}/outcomes/bologna | sorumlu/yardımcı | Yaz + T **(eklendi)**; çıktı `CourseCode` ile aranır | evet |
+| POST/PUT/DELETE {id}/outcomes…, PUT {id}/outcome-threshold, POST {id}/outcomes/bologna | sorumlu/asistan | Yaz + T **(eklendi)**; çıktı `CourseCode` ile aranır | evet |
 
 ## DepartmentController `api/department`
 | Uç | Kim | Kontrol | Önce? |
@@ -100,13 +100,13 @@ Kısaltmalar (kontrol yeri):
 ## ExamsController `api/exams/{id}`
 | Uç | Kim | Kontrol | Önce? |
 |---|---|---|---|
-| GET, GET answer-key, optical-lines, matching, grades, outcomes, question-files | sorumlu/yardımcı | Yaz | evet |
-| DELETE | sorumlu/yardımcı | Yaz + T | evet |
-| POST upload | sorumlu/yardımcı | Yaz + T, dosyalar işlenmeden önce | evet |
-| PUT answer-key, matching, grades, outcomes | sorumlu/yardımcı | Yaz + T; satır/kayıt/çıktı id'leri sınavın kendi kayıtlarında doğrulanır | evet |
-| POST projects | sorumlu/yardımcı | Yaz + T, dosya denetiminden önce **(sıra düzeltildi)** | evet |
-| PUT/DELETE projects/{projectId} | sorumlu/yardımcı | Yaz + T; proje `exam.Projects` içinde aranır | evet |
-| POST auto-match/parse, ai-pairs, outcomes | sorumlu/yardımcı | Yaz, YZ çağrısından önce | evet |
+| GET, GET answer-key, optical-lines, matching, grades, outcomes, question-files | sorumlu/asistan | Yaz | evet |
+| DELETE | sorumlu/asistan | Yaz + T | evet |
+| POST upload | sorumlu/asistan | Yaz + T, dosyalar işlenmeden önce | evet |
+| PUT answer-key, matching, grades, outcomes | sorumlu/asistan | Yaz + T; satır/kayıt/çıktı id'leri sınavın kendi kayıtlarında doğrulanır | evet |
+| POST projects | sorumlu/asistan | Yaz + T, dosya denetiminden önce **(sıra düzeltildi)** | evet |
+| PUT/DELETE projects/{projectId} | sorumlu/asistan | Yaz + T; proje `exam.Projects` içinde aranır | evet |
+| POST auto-match/parse, ai-pairs, outcomes | sorumlu/asistan | Yaz, YZ çağrısından önce | evet |
 
 ## OrganizationController `api`
 | Uç | Kim | Kontrol | Önce? |
@@ -132,16 +132,16 @@ Kısaltmalar (kontrol yeri):
 |---|---|---|---|
 | GET exams/{id}/report.pdf/docx, students-report.*, outcomes-report.* | raporu görebilen | Oku (taslak rapor başkan/dekana kapalı) | evet |
 | GET courses/{id}/improvement-report.*, GET courses/{id}/improvement | dersi görebilen | Oku; yalnızca bu derse ait kayıtlar listelenir (`ImprovementAccessRules`) **(düzeltildi)** | evet |
-| POST/PUT/DELETE courses/{id}/improvement… | sorumlu/yardımcı | Yaz + T **(eklendi)**; kayıt `CourseId == route id` ile aranır (başka dersin kaydı 404); `CourseId` boş eski kayıt: kod+yıl+dönem eşleşmesi ve yazıldığı bölüm (denetim kaydı) dersin bölümüyle aynı, bölüm bilinmiyorsa salt okunur (403) **(düzeltildi)** | evet |
+| POST/PUT/DELETE courses/{id}/improvement… | sorumlu/asistan | Yaz + T **(eklendi)**; kayıt `CourseId == route id` ile aranır (başka dersin kaydı 404); `CourseId` boş eski kayıt: kod+yıl+dönem eşleşmesi ve yazıldığı bölüm (denetim kaydı) dersin bölümüyle aynı, bölüm bilinmiyorsa salt okunur (403) **(düzeltildi)** | evet |
 
 ## ReportsController `api`
 | Uç | Kim | Kontrol | Önce? |
 |---|---|---|---|
 | GET exams/{id}/report, GET exams/{id}/report.xlsx | raporu görebilen | Oku | evet |
-| POST exams/{id}/report/submit | yalnızca sorumlu | `ReportFlowService`: Oku + `IsResponsible` (yardımcı 403) | evet |
+| POST exams/{id}/report/submit | yalnızca sorumlu | `ReportFlowService`: Oku + `IsResponsible` (asistan 403) | evet |
 | POST exams/{id}/report/request-revision | dersin bölüm başkanı / dekan | Oku + dersi vermiyor | evet |
-| POST exams/{id}/report/analysis | sorumlu/yardımcı | Yaz + T, YZ çağrısından önce | evet |
-| PUT exams/{id}/report/analysis | sorumlu/yardımcı | Yaz + T | evet |
+| POST exams/{id}/report/analysis | sorumlu/asistan | Yaz + T, YZ çağrısından önce | evet |
+| PUT exams/{id}/report/analysis | sorumlu/asistan | Yaz + T | evet |
 | GET courses/{id}/term, term.xlsx | dersi görebilen | Oku | evet |
 | GET settings/grade-ranges | oturum | - | - |
 
@@ -149,8 +149,8 @@ Kısaltmalar (kontrol yeri):
 | Uç | Kim | Kontrol | Önce? |
 |---|---|---|---|
 | GET exams/{id}/grade-changes | raporu görebilen | Oku | evet |
-| POST exams/{id}/grade-changes/{batchId}/undo | sorumlu/yardımcı | Yaz + T; değişiklikler `ExamId` ile süzülür | evet |
-| POST exams/{id}/optical/reparse | sorumlu/yardımcı | Yaz + T | evet |
+| POST exams/{id}/grade-changes/{batchId}/undo | sorumlu/asistan | Yaz + T; değişiklikler `ExamId` ile süzülür | evet |
+| POST exams/{id}/optical/reparse | sorumlu/asistan | Yaz + T | evet |
 | GET courses/{id}/evaluation-plan, GET …/term/snapshots | dersi görebilen | Oku | evet |
 | PUT/DELETE courses/{id}/evaluation-plan | sorumlu | Sor + T | evet |
 | POST courses/{id}/term/finalize | sorumlu | Sor + T **(eklendi)** | evet |
@@ -161,6 +161,6 @@ Kısaltmalar (kontrol yeri):
 |---|---|---|---|
 | GET ai/status | oturum | - | - |
 | GET/PUT admin/yz-settings, GET/PUT admin/ai-models, GET/POST/DELETE admin/ai-keys…, GET admin/ai-log | Dekan | Dekan (veritabanı rolü) **(düzeltildi)** | evet |
-| POST exams/{id}/answer-key/ai-parse | sorumlu/yardımcı | Yaz + T, YZ çağrısından önce | evet |
-| PUT exams/{id}/suggestions/{suggestionId} | sorumlu/yardımcı | Yaz + T; öneri `ExamId` ile aranır | evet |
-| PUT exams/{id}/evaluation | sorumlu/yardımcı | Yaz + T | evet |
+| POST exams/{id}/answer-key/ai-parse | sorumlu/asistan | Yaz + T, YZ çağrısından önce | evet |
+| PUT exams/{id}/suggestions/{suggestionId} | sorumlu/asistan | Yaz + T; öneri `ExamId` ile aranır | evet |
+| PUT exams/{id}/evaluation | sorumlu/asistan | Yaz + T | evet |
