@@ -33,6 +33,25 @@ public static class BolognaUnitsParser
         return null;
     }
 
+    /// <summary>
+    /// Gerçek Birimler sayfası birim listesini içermez: sayfa açıldıktan sonra betik
+    /// "/{dil}/partialBirimListele/?id={id}" adresinden listeyi ayrıca yükler. Sayfada bu betik varsa
+    /// listenin adresini döner, yoksa null. Dil ve kimlik betikteki "var lang = 'tr'" ve "var id = ''" satırlarından,
+    /// bulunamazsa dil sayfa adresinin ilk parçasından (yoksa "tr") alınır.
+    /// </summary>
+    public static Uri? PartialListUri(string html, Uri pageUri)
+    {
+        if (string.IsNullOrEmpty(html) || !html.Contains("partialBirimListele", StringComparison.OrdinalIgnoreCase)) return null;
+        var lang = Regex.Match(html, @"var\s+lang\s*=\s*['""]([A-Za-z]{2})['""]").Groups[1].Value;
+        if (string.IsNullOrEmpty(lang))
+        {
+            var first = pageUri.AbsolutePath.Trim('/').Split('/')[0];
+            lang = Regex.IsMatch(first, "^[A-Za-z]{2}$") ? first : "tr";
+        }
+        var id = Regex.Match(html, @"var\s+id\s*=\s*['""]([^'""]*)['""]").Groups[1].Value;
+        return new Uri(pageUri, $"/{lang.ToLowerInvariant()}/partialBirimListele/?id={Uri.EscapeDataString(id)}");
+    }
+
     public static bool IsInstitute(string unitName) =>
         unitName.Contains("Enstitü", StringComparison.CurrentCultureIgnoreCase) || unitName.Contains("ENSTİTÜ", StringComparison.Ordinal);
 

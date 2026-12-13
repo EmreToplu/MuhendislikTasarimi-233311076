@@ -101,12 +101,27 @@ public class BolognaImportJobs
     {
         var err = BolognaUnitsParser.ValidateUrl(url, out var uri);
         if (err != null || uri == null) throw ApiException.BadRequest(err ?? "Adres geçersiz.");
-        string html;
+        var html = await GetHtmlAsync(http, uri, ct);
+        var units = BolognaUnitsParser.Parse(html, uri);
+        // Gerçek sayfada liste sonradan yüklenir (partialBirimListele); iskelette liste yoksa oradan çekilir.
+        if (units.Count == 0 && BolognaUnitsParser.PartialListUri(html, uri) is { } partial)
+        {
+            html = await GetHtmlAsync(http, partial, ct);
+            units = BolognaUnitsParser.Parse(html, uri);
+        }
+        var institutes = CountInstitutes(html);
+        if (units.Count == 0)
+            throw ApiException.BadRequest("Sayfa açıldı ama içinde birim listesi bulunamadı. Adresin Bologna \"Birimler\" sayfası olduğunu kontrol edin.");
+        return (uri, units, institutes);
+    }
+
+    private static async Task<string> GetHtmlAsync(HttpClient http, Uri uri, CancellationToken ct)
+    {
         try
         {
             using var resp = await http.GetAsync(uri, ct);
             if (!resp.IsSuccessStatusCode) throw ApiException.BadRequest(BolognaCatalogService.HttpMessage((int)resp.StatusCode));
-            html = await resp.Content.ReadAsStringAsync(ct);
+            return await resp.Content.ReadAsStringAsync(ct);
         }
         catch (ApiException) { throw; }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
@@ -117,11 +132,6 @@ public class BolognaImportJobs
         {
             throw ApiException.BadRequest($"Bologna sitesine bağlanılamadı ({ex.Message}). Sunucunun internet bağlantısını kontrol edin.");
         }
-        var units = BolognaUnitsParser.Parse(html, uri);
-        var institutes = CountInstitutes(html);
-        if (units.Count == 0)
-            throw ApiException.BadRequest("Sayfa açıldı ama içinde birim listesi bulunamadı. Adresin Bologna \"Birimler\" sayfası olduğunu kontrol edin.");
-        return (uri, units, institutes);
     }
 
     private static int CountInstitutes(string html)

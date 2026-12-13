@@ -55,6 +55,30 @@ public class BolognaUnitsTests
         Assert.Equal("Lisans (İngilizce)", iibf.Programs[1].ProgramType);
     }
 
+    // Gerçek sayfanın iskeleti: liste yok, betik listeyi /tr/partialBirimListele/?id= adresinden yükler.
+    private const string Skeleton = """
+        <html><body><div id="divBirimler"></div>
+        <script>
+            $(function ($) {
+                var id = '';
+                var lang = 'tr';
+                $("#divBirimler").html("");
+                $.ajax({ url: "/" + lang + "/partialBirimListele/", type: 'GET', data: { id: id } });
+            });
+        </script></body></html>
+        """;
+
+    [Fact]
+    public void Iskelet_sayfada_liste_adresi_bulunur()
+    {
+        var page = new Uri(BolognaUnitsParser.DefaultUrl);
+        Assert.Empty(BolognaUnitsParser.Parse(Skeleton, page));
+        Assert.Equal("https://bologna.selcuk.edu.tr/tr/partialBirimListele/?id=", BolognaUnitsParser.PartialListUri(Skeleton, page)!.ToString());
+        Assert.Equal("https://bologna.selcuk.edu.tr/en/partialBirimListele/?id=5",
+            BolognaUnitsParser.PartialListUri(Skeleton.Replace("'tr'", "'en'").Replace("var id = ''", "var id = '5'"), page)!.ToString());
+        Assert.Null(BolognaUnitsParser.PartialListUri(Html, page));
+    }
+
     [Fact]
     public void Adres_dogrulamasi()
     {
