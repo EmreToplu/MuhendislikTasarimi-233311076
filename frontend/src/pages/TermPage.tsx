@@ -12,6 +12,8 @@ import type { TermReport } from "../api/rapor2Types";
 import ComparisonSection from "../components/ComparisonSection";
 import TermOutcomesCard from "../components/TermOutcomesCard";
 import { FormatMenu } from "../components/FormatMenu";
+import { TermFlowPanel, useTermFlow } from "../components/ReportFlow"; // [RAPOR]
+import type { TermReport as TermReportT } from "../api/rapor2Types";
 
 const BAR = "#60a5fa";     // gök mavisi (rapor sayfasıyla aynı)
 const BAR_STRONG = "#3b82f6";
@@ -56,6 +58,7 @@ export default function TermPage() {
   });
 
   const t = term.data;
+  const flow = useTermFlow(courseId).data;   // [RAPOR]
 
   // Geçme/kalma yöneticinin harf aralıklarına göre: katsayısı 0 olan harf = kaldı
   const failing = useMemo(() => new Set((t?.ranges ?? []).filter((r) => r.coefficient <= 0).map((r) => r.letter)), [t]);
@@ -76,6 +79,8 @@ export default function TermPage() {
   }
   const d = t!;
   const ranges = [...d.ranges].sort((a, b) => b.min - a.min);
+  // [RAPOR] Bölüm başkanı / dekanlık: öğrenci bazlı notlar gelmez; özet, harf dağılımı ve dönem raporu gösterilir
+  if (!(c.canWrite ?? true)) return <TermReviewerView c={c} d={d} report={report.data} reportError={report.error} flow={flow} />;
 
   // ---------------------------------------------------------------- özet
   const graded = d.rows.filter((r) => r.termScore !== null);
@@ -195,6 +200,7 @@ export default function TermPage() {
           }
         />
         </div>
+        {flow && <div className="-mt-2 mb-4"><TermFlowPanel courseId={c.id} flow={flow} /></div>}
         <div className="-mt-3 flex flex-wrap items-center gap-2 text-xs text-stone-500 print:mt-0 print:gap-1 print:text-[9px]">
           <span className="rounded-md bg-stone-100 px-2 py-1">{d.hasMakeup && hasFinalComp ? planText.replace(/Final %/, "Final / Bütünleme %") : planText}</span>
           {d.customPlan && <span className="rounded-md bg-orange-50 px-2 py-1 text-orange-700">Derse özel değerlendirme planı</span>}
@@ -478,3 +484,61 @@ function SortTh({ k, sort, onSort, right, center, children }: {
   );
 }
 
+
+/** [RAPOR] Başkan/dekan bakışı: dönem özeti, harf dağılımı, (başkan için) çıktılar ve karşılaştırma; öğrenci listesi yok. */
+function TermReviewerView({ c, d, report, reportError, flow }: {
+  c: Course; d: TermData; report?: TermReportT; reportError: unknown; flow?: import("../api/types").TermFlow;
+}) {
+  const ranges = [...d.ranges].sort((a, b) => b.min - a.min);
+  const failing = new Set(ranges.filter((r) => r.coefficient <= 0).map((r) => r.letter));
+  const counts = new Map(d.letterCounts.map((l) => [l.letter, l.count]));
+  const letterData = ranges.map((r) => ({ letter: r.letter, count: counts.get(r.letter) ?? 0, fail: failing.has(r.letter) }));
+  const s = report?.summary;
+  const dean = report?.viewer === "Dean";
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link to={`/ders/${c.id}`} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900">
+          <span aria-hidden>←</span> {c.code} · {c.name}
+        </Link>
+        <PageHeader title="Dönem Değerlendirme" subtitle={`${c.code} · ${c.name} · ${c.academicYear}`}
+          actions={<FormatMenu label="Dönem raporu" className="btn-outline" fileBase={`${c.code}_${c.academicYear}_Donem_Degerlendirme_Raporu`}
+            urlFor={(ext) => `/courses/${c.id}/term-report.${ext}`} />} />
+        {flow && <div className="-mt-2"><TermFlowPanel courseId={c.id} flow={flow} /></div>}
+      </div>
+      <Alert kind="info">
+        {dean
+          ? "Dekanlık özeti: dönem sonucu ve harf dağılımı gösterilir. Öğrenci bazlı notlar ve öğrenme çıktısı ayrıntısı gösterilmez."
+          : "Bölüm başkanlığı görünümü: öğrenci bazlı notlar gösterilmez; dönem sonucu, harf dağılımı, çıktı başarısı ve önceki dönemlerle karşılaştırma gösterilir."}
+      </Alert>
+      {s && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <StatTile label="Harf notu verilen" value={s.graded} sub={`/${s.total}`} />
+          <StatTile label="Sınıf ortalaması (dönem puanı)" value={fmt(s.average)} />
+          <StatTile label="Dersi geçen" value={<span className="text-emerald-700">{s.passed}</span>} hint={s.passRate != null ? `%${fmt(s.passRate, 0)}` : undefined} />
+          <StatTile label="Dersten kalan" value={<span className={s.failed ? "text-red-600" : ""}>{s.failed}</span>} hint={s.failRate != null ? `%${fmt(s.failRate, 0)}` : undefined} />
+        </div>
+      )}
+      <section className="card p-5">
+        <h2>Harf notu dağılımı</h2>
+        <div className="mt-3 h-52">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={letterData} margin={{ top: 18, right: 4, left: -24, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke={GRID} />
+              <XAxis dataKey="letter" tick={AXIS} axisLine={{ stroke: "#e7e5e4" }} tickLine={false} interval={0} />
+              <YAxis allowDecimals={false} tick={{ ...AXIS, fill: "#a8a29e" }} axisLine={false} tickLine={false} />
+              <ReTooltip contentStyle={TIP} formatter={(v: number) => [`${v} öğrenci`, "Sayı"]} labelFormatter={(l) => letterTooltip(String(l), d.ranges)} />
+              <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false}
+                label={{ position: "top", fontSize: 11, fill: "#57534e", formatter: (v: number) => (v ? v : "") }}>
+                {letterData.map((x) => <Cell key={x.letter} fill={x.fail ? FAIL : BAR} />)}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+      {reportError ? <ErrorText error={reportError} /> : null}
+      {report && !dean && <TermOutcomesCard report={report} />}
+      {report && <ComparisonSection data={report.comparison} />}
+    </div>
+  );
+}

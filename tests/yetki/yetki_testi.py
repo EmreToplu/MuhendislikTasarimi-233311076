@@ -164,6 +164,12 @@ def main():
     reddet(hocaA, "POST", "/api/exams/%d/auto-match/outcomes" % exB, O + " YZ cikti", {"questions": []})
     reddet(hocaA, "POST", "/api/exams/%d/report/analysis" % exB, O + " YZ analizi")
     reddet(hocaA, "POST", "/api/exams/%d/report/submit" % exB, O + " rapor gonderme", {"note": None})
+    reddet(hocaA, "PUT", "/api/exams/%d/report/exemplars" % exB, O + " ornek kagit sayilari", {"high": 1, "mid": 1, "low": 1})   # [RAPOR]
+    reddet(hocaA, "GET", "/api/courses/%d/term-report/flow" % cB, O + " donem raporu durumu")
+    reddet(hocaA, "POST", "/api/courses/%d/term-report/submit" % cB, O + " donem raporu gonderme", {"note": None})
+    reddet(hocaA, "POST", "/api/courses/%d/term-report/request-revision" % cB, O + " donem revizyonu", {"note": "x"})
+    for uc in ("inbox", "accreditation", "consistency", "curriculum", "alerts", "faculty-compare", "bottlenecks", "kpi", "accreditation.pdf"):
+        reddet(hocaA, "GET", "/api/report-center/" + uc, "Ogretim el. rapor merkezi " + uc)
     reddet(hocaA, "GET", "/api/exams/%d/report" % exB, O + " raporu")
     reddet(hocaA, "POST", "/api/exams/%d/optical/reparse" % exB, O + " optik yeniden okuma")
     reddet(hocaA, "PUT", "/api/exams/%d/evaluation" % exB, O + " degerlendirmesi", {"text": "x"})
@@ -238,6 +244,9 @@ def main():
 
     # ---------------------------------------------------------------- yardimci
     reddet(yard, "POST", "/api/exams/%d/report/submit" % exA, "Yardimci rapor gonderme", {"note": None})
+    reddet(yard, "POST", "/api/courses/%d/term-report/submit" % cA, "Yardimci donem raporu gonderme", {"note": None})   # [RAPOR]
+    reddet(yard, "POST", "/api/courses/%d/term-report/request-revision" % cA, "Yardimci donem revizyonu", {"note": "x"})
+    reddet(yard, "GET", "/api/report-center/inbox", "Yardimci rapor merkezi")
     reddet(yard, "PUT", "/api/courses/%d" % cA, "Yardimci ders bilgisi duzenleme", ders)
     reddet(yard, "DELETE", "/api/courses/%d" % cA, "Yardimci ders silme")
     reddet(yard, "POST", "/api/courses/%d/assistants" % cA, "Yardimci yardimci atama", {"userId": U["hocaA2"]["id"]})
@@ -261,6 +270,13 @@ def main():
     reddet(baskanA, "POST", "/api/admin/users/%d/activate" % U["hocaB1"]["id"], B + " kullanici etkinlestirme")
     reddet(baskanA, "PUT", "/api/admin/users/%d/courses" % U["hocaA1"]["id"], B + " dersini kendi hocasina atama", {"courseIds": [cA, cB]})
     reddet(baskanA, "POST", "/api/exams/%d/report/request-revision" % exB, B + " revizyon isteme", {"note": "x"})
+    reddet(baskanA, "POST", "/api/courses/%d/term-report/request-revision" % cB, B + " donem revizyonu", {"note": "x"})   # [RAPOR]
+    reddet(baskanA, "GET", "/api/courses/%d/term-report/flow" % cB, B + " donem raporu durumu")
+    reddet(baskanA, "PUT", "/api/exams/%d/report/exemplars" % exA, "Baskan ornek kagit sayisi (salt-okuma)", {"high": 1, "mid": 1, "low": 1})
+    reddet(baskanA, "POST", "/api/courses/%d/term-report/submit" % cA, "Baskan donem raporu gonderme (dersi vermiyor)", {"note": None})
+    for uc in ("faculty-compare", "bottlenecks", "kpi"):
+        reddet(baskanA, "GET", "/api/report-center/" + uc, "Baskan dekanliga ozel rapor " + uc)
+    sizinti_yok(baskanA, "/api/report-center/accreditation?departmentId=%d" % depB, B + " akreditasyonu (parametre yok sayilmali)", lambda j: j.get("departmentId"), depA)
     reddet(baskanA, "PUT", "/api/exams/%d/answer-key" % exA, "Baskan A kendi bolum dersine yazma (salt-okuma)", anahtar)
     reddet(baskanA, "PUT", "/api/admin/grading/weights", "Baskan dekanlik ayari", {"midtermWeight": 50, "finalWeight": 50, "makeupRule": 0})
     reddet(baskanA, "POST", "/api/sysadmin/backups", "Baskan yedek alma", kabul=(401,))
@@ -271,6 +287,9 @@ def main():
     # ---------------------------------------------------------------- dekan: ders islemleri ve hesap yonetimi
     reddet(dean, "POST", "/api/admin/users", "Dekan hesap acma (baskana ait)", {"fullName": "X", "email": "y.%s@kabul.test" % ctx.suffix, "staffNo": "Y1", "role": "Instructor"})
     reddet(dean, "POST", "/api/courses/%d/exams" % cA, "Dekan sinav acma", {"type": "Final", "method": "MultipleChoice"})
+    reddet(dean, "GET", "/api/report-center/consistency", "Dekan tutarlilik (baskana ozel)")   # [RAPOR]
+    reddet(dean, "GET", "/api/report-center/curriculum", "Dekan mufredat onerileri (baskana ozel)")
+    reddet(dean, "POST", "/api/courses/%d/term-report/submit" % cA, "Dekan donem raporu gonderme", {"note": None})
     reddet(dean, "PUT", "/api/exams/%d/answer-key" % exA, "Dekan sinava yazma", anahtar)
     reddet(dean, "POST", "/api/department/courses", "Dekan ders acma (baskana ait)", {"code": "X1", "name": "X", "curriculumSemester": 1})
     reddet(dean, "GET", "/api/exams/%d/report" % exA, "Dekan taslak rapor")

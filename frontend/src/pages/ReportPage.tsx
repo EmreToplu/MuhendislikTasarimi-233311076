@@ -10,7 +10,7 @@ import { Alert, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
 import { ReportFlowPanel } from "../components/ReportFlow"; // [RAPOR]
 import { GradeHistoryModal, HistoryButton } from "../components/GradeHistory"; // [SINAV]
 import { examHeading, fmt, methodLabel } from "../lib/labels";
-import { ClassSummaryTiles, DownloadMenu, ExemplarCard, ItemAnalysisCard, LetterDistribution, StudentOutcomeLine } from "./report/ReportExtras"; // [RAPOR]
+import { AnomalyCard, ClassSummaryTiles, DownloadMenu, ExemplarCard, ItemAnalysisCard, LetterDistribution, StudentOutcomeLine } from "./report/ReportExtras"; // [RAPOR]
 
 const BAR = "#60a5fa";   // normal (gök mavisi)
 const LOW = "#dc2626";   // zor soru (doğru oranı %40 altı)
@@ -56,6 +56,9 @@ export default function ReportPage() {
   const openQs = r!.openQuestions ?? [];
   const s = r!.summary;
   const total = s.count + r!.absentCount;
+  // [RAPOR] rol bazlı görünüm: başkan öğrenci listesini görmez, madde analizinde yalnızca sorunlu sorular; dekan özet görür
+  const viewer = r!.viewer ?? "Writer";
+  const writer = viewer === "Writer";
 
   return (
     <div className="space-y-6">
@@ -102,6 +105,14 @@ export default function ReportPage() {
         <StatTile label="Min / Max" value={<>{fmt(s.min)}<span className="mx-1 text-stone-300">/</span>{fmt(s.max)}</>} />
       </div>
 
+      {!writer && (
+        <Alert kind="info">
+          {viewer === "Dean"
+            ? "Dekanlık özeti: sınıf geneli sonuçlar ve kritik uyarılar gösterilir. Öğrenci bazlı listeler, madde analizi ve öğrenme çıktısı ayrıntısı dersi verenlere ve bölüm başkanlığına açıktır."
+            : "Bölüm başkanlığı görünümü: öğrenci bazlı puan ve hata listeleri gösterilmez; madde analizinde yalnızca sorunlu görünen sorular listelenir."}
+        </Alert>
+      )}
+      <AnomalyCard r={r!} />
       {(r!.pointWarnings ?? []).map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
       {/* [RAPOR] katılım, geçme oranı, geçme eşiği */}
       {r!.class && <ClassSummaryTiles c={r!.class} />}
@@ -113,8 +124,8 @@ export default function ReportPage() {
       {r!.class && <LetterDistribution c={r!.class} />}
 
       {/* Grafikler yan yana */}
-      <div data-tour="rapor-grafik" className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]">
-        <section className="card p-5">
+      {(r!.histogram.length > 0 || bk) && <div data-tour="rapor-grafik" className={`grid items-start gap-4 ${r!.histogram.length > 0 && bk ? "lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.8fr)]" : ""}`}>
+        {r!.histogram.length > 0 && <section className="card p-5">
           <h2>Puan dağılımı</h2>
           <p className="text-xs text-stone-500">Öğrencilerin hangi puan aralığında yığıldığı</p>
           <div className="mt-3 h-52">
@@ -129,7 +140,7 @@ export default function ReportPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </section>
+        </section>}
 
         {bk && (
           <section className="card p-5">
@@ -137,6 +148,7 @@ export default function ReportPage() {
               <div>
                 <h2>Soru bazlı başarı analizi</h2>
                 <p className="text-xs text-stone-500">
+                  {viewer === "DepartmentHead" && "Yalnızca madde analizinde sorunlu görünen sorular · "}
                   {isMc ? "Her sorunun doğru cevaplanma oranı" : "Sorudan alınan ortalama puanın soru puanına oranı"}
                   {" · "}<span style={{ color: LOW }}>■</span> %40'ın altı
                   {isMc && bk.questions.some(isVoided) && <>{" · "}<span style={{ color: VOID }}>■</span> iptal / herkese doğru</>}
@@ -146,10 +158,12 @@ export default function ReportPage() {
               </div>
               {sets.length > 1 && <BookletSwitch booklets={sets.map((b) => b.booklet)} value={bk.booklet} onChange={setBooklet} />}
             </div>
-            <QuestionChart questions={bk.questions} mc={isMc} missing={missing} resetKey={bk.booklet} />
+            {bk.questions.length > 0
+              ? <QuestionChart questions={bk.questions} mc={isMc} missing={missing} resetKey={bk.booklet} />
+              : <p className="mt-4 text-sm text-stone-500">Madde analizinde sorunlu görünen soru yok.</p>}
           </section>
         )}
-      </div>
+      </div>}
 
       {/* [SINAV] Karma sınavın açık uçlu soruları: ortalama puan / soru puanı */}
       {isMixed && openQs.length > 0 && (
@@ -161,20 +175,20 @@ export default function ReportPage() {
       )}
 
       {/* Şık dağılımı: kayan kartlar */}
-      {isMc && bk && <ChoiceCarousel questions={missing.size ? bk.questions.filter((q) => !missing.has(q.questionNo)) : bk.questions} booklet={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
+      {isMc && bk && bk.questions.length > 0 && <ChoiceCarousel questions={missing.size ? bk.questions.filter((q) => !missing.has(q.questionNo)) : bk.questions} booklet={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} choices={(r!.choiceLetters || "ABCDE").split("")} />}
 
       {/* [RAPOR] madde analizi (seçili kitapçık / Tümü) */}
-      {bk && <ItemAnalysisCard set={bk} mc={isMc} isAll={isAll} missing={missing}
+      {bk && (writer || (bk.items?.length ?? 0) > 0) && <ItemAnalysisCard set={bk} mc={isMc} isAll={isAll} missing={missing}
         label={r!.booklets.length > 1 ? (isAll ? `Tümü (${r!.booklets[0].booklet} sırasıyla)` : `${bk.booklet} kitapçığı`) : null} />}
 
       {/* [YZ] Öğrenme çıktıları (ağırlıklı başarı, eşik, nasıl hesaplandı) ve iyileştirme önerileri */}
-      <OutcomeSection r={r!} />
-      <SuggestionsSection r={r!} examId={e.id} />
+      {viewer !== "Dean" && <OutcomeSection r={r!} />}
+      {viewer !== "Dean" && <SuggestionsSection r={r!} examId={e.id} />}
 
-      <ExemplarCard r={r!} onInspect={(no) => setCompare((c) => (c.includes(no) || c.length >= 5 ? c : [...c, no]))} />
+      {writer && <ExemplarCard r={r!} onInspect={(no) => setCompare((c) => (c.includes(no) || c.length >= 5 ? c : [...c, no]))} />}
 
-      <StudentCompare students={r!.students} selected={compare} onChange={setCompare} mc={isMc} onHistory={setHistoryOf} />
-      <GradeHistoryModal examId={e.id} student={historyOf} onClose={() => setHistoryOf(null)} />
+      {writer && <StudentCompare students={r!.students} selected={compare} onChange={setCompare} mc={isMc} onHistory={setHistoryOf} />}
+      {writer && <GradeHistoryModal examId={e.id} student={historyOf} onClose={() => setHistoryOf(null)} />}
     </div>
   );
 }

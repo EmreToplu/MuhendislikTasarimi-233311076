@@ -72,6 +72,9 @@ export interface TermReport {
   completedExamCount: number;
   examCount: number;
   comparison: Comparison;
+  /** [RAPOR] görüntüleyen (Writer | DepartmentHead | Dean) ve dönem raporu akışı */
+  viewer?: "Writer" | "DepartmentHead" | "Dean";
+  flow?: import("./types").TermFlow | null;
 }
 
 // ---------------------------------------------------------------- bölüm / fakülte

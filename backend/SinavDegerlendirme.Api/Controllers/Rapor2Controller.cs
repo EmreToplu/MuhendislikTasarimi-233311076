@@ -25,9 +25,11 @@ public class Rapor2Controller : ControllerBase
     private readonly CourseAccessService _access;
     private readonly TermReportService _termReport;
     private readonly OrgReportService _org;
+    private readonly ReportFlowService _flow;   // [RAPOR]
 
-    public Rapor2Controller(AppDbContext db, CourseAccessService access, TermReportService termReport, OrgReportService org)
+    public Rapor2Controller(AppDbContext db, CourseAccessService access, TermReportService termReport, OrgReportService org, ReportFlowService flow)
     {
+        _flow = flow;
         _db = db;
         _access = access;
         _termReport = termReport;
@@ -46,7 +48,7 @@ public class Rapor2Controller : ControllerBase
 
     [HttpGet("courses/{id:int}/term-report")]
     public async Task<TermReportDto> TermReport(int id)
-        => await _termReport.BuildAsync(await _access.GetCourseForViewAsync(User, id), User);
+        => await _termReport.BuildAsync(await _access.GetCourseForViewAsync(User, id), User) with { Flow = await _flow.TermStatusAsync(User, id) };
 
     [HttpGet($"courses/{{id:int}}/term-report.{{format:regex({Formats})}}")]
     public async Task<IActionResult> TermReportFile(int id, string format)
@@ -59,7 +61,11 @@ public class Rapor2Controller : ControllerBase
 
     [HttpGet("courses/{id:int}/comparison")]
     public async Task<ComparisonDto> Comparison(int id)
-        => await _termReport.ComparisonAsync(await _access.GetCourseForViewAsync(User, id), User);
+    {
+        var c = await _termReport.ComparisonAsync(await _access.GetCourseForViewAsync(User, id), User);
+        // [RAPOR] dekanlık DÖÇ ayrıntısını görmez
+        return ReportAccess.OutcomeLevel(await _access.ViewerAsync(User, id)) ? c : c with { Outcomes = new(), Changes = new() };
+    }
 
     // ------------------------------------------------------------------ bölüm raporu
 

@@ -1,7 +1,8 @@
 // [RAPOR] Rapor sayfasına eklenen bölümler: sınıf analizi kutuları, harf dağılımı, madde analizi, örnek kâğıtlar, indirme menüsü.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from "recharts";
-import { download } from "../../api/client";
+import { api, download } from "../../api/client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { BookletStats, Report, ReportStudent } from "../../api/types";
 import type { ClassAnalysis, ItemStat, OpenDist } from "../../api/raporTypes";
 import { errorText, useToast } from "../../components/feedback";
@@ -306,36 +307,103 @@ export function StudentOutcomeLine({ s }: { s: ReportStudent }) {
 }
 
 /** Yüksek / orta / düşük başarıyı temsil eden örnek kâğıtlar (üst %27 medyanına, genel medyana, alt %27 medyanına en yakın). */
+const GROUPS = [
+  { key: "high", label: "Yüksek başarı", hint: "Üst %27'nin medyanına en yakın" },
+  { key: "mid", label: "Orta başarı", hint: "Sınıf medyanına en yakın" },
+  { key: "low", label: "Düşük başarı", hint: "Alt %27'nin medyanına en yakın" },
+] as const;
+
+/**
+ * [RAPOR] Örnek kâğıtlar. Öğretim elemanı her gruptan kaç öğrencinin rapora gireceğini sayı kutularıyla seçer (0-5);
+ * 0 olan grup gösterilmez. Sayılar sınavda saklanır, PDF/Word/Excel raporları da bu seçimi kullanır.
+ */
 export function ExemplarCard({ r, onInspect }: { r: Report; onInspect: (no: string) => void }) {
   const ex = r.exemplars;
-  const items = [
-    { label: "Yüksek başarı", hint: "Üst %27'nin medyanına en yakın", no: ex?.high },
-    { label: "Orta başarı", hint: "Sınıf medyanına en yakın", no: ex?.mid },
-    { label: "Düşük başarı", hint: "Alt %27'nin medyanına en yakın", no: ex?.low },
-  ].map((x) => ({ ...x, s: r.students.find((s) => s.studentNo === x.no) })).filter((x) => x.s);
-  if (items.length === 0) return null;
+  const qc = useQueryClient();
+  const toast = useToast();
+  const canEdit = (r.canWrite ?? true) && (r.viewer ?? "Writer") === "Writer";
+  const saved = { high: ex?.highCount ?? 1, mid: ex?.midCount ?? 1, low: ex?.lowCount ?? 1 };
+  const [counts, setCounts] = useState(saved);
+  useEffect(() => { setCounts({ high: ex?.highCount ?? 1, mid: ex?.midCount ?? 1, low: ex?.lowCount ?? 1 }); }, [ex?.highCount, ex?.midCount, ex?.lowCount]);
+  const dirty = counts.high !== saved.high || counts.mid !== saved.mid || counts.low !== saved.low;
+  const save = useMutation({
+    mutationFn: () => api.put(`/exams/${r.exam.id}/report/exemplars`, counts),
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["report", String(r.exam.id)] }); toast.success("Örnek kâğıt sayıları kaydedildi."); },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  if (!ex) return null;
+  const listOf = (k: "high" | "mid" | "low") => {
+    const list = k === "high" ? ex.highList : k === "mid" ? ex.midList : ex.lowList;
+    const one = k === "high" ? ex.high : k === "mid" ? ex.mid : ex.low;
+    return (list ?? (one ? [one] : [])).map((no) => r.students.find((s) => s.studentNo === no)).filter((s): s is ReportStudent => !!s);
+  };
+  const groups = GROUPS.map((g) => ({ ...g, items: listOf(g.key) })).filter((g) => saved[g.key] > 0 && g.items.length > 0);
+  if (groups.length === 0 && !canEdit) return null;
   const mc = r.exam.method === "MultipleChoice";
   return (
     <section className="card p-5">
-      <h2>Örnek kâğıtlar</h2>
-      <p className="text-xs text-stone-500">Sınıfın yüksek, orta ve düşük başarı düzeyini temsil eden birer öğrenci. Toplu raporlarda (PDF/Word/Excel) bu öğrencilerin kimliği gizlenir.</p>
-      <div className="mt-3 grid gap-3 md:grid-cols-3 print:grid-cols-3">
-        {items.map(({ label, hint, s }) => (
-          <div key={label} className="rounded-xl border border-stone-200 p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-sm font-semibold text-stone-900">{label}</div>
-                <div className="text-[11px] text-stone-400">{hint}</div>
-              </div>
-              <span className="text-lg font-semibold tabular-nums text-stone-900">{fmt(s!.finalScore)}</span>
-            </div>
-            <div className="mt-2 text-sm text-stone-700">{s!.fullName}</div>
-            <div className="font-mono text-xs text-stone-400">{s!.studentNo}{s!.booklet && ` · Kit. ${s!.booklet}`}{mc && ` · ${s!.correct}D ${s!.wrong}Y ${s!.blank}B`}</div>
-            <StudentOutcomeLine s={s!} />
-            <button className="no-print mt-3 text-xs font-medium text-orange-600 hover:text-orange-700" onClick={() => onInspect(s!.studentNo)}>Öğrenci bazında incele →</button>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2>Örnek kâğıtlar</h2>
+          <p className="text-xs text-stone-500">Her başarı grubunu temsil eden öğrenciler. Toplu raporlarda (PDF/Word/Excel) bu öğrencilerin kimliği gizlenir.</p>
+        </div>
+        {canEdit && (
+          <div className="no-print flex flex-wrap items-end gap-2" data-tour="ornek-sayi">
+            {GROUPS.map((g) => (
+              <label key={g.key} className="text-[11px] text-stone-500">
+                <span className="block">{g.label}</span>
+                <input type="number" min={0} max={5} className="input w-16 py-1 text-center tabular-nums" value={counts[g.key]}
+                  onChange={(e) => { const v = Math.max(0, Math.min(5, Math.floor(Number(e.target.value) || 0))); setCounts((c) => ({ ...c, [g.key]: v })); }} />
+              </label>
+            ))}
+            <button className="btn-primary btn-sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Kaydediliyor…" : "Uygula"}</button>
           </div>
-        ))}
+        )}
       </div>
+      {groups.length === 0 ? (
+        <p className="mt-3 text-sm text-stone-500">Bütün grupların sayısı 0; raporda örnek kâğıt gösterilmeyecek.</p>
+      ) : groups.map((g) => (
+        <div key={g.key} className="mt-4">
+          <div className="mb-1.5 flex items-baseline gap-2">
+            <span className="text-sm font-semibold text-stone-900">{g.label}</span>
+            <span className="text-[11px] text-stone-400">{g.hint} · {g.items.length} öğrenci</span>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3 print:grid-cols-3">
+            {g.items.map((s) => (
+              <div key={s.studentNo} className="rounded-xl border border-stone-200 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-sm text-stone-700">{s.fullName}</div>
+                  <span className="text-lg font-semibold tabular-nums text-stone-900">{fmt(s.finalScore)}</span>
+                </div>
+                <div className="font-mono text-xs text-stone-400">{s.studentNo}{s.booklet && ` · Kit. ${s.booklet}`}{mc && ` · ${s.correct}D ${s.wrong}Y ${s.blank}B`}</div>
+                <StudentOutcomeLine s={s} />
+                <button className="no-print mt-3 text-xs font-medium text-orange-600 hover:text-orange-700" onClick={() => onInspect(s.studentNo)}>Öğrenci bazında incele →</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** [RAPOR] Kritik anomali uyarıları: dersi verenlere uyarı kutusu, bölüm başkanı ve dekanlığa tam liste. */
+export function AnomalyCard({ r }: { r: Report }) {
+  const list = r.anomalies ?? [];
+  if (list.length === 0) return null;
+  const writer = (r.viewer ?? "Writer") === "Writer";
+  return (
+    <section className={`rounded-2xl border p-4 ${list.some((a) => a.level === "Kritik") ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
+      <h2 className="text-base">{writer ? "Dikkat edilmesi gerekenler" : "Kritik anomali uyarıları"}</h2>
+      {writer && <p className="text-xs text-stone-600">Rapor gönderildiğinde bu uyarılar bölüm başkanlığı ve dekanlıkta da görünür.</p>}
+      <ul className="mt-2 space-y-1 text-sm">
+        {list.map((a) => (
+          <li key={a.code} className="flex gap-2">
+            <span className={`badge shrink-0 ${a.level === "Kritik" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>{a.level}</span>
+            <span className="text-stone-800">{a.message}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -373,6 +441,13 @@ export function DownloadMenu({ r }: { r: Report }) {
     { label: "İyileştirme raporu", note: "Yapay zekâ değerlendirmesi + iyileştirme kayıtları (ders)", file: `${e.courseCode}_Iyilestirme_Raporu`,
       formats: (["pdf", "docx"] as const).map((x) => ({ ext: x, url: `/courses/${e.courseId}/improvement-report.${x}` })) },
   ];
+  // [RAPOR] rol bazlı: öğrenci performans raporu ve Excel analiz formu (öğrenci listesi) yalnızca dersi verenlere; çıktı raporu dekanlığa kapalı
+  const viewer = r.viewer ?? "Writer";
+  if (viewer !== "Writer") {
+    items[0] = { ...items[0], formats: items[0].formats.filter((f) => f.ext !== "xlsx"), note: viewer === "Dean" ? "Sınıf geneli özet" : "Sınıf analizi, sorunlu sorular ve çıktı analizleri" };
+    items.splice(1, 1);
+    if (viewer === "Dean") items.splice(1, 1);
+  }
   const names = { pdf: "PDF", docx: "Word", xlsx: "Excel" } as const;
 
   const get = async (it: Item, f: Item["formats"][number]) => {

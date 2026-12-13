@@ -89,6 +89,13 @@ public class CourseAccessService
         return s != null && c != null && AccessRules.CanView(s.Value, c.Value) && !AccessRules.CanWrite(s.Value, c.Value);
     }
 
+    /// <summary>[RAPOR] Raporu kimin gördüğü (rol bazlı kırpma). Erişimi olmayan için de başkan sayılır; erişim denetimi ayrıca yapılır.</summary>
+    public async Task<ReportViewer> ViewerAsync(ClaimsPrincipal user, int courseId)
+    {
+        var (s, c) = await LoadAsync(user, courseId);
+        return s == null || c == null ? ReportViewer.DepartmentHead : ReportAccess.ViewerOf(s.Value, c.Value);
+    }
+
     public async Task<bool> IsResponsibleAsync(ClaimsPrincipal user, int courseId)
     {
         var (s, c) = await LoadAsync(user, courseId);

@@ -107,9 +107,17 @@ public class TermReportService
             o.RelatedStudents, o.MeasuringQuestions, o.Status == nameof(OutcomeStatus.Ok) && o.Rate is { } r && r < threshold)).ToList();
         var comparison = await ComparisonAsync(course, user, term, outcomes, threshold);
         var examCounts = await _db.Exams.Where(e => e.CourseId == course.Id && (!rv || e.ReportStatus != ReportStatus.Draft)).Select(e => e.CompletedStep).ToListAsync();
+        // [RAPOR] rol bazlı kırpma: öğrenci notları yalnızca dersi verenlere, DÖÇ ayrıntısı dekanlığa gösterilmez
+        var viewer = await _access.ViewerAsync(user, course.Id);
+        if (!ReportAccess.StudentLevel(viewer)) term = term with { Rows = new() };
+        if (!ReportAccess.OutcomeLevel(viewer))
+        {
+            outcomeDtos = new();
+            comparison = comparison with { Outcomes = new(), Changes = new() };
+        }
         return new TermReportDto(course.Id, course.Code, course.Name, course.AcademicYear, course.Semester, course.Department,
             await InstructorsAsync(course.Id), DateTime.Now, term, summary, outcomeDtos, threshold, fromSnap,
-            examCounts.Count(s => s >= 5), examCounts.Count, comparison);
+            examCounts.Count(s => s >= 5), examCounts.Count, comparison, viewer.ToString());
     }
 
     // ------------------------------------------------------------------ karşılaştırma

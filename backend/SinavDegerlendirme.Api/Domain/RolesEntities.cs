@@ -71,6 +71,18 @@ public class DepartmentCatalogOutcome
     /// <summary>Bologna'daki "Katkısı" (İyi, Çok İyi …); boş olabilir.</summary>
     public string Contribution { get; set; } = "";
     public int SortOrder { get; set; }
+    /// <summary>İlişkili program çıktısı numaraları, virgülle ("1,2,10"); Bologna'daki DÖÇ-PÇ ilişki tablosundan.</summary>
+    public string? ProgramOutcomes { get; set; }
+}
+
+/// <summary>Bölümün (programın) program çıktısı; Bologna "Program Çıktıları" sayfasından, her aktarımda yenilenir.</summary>
+public class DepartmentProgramOutcome
+{
+    public int Id { get; set; }
+    public int DepartmentId { get; set; }
+    public int No { get; set; }
+    public string Code { get; set; } = "";
+    public string Description { get; set; } = "";
 }
 
 /// <summary>

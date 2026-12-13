@@ -58,9 +58,10 @@ public class ReportExportService
     }
 
     /// <summary>Sınav düzeyindeki raporlar (sınav, öğrenci performansı, öğrenme çıktısı). exam: ExamService.IncludeAll ile yüklenmiş olmalı.</summary>
-    public async Task<ReportDocument> BuildExamDocumentAsync(Exam exam, ReportKind kind)
+    public async Task<ReportDocument> BuildExamDocumentAsync(Exam exam, ReportKind kind, ReportViewer viewer = ReportViewer.Writer)
     {
-        var report = await _reports.BuildAsync(exam);
+        var full = await _reports.BuildAsync(exam);
+        var report = ReportAccess.Redact(full with { Anomalies = ReportAccess.Anomalies(full), Viewer = viewer.ToString() }, viewer);
         var title = kind switch
         {
             ReportKind.Students => "Öğrenci Performans Raporu",

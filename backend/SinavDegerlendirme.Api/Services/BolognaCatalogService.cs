@@ -125,6 +125,41 @@ public class BolognaCatalogService
         return null;
     }
 
+    /// <summary>
+    /// Programın "Program Çıktıları" sayfası (Dersler adresinden türetilir). Okunamazsa ya da tablo boşsa null; çağıran eldeki
+    /// listeyi korur.
+    /// </summary>
+    public async Task<List<ProgramOutcomeRow>?> FetchProgramOutcomesAsync(Uri dersler, CancellationToken ct = default)
+    {
+        var uri = BolognaCatalogParser.ProgramOutcomesUri(dersler);
+        foreach (var wait in RetryDelays)
+        {
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+            try
+            {
+                using var resp = await _http.GetAsync(uri, ct);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var list = BolognaCatalogParser.ParseProgramOutcomes(await resp.Content.ReadAsStringAsync(ct));
+                    return list.Count == 0 ? null : list;
+                }
+                var code = (int)resp.StatusCode;
+                if (!(code >= 500 || code == 429 || code == 408)) return null;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
+        }
+        return null;
+    }
+
+    /// <summary>Bölümün program çıktılarını verilen listeyle değiştirir (null ya da boşsa dokunmaz). Kaydetmez.</summary>
+    public static async Task WriteProgramOutcomesAsync(AppDbContext db, int departmentId, List<ProgramOutcomeRow>? list, CancellationToken ct = default)
+    {
+        if (list == null || list.Count == 0) return;
+        await db.DepartmentProgramOutcomes.Where(p => p.DepartmentId == departmentId).ExecuteDeleteAsync(ct);
+        db.DepartmentProgramOutcomes.AddRange(list.GroupBy(p => p.No).Select(g => g.First()).OrderBy(p => p.No)
+            .Select(p => new DepartmentProgramOutcome { DepartmentId = departmentId, No = p.No, Code = p.Code, Description = p.Description }));
+    }
+
     /// <summary>Ayrıntı isteği denemeleri arasındaki bekleme (ilk deneme beklemesiz). Testler kısaltabilir.</summary>
     public static TimeSpan[] RetryDelays = { TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5) };
 
@@ -143,7 +178,7 @@ public class BolognaCatalogService
         {
             if (!outcomes.TryGetValue(c.Code, out var list)) continue;
             db.DepartmentCatalogOutcomes.RemoveRange(c.Outcomes);
-            c.Outcomes = list.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i }).ToList();
+            c.Outcomes = list.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i, ProgramOutcomes = o.Pc }).ToList();
             c.SyncedAt = now;
         }
         await db.SaveChangesAsync(ct);
@@ -167,6 +202,7 @@ public class BolognaCatalogService
                 ?? throw ApiException.NotFound("Bölüm aktarım sürerken silinmiş.");
         var before = d.BolognaUrl;
         var (added, kept) = await ReplaceCatalogAsync(d, url, new CatalogFetchResult(rows, new(), new()), overwriteEdited, ct);
+        await WriteProgramOutcomesAsync(_db, departmentId, await FetchProgramOutcomesAsync(uri, ct), ct);
         await _db.SaveChangesAsync(ct);
 
         var editedCodes = (await _db.DepartmentCatalogCourses.Where(c => c.DepartmentId == departmentId && c.IsEdited).Select(c => c.Code).ToListAsync(ct))
@@ -222,7 +258,7 @@ public class BolognaCatalogService
         {
             if (list == null) { failures.Add(c.Code); continue; }
             _db.DepartmentCatalogOutcomes.RemoveRange(c.Outcomes);
-            c.Outcomes = list.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i }).ToList();
+            c.Outcomes = list.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i, ProgramOutcomes = o.Pc }).ToList();
             c.SyncedAt = now;
             fixedCount++;
             outcomeCount += list.Count;
@@ -259,7 +295,7 @@ public class BolognaCatalogService
                 .Where(c => c.DepartmentId == dept.Id && !kept.Contains(c.Code)).ToListAsync(ct))
             .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Outcomes.OrderBy(o => o.SortOrder)
-                .Select(o => new CatalogOutcomeRow(o.Code, o.Description, o.Contribution)).ToList(), StringComparer.OrdinalIgnoreCase);
+                .Select(o => new CatalogOutcomeRow(o.Code, o.Description, o.Contribution, o.ProgramOutcomes)).ToList(), StringComparer.OrdinalIgnoreCase);
         await _db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id && !kept.Contains(c.Code)).ExecuteDeleteAsync(ct);
         var added = 0;
         foreach (var r in fetched.Courses.Where(r => !kept.Contains(r.Code)))
@@ -270,7 +306,7 @@ public class BolognaCatalogService
                 Ects = r.Ects, CourseType = r.CourseType, Coordinator = r.Coordinator, SyncedAt = now, BolognaId = r.BolognaId,
             };
             if (fetched.Outcomes.TryGetValue(r.Code, out var outs) || oldOutcomes.TryGetValue(r.Code, out outs))
-                course.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i }).ToList();
+                course.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i, ProgramOutcomes = o.Pc }).ToList();
             _db.DepartmentCatalogCourses.Add(course);
             added++;
         }
@@ -314,7 +350,9 @@ public class BolognaCatalogService
         c.Code = code; c.Name = name; c.CurriculumSemester = req.CurriculumSemester; c.Ects = Math.Round(req.Ects, 2);
         c.CourseType = type; c.Coordinator = (req.Coordinator ?? "").Trim(); c.IsEdited = true;
         _db.DepartmentCatalogOutcomes.RemoveRange(c.Outcomes);
-        c.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i }).ToList();
+        var pcs = c.Outcomes.GroupBy(o => o.Code.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().ProgramOutcomes, StringComparer.OrdinalIgnoreCase);
+        c.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i,
+            ProgramOutcomes = pcs.GetValueOrDefault(o.Code) }).ToList();
         return c;
     }
 

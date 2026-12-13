@@ -62,7 +62,8 @@ public class ReportService
         students = ReportAnalytics.WithOutcomeScores(exam, students, outcomes);
         var ranges = await ActiveRangesAsync();
         var classResult = ClassAnalysis.Analyze(scores, exam.Results.Count, ranges);
-        var ex = ExemplarPicker.Pick(present.Select(r => (r.StudentNo, r.FinalScore)).ToList());
+        var ex = ExemplarPicker.PickMany(present.Select(r => (r.StudentNo, r.FinalScore)).ToList(),
+            exam.ReportExemplarHigh, exam.ReportExemplarMid, exam.ReportExemplarLow);
         var codes = outcomeStats.Select(o => o.Code).ToHashSet();
 
         return new ReportDto(
@@ -81,7 +82,8 @@ public class ReportService
             exam.InstructorEvaluation,
             exam.Course.OutcomeThreshold ?? settings?.OutcomeThreshold ?? 60,
             settings?.AiEnabled ?? true,
-            classResult, new ExemplarsDto(ex.High, ex.Mid, ex.Low),
+            classResult, new ExemplarsDto(ex.High.FirstOrDefault(), ex.Mid.FirstOrDefault(), ex.Low.FirstOrDefault(),
+                ex.High, ex.Mid, ex.Low, exam.ReportExemplarHigh, exam.ReportExemplarMid, exam.ReportExemplarLow),
             ReportAnalytics.OutcomeExtras(exam, outcomeStats, booklets, present.Count),
             outcomes.Values.Where(o => !codes.Contains(o.Code)).OrderBy(o => o.Code).Select(o => new UnmeasuredOutcomeDto(o.Code, o.Description)).ToList());
     }

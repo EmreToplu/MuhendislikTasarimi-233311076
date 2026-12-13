@@ -81,6 +81,10 @@ public class AuditPresenter
         ["ReportSubmitted"] = "Rapor bölüm başkanlığına gönderildi",
         ["ReportRevisionRequested"] = "Rapordan revizyon istendi",
         ["ReportReturnedToDraft"] = "Rapor değişiklik nedeniyle taslağa döndü",
+        ["TermReportSubmitted"] = "Dönem değerlendirmesi raporu gönderildi",
+        ["TermReportRevisionRequested"] = "Dönem değerlendirmesi raporundan revizyon istendi",
+        ["TermReportReturnedToDraft"] = "Dönem değerlendirmesi raporu taslağa döndü",
+        ["ExemplarCountsChanged"] = "Örnek kâğıt sayıları değiştirildi",
         ["AiModelsChanged"] = "Yapay zekâ model sırası değiştirildi",
         // [YONETIM] yönetim paneli işlemleri
         ["SysAdminCreated"] = "Sistem yöneticisi eklendi",

@@ -42,6 +42,10 @@ public static class AuditActions
     public const string ReportSubmitted = "ReportSubmitted";
     public const string ReportRevisionRequested = "ReportRevisionRequested";
     public const string ReportReturnedToDraft = "ReportReturnedToDraft";
+    public const string TermReportSubmitted = "TermReportSubmitted";
+    public const string TermReportRevisionRequested = "TermReportRevisionRequested";
+    public const string TermReportReturnedToDraft = "TermReportReturnedToDraft";
+    public const string ExemplarCountsChanged = "ExemplarCountsChanged";
     public const string BackupCreated = "BackupCreated";
     public const string BackupUploaded = "BackupUploaded";
     public const string BackupRestored = "BackupRestored";

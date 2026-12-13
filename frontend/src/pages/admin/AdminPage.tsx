@@ -8,6 +8,7 @@ import OrganizationTab from "./OrganizationTab";
 import AuditTab from "./AuditTab";
 import ThresholdTab from "./ThresholdTab"; // [YZ] yalnızca başarı eşiği
 import FacultyReportTab from "./FacultyReportTab"; // [RAPOR2]
+import { DeanReportCenter } from "../../components/ReportCenter"; // [RAPOR]
 import { usePageTour } from "../../components/Tour";
 
 type Section = { id: string; title: string; icon: IconName; Component: () => JSX.Element | null };
@@ -15,7 +16,7 @@ const GROUPS: { title: string; items: Section[] }[] = [
   { title: "Fakülte", items: [
     { id: "bolum", title: "Bölümler", icon: "building", Component: OrganizationTab },
     { id: "donem", title: "Dönemler", icon: "calendar", Component: TermsTab },
-    { id: "raporlar", title: "Raporlar", icon: "chart", Component: FacultyReportTab }, // [RAPOR2] fakülte + bölüm raporları tek sayfada
+    { id: "raporlar", title: "Raporlar", icon: "chart", Component: () => <DeanReportCenter facultyReport={<FacultyReportTab />} /> }, // [RAPOR] sekmeli rapor merkezi
   ] },
   { title: "Değerlendirme", items: [
     { id: "not", title: "Notlandırma yönetmeliği", icon: "scale", Component: GradingTab },

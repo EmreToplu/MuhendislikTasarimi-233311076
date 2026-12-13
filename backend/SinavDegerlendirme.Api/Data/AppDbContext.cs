@@ -38,6 +38,7 @@ public class AppDbContext : DbContext
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<DepartmentCatalogCourse> DepartmentCatalogCourses => Set<DepartmentCatalogCourse>();
     public DbSet<DepartmentCatalogOutcome> DepartmentCatalogOutcomes => Set<DepartmentCatalogOutcome>();
+    public DbSet<DepartmentProgramOutcome> DepartmentProgramOutcomes => Set<DepartmentProgramOutcome>();
     public DbSet<AcademicTerm> AcademicTerms => Set<AcademicTerm>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     // [SINAV]

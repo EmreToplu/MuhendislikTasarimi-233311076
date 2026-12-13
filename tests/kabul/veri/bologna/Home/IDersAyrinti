@@ -11,7 +11,12 @@
   </tbody>
 </table>
 <table class="table table-striped table-bordered table-responsive table-condensed">
-  <thead><tr><th colspan="8">DERS ÖĞRENİM ÇIKTILARI VE PROGRAM ÇIKTILARI İLİŞKİLERİ</th></tr></thead>
-  <tbody><tr><td>PÇ 1</td><td></td></tr></tbody>
+  <thead><tr><th colspan="8">DERS &#214;ĞRENİM &#199;IKTILARI VE PROGRAM &#199;IKTILARI İLİŞKİLERİ</th></tr>
+    <tr><th></th><th><span title="Temel kavramları tanımlayabilme">DÖÇ 1</span></th><th><span title="Temel yöntemleri uygulayabilme">DÖÇ 2</span></th></tr></thead>
+  <tbody>
+    <tr><td><span title="Bilgi">PÇ 1</span></td><td><input type="checkbox" checked disabled /></td><td><input type="checkbox" disabled /></td></tr>
+    <tr><td><span title="Tasarım">PÇ 2</span></td><td><input type="checkbox" checked disabled /></td><td><input type="checkbox" checked disabled /></td></tr>
+    <tr><td><span title="Etik">PÇ 3</span></td><td><input type="checkbox" disabled /></td><td><input type="checkbox" disabled /></td></tr>
+  </tbody>
 </table>
 </div>

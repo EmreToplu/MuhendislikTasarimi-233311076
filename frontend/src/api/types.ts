@@ -365,6 +365,27 @@ export interface Report {
   canWrite?: boolean;
   /** [RAPOR] gönderim durumu ve bu kullanıcının yapabilecekleri */
   flow?: ReportFlow | null;
+  /** [RAPOR] kritik anomaliler; görüntüleyen (içerik buna göre kırpılır) */
+  anomalies?: ReportAnomaly[] | null;
+  viewer?: ReportViewer;
+}
+
+/** [RAPOR] Writer: dersi verenler (tam); DepartmentHead: öğrenci listesi yok, madde analizi özet; Dean: özet. */
+export type ReportViewer = "Writer" | "DepartmentHead" | "Dean";
+export interface ReportAnomaly { level: "Kritik" | "Uyarı"; code: string; message: string }
+
+/** [RAPOR] Dönem değerlendirmesi raporunun gönderim durumu ve sınav raporu rozetleri. */
+export interface TermFlow {
+  status: ReportStatus;
+  submittedAt?: string | null;
+  submittedBy?: string | null;
+  reviewNote?: string | null;
+  reviewedAt?: string | null;
+  reviewedBy?: string | null;
+  canSubmit: boolean;
+  canRequestRevision: boolean;
+  blockReason?: string | null;
+  exams: { id: number; type: ExamType; sequence: number; title?: string | null; completedStep: number; status: ReportStatus; submittedAt?: string | null }[];
 }
 
 export interface GradeRange { letter: string; min: number; max: number; description: string; coefficient: number }

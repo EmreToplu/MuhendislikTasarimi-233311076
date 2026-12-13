@@ -53,10 +53,12 @@ public static class CourseOutcomeSync
         if (cc == null) return;
         var active = await db.LearningOutcomes.Where(o => o.CourseCode == course.Code && o.IsActive).OrderBy(o => o.Code).ToListAsync();
         var contrib = cc.Outcomes.GroupBy(o => o.Code.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Contribution, StringComparer.OrdinalIgnoreCase);
+        var pcs = cc.Outcomes.GroupBy(o => o.Code.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().ProgramOutcomes, StringComparer.OrdinalIgnoreCase);
         db.DepartmentCatalogOutcomes.RemoveRange(cc.Outcomes);
         cc.Outcomes = active.Select((o, i) => new DepartmentCatalogOutcome
         {
             Code = o.Code, Description = o.Description, Contribution = contrib.GetValueOrDefault(o.Code.Trim()) ?? "", SortOrder = i,
+            ProgramOutcomes = pcs.GetValueOrDefault(o.Code.Trim()),
         }).ToList();
         cc.IsEdited = true;
         await db.SaveChangesAsync();

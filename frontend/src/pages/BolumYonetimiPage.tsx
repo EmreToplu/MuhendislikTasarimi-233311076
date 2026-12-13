@@ -13,13 +13,14 @@ import { semesterLabel } from "../lib/labels";
 import { SideNav, useSideNavSelection, type SideNavGroup } from "../components/SideNav";
 import AuditTab from "./admin/AuditTab"; // [KAYIT]
 import NewDeptCourseModal from "./admin/NewDeptCourseModal";
+import { HeadReportCenter } from "../components/ReportCenter"; // [RAPOR]
 import type { Semester } from "../api/types";
 
 const IDS = ["dersler", "hesaplar", "raporlar", "kayitlar", "sifre", "bologna"];
 const TITLES: Record<string, string> = {
   dersler: "Dersler",
   hesaplar: "Öğretim Elemanları",
-  raporlar: "Bölüm raporları",
+  raporlar: "Raporlar",
   kayitlar: "İşlem kayıtları",
   sifre: "Şifre talepleri",
   bologna: "Dersleri Güncelle",
@@ -107,7 +108,7 @@ export default function BolumYonetimiPage() {
           semester={semester ? (semester as Semester) : null} onClose={() => setNewOpen(false)} />
       )}
       {sel === "hesaplar" && <UsersTab />}
-      {sel === "raporlar" && <DepartmentPage embedded />}
+      {sel === "raporlar" && <HeadReportCenter comparison={<DepartmentPage embedded />} />}
       {sel === "kayitlar" && <AuditTab scope="head" />}
       {sel === "sifre" && <PasswordRequestsTab />}
       {sel === "bologna" && <DepartmentCatalogSection />}

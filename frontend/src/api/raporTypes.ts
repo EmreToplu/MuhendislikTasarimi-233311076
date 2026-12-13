@@ -41,7 +41,12 @@ export interface ClassAnalysis {
   letters: LetterBand[];
 }
 
-export interface Exemplars { high: string | null; mid: string | null; low: string | null }
+export interface Exemplars {
+  high: string | null; mid: string | null; low: string | null;
+  /** [RAPOR] her gruptan seçilen bütün öğrenciler ve öğretim elemanının seçtiği sayılar (0-5) */
+  highList?: string[] | null; midList?: string[] | null; lowList?: string[] | null;
+  highCount?: number; midCount?: number; lowCount?: number;
+}
 export interface OutcomeExtra { code: string; questionCount: number; totalPoints: number; studentCount: number; status: string }
 export interface UnmeasuredOutcome { code: string; description: string }
 export interface StudentOutcomeScore { code: string; earned: number; max: number; rate: number }

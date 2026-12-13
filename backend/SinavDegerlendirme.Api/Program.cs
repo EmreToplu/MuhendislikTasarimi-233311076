@@ -149,6 +149,7 @@ builder.Services.AddScoped<SinavDegerlendirme.Api.Services.Reports.ReportExportS
 builder.Services.AddScoped<ImprovementService>();
 builder.Services.AddScoped<TermReportService>(); // [RAPOR2]
 builder.Services.AddScoped<OrgReportService>();   // [RAPOR2]
+builder.Services.AddScoped<ReportCenterService>();   // [RAPOR] başkan/dekan rapor merkezi
 builder.Services.AddScoped<ReportFlowService>();  // [RAPOR] gönderim akışı
 builder.Services.AddScoped<OpticalLayoutService>();   // [YONETIM]
 

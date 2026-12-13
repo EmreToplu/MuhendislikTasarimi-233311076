@@ -164,8 +164,12 @@ public static class ReportBuilders
         var doc = new ReportDocument { Header = header, Landscape = true, FileName = "Sinav_Raporu" };
         var overview = new List<ReportBlock> { Summary(r) };
         doc.Add("Sınıf geneli analiz", overview.Concat(LetterBlocks(r)).ToArray());
-        doc.Add("Puan dağılımı", new BarChartBlock("Öğrencilerin puan aralıklarına dağılımı",
-            r.Histogram.Select(h => new BarItem(h.Label, h.Count, h.Count.ToString())).ToList(), Math.Max(1, r.Histogram.Max(h => h.Count))));
+        if (r.Histogram.Count > 0)
+            doc.Add("Puan dağılımı", new BarChartBlock("Öğrencilerin puan aralıklarına dağılımı",
+                r.Histogram.Select(h => new BarItem(h.Label, h.Count, h.Count.ToString())).ToList(), Math.Max(1, r.Histogram.Max(h => h.Count))));
+        if (r.Anomalies is { Count: > 0 } an)
+            doc.Add("Kritik anomali uyarıları", new TableBlock(null, new[] { "Düzey", "Uyarı" },
+                an.Select(a => new Cell[] { a.Level, a.Message }).ToList(), new[] { false, false }));
 
         var qs = new List<ReportBlock>();
         foreach (var (title, st) in Sets(r))
@@ -173,7 +177,9 @@ public static class ReportBuilders
         qs.Add(new ParagraphBlock("p: güçlük indeksi (doğru oranı; açık uçluda ortalama/maksimum). D: ayırt edicilik (üst %27 − alt %27). " +
             "r_pbis: madde-toplam korelasyonu. Katılan öğrenci sayısı 20'nin altındaysa \"Yetersiz veri\"; iptal sorular analiz dışıdır. " +
             "p: ≥0,80 çok kolay, 0,60–0,79 kolay, 0,40–0,59 orta, 0,20–0,39 zor, <0,20 çok zor. D: ≥0,40 çok iyi, 0,30–0,39 iyi, 0,20–0,29 düzeltilmeli, <0,20 zayıf.", Muted: true));
-        doc.Add("Soru bazlı analiz", qs.ToArray());
+        if (r.Viewer == "DepartmentHead")
+            qs.Insert(0, new ParagraphBlock("Bölüm başkanlığı özeti: yalnızca madde analizinde sorunlu görünen sorular listelenir.", Muted: true));
+        if (r.Booklets.Count > 0) doc.Add("Soru bazlı analiz", qs.ToArray());
 
         var oc = OutcomeBlocks(r).ToArray();
         if (oc.Length > 0) doc.Add("Öğrenme çıktısı başarısı", oc);
@@ -220,7 +226,13 @@ public static class ReportBuilders
         if (r.Exemplars is { } ex && (ex.High != null || ex.Mid != null || ex.Low != null))
         {
             var rows = new List<Cell[]>();
-            foreach (var (label, no) in new[] { ("Yüksek başarı (üst %27 medyanına en yakın)", ex.High), ("Orta başarı (sınıf medyanına en yakın)", ex.Mid), ("Düşük başarı (alt %27 medyanına en yakın)", ex.Low) })
+            var groups = new (string Label, List<string> Nos)[]
+            {
+                ("Yüksek başarı (üst %27 medyanına en yakın)", ex.HighList ?? (ex.High != null ? new() { ex.High } : new())),
+                ("Orta başarı (sınıf medyanına en yakın)", ex.MidList ?? (ex.Mid != null ? new() { ex.Mid } : new())),
+                ("Düşük başarı (alt %27 medyanına en yakın)", ex.LowList ?? (ex.Low != null ? new() { ex.Low } : new())),
+            };
+            foreach (var (label, no) in groups.SelectMany(g => g.Nos.Select(n => (g.Label, (string?)n))))
             {
                 if (no == null || !byNo.TryGetValue(no, out var s)) continue;
                 var row = new List<Cell> { label, Who(no), F.Num(s.FinalScore), $"{s.Correct} / {s.Wrong} / {s.Blank}" };

@@ -152,4 +152,49 @@ public class BolognaCatalogTests
         Assert.Equal("D.Ö.Ç.6", o[5].Code);
         Assert.Equal("Türev uygulamaları ile grafik çizimi yapabilme", o[5].Description);
     }
+
+    private const string RelationSnippet = """
+        <table><thead><tr><th colspan="8"> DERS ÖĞRENİM ÇIKTILARI </th></tr><tr><th>NO</th><th>ÖĞRENİM ÇIKTI</th><th>KATKISI</th></tr></thead>
+          <tbody><tr><td>D.Ö.Ç.1</td><td>Bir</td><td>İyi</td></tr><tr><td>D.Ö.Ç.2</td><td>İki</td><td></td></tr><tr><td>D.Ö.Ç.3</td><td>Üç</td><td></td></tr></tbody></table>
+        <table><thead><tr><th colspan="8">DERS &#214;ĞRENİM &#199;IKTILARI VE PROGRAM &#199;IKTILARI İLİŞKİLERİ</th></tr>
+          <tr><th></th><th><span>DÖÇ 1</span></th><th><span>DÖÇ 2</span></th><th><span>DÖÇ 3</span></th></tr></thead>
+          <tbody>
+            <tr><td><span title="x">PÇ 1</span></td><td><input type="checkbox" checked name="CheckGelen" value="1-1" disabled /></td><td><input type="checkbox" disabled /></td><td><input type="checkbox" disabled /></td></tr>
+            <tr><td><span>PÇ 2</span></td><td><input type="checkbox" checked disabled /></td><td><input type="checkbox" checked disabled /></td><td><input type="checkbox" disabled /></td></tr>
+            <tr><td><span>PÇ 10</span></td><td><input type="checkbox" disabled /></td><td><input type="checkbox" checked disabled /></td><td><input type="checkbox" disabled /></td></tr>
+          </tbody></table>
+        """;
+
+    [Fact]
+    public void Döç_pç_ilişki_tablosundaki_işaretli_kutular_okunur()
+    {
+        var o = BolognaCatalogParser.ParseOutcomes(RelationSnippet);
+        Assert.Equal(3, o.Count);
+        Assert.Equal("1,2", o[0].Pc);
+        Assert.Equal("2,10", o[1].Pc);
+        Assert.Null(o[2].Pc);
+        Assert.Null(BolognaCatalogParser.ParseOutcomes(DetailSnippet)[0].Pc);
+    }
+
+    [Fact]
+    public void Program_çıktıları_sayfası_okunur()
+    {
+        const string html = """
+            <table class="table" id="dynamic-tablePc"><thead><tr><th>NO</th><th>PROGRAM &#199;IKTILARI</th></tr></thead>
+              <tbody><tr><td>P.&#199;. 1</td><td>Matematik bilgisini   kullanabilir.</td></tr><tr><td>P.Ç. 11</td><td>Etik davranır.</td></tr>
+              <tr><td></td><td>boş</td></tr></tbody></table>
+            """;
+        var p = BolognaCatalogParser.ParseProgramOutcomes(html);
+        Assert.Equal(2, p.Count);
+        Assert.Equal(new ProgramOutcomeRow(1, "P.Ç. 1", "Matematik bilgisini kullanabilir."), p[0]);
+        Assert.Equal(11, p[1].No);
+        Assert.Empty(BolognaCatalogParser.ParseProgramOutcomes("<table><thead><tr><th>Başka</th></tr></thead></table>"));
+    }
+
+    [Fact]
+    public void Program_çıktıları_adresi_dersler_adresinden_kurulur()
+    {
+        var u = BolognaCatalogParser.ProgramOutcomesUri(new Uri("https://bologna.selcuk.edu.tr/tr/Dersler/fen-matematik-lisans"));
+        Assert.Equal("https://bologna.selcuk.edu.tr/tr/ProgramCikti/fen-matematik-lisans", u.ToString());
+    }
 }

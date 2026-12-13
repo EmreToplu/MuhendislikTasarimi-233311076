@@ -19,7 +19,7 @@ public record TermSummaryDto(int Total, int Graded, double? Average, int? Min, i
 public record TermReportDto(int CourseId, string CourseCode, string CourseName, string AcademicYear, Semester Semester,
     string Department, string Instructors, DateTime ReportDate, TermDto Term, TermSummaryDto Summary,
     List<TermOutcomeDto> Outcomes, double OutcomeThreshold, bool OutcomesFromSnapshot, int CompletedExamCount, int ExamCount,
-    ComparisonDto Comparison);
+    ComparisonDto Comparison, string Viewer = "Writer", TermFlowDto? Flow = null);
 
 // ---------------------------------------------------------------- dönemler arası karşılaştırma
 public record ComparisonLetterDto(string Letter, int Count, double Rate, bool Failing);

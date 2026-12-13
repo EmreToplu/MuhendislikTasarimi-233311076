@@ -79,7 +79,14 @@ public static class Rapor2Builders
         doc.Add("Değerlendirme planı", planBlocks.ToArray());
 
         // 3) harf dağılımı
-        var dist = Rapor2Logic.LetterDistribution(t.Rows, TermReportService.ToRanges(t.Ranges));
+        // [RAPOR] Başkan/dekan bakışında öğrenci satırları gelmez; dağılım harf sayılarından kurulur
+        var dist = t.Rows.Count > 0 || t.LetterCounts.Count == 0
+            ? Rapor2Logic.LetterDistribution(t.Rows, TermReportService.ToRanges(t.Ranges))
+            : t.Ranges.OrderByDescending(x => x.Min).Select(x =>
+            {
+                int n = t.LetterCounts.FirstOrDefault(l => l.Letter == x.Letter)?.Count ?? 0;
+                return (Letter: x.Letter, Count: n, Rate: s.Graded == 0 ? 0.0 : Math.Round(100.0 * n / s.Graded, 1, MidpointRounding.AwayFromZero), Failing: x.Coefficient <= 0);
+            }).ToList();
         var rangeByLetter = t.Ranges.ToDictionary(x => x.Letter);
         doc.Add("Harf notu dağılımı",
             new TableBlock(null, new[] { "Harf", "Puan aralığı", "Durum", "Öğrenci", "Oran" },
@@ -110,12 +117,14 @@ public static class Rapor2Builders
             return row.ToArray();
         }).ToList();
         int firstNum = 2;
-        doc.Add("Birleşik sonuçlar", new TableBlock("Dersin değerlendirme planına göre birleşik sonuçlar (G: sınava girmedi)", cols.ToArray(), rows,
+        if (r.Viewer == "Writer") doc.Add("Birleşik sonuçlar", new TableBlock("Dersin değerlendirme planına göre birleşik sonuçlar (G: sınava girmedi)", cols.ToArray(), rows,
             cols.Select((_, i) => i >= firstNum && i < cols.Count - 2).ToArray()));
 
         // 5) dönem sonu çıktı başarısı
         var ocBlocks = new List<ReportBlock>();
-        if (r.Outcomes.Count == 0)
+        if (r.Viewer == "Dean")
+            ocBlocks.Add(new ParagraphBlock("Ders öğrenme çıktısı ayrıntısı dekanlık bakışında gösterilmez; özet fakülte raporundadır.", Muted: true));
+        else if (r.Outcomes.Count == 0)
             ocBlocks.Add(new ParagraphBlock("Bu ders için tanımlı öğrenme çıktısı ya da çıktı eşleştirmesi bulunmamaktadır.", Muted: true));
         else
         {

@@ -84,6 +84,15 @@ public class Course
     public double? OutcomeThreshold { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    // [RAPOR] Dönem değerlendirmesi raporunun gönderim akışı. Sınav raporlarının hepsi gönderildikten sonra gönderilebilir;
+    // gönderilmeden bölüm başkanlığı/dekanlık dönem notlarını ve dönem raporunu görmez (bkz. Logic/ReportFlow.cs).
+    public ReportStatus TermReportStatus { get; set; } = ReportStatus.Draft;
+    public DateTime? TermReportSubmittedAt { get; set; }
+    public int? TermReportSubmittedByUserId { get; set; }
+    public string? TermReportReviewNote { get; set; }
+    public DateTime? TermReportReviewedAt { get; set; }
+    public int? TermReportReviewedByUserId { get; set; }
+
     public List<CourseInstructor> Instructors { get; set; } = new();
     public List<Exam> Exams { get; set; } = new();
 }
@@ -231,6 +240,10 @@ public class Exam
     public string? ReportReviewNote { get; set; }
     public DateTime? ReportReviewedAt { get; set; }
     public int? ReportReviewedByUserId { get; set; }
+    // [RAPOR] Örnek kâğıt sayıları (yüksek / orta / düşük başarı grubundan, 0-5). 0 olan grup raporda gösterilmez.
+    public int ReportExemplarHigh { get; set; } = 1;
+    public int ReportExemplarMid { get; set; } = 1;
+    public int ReportExemplarLow { get; set; } = 1;
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

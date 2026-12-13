@@ -7,7 +7,12 @@ namespace SinavDegerlendirme.Api.Logic;
 public record CatalogCourseRow(string Code, string Name, int CurriculumSemester, double Ects, string CourseType, string Coordinator, string? BolognaId = null);
 
 /// <summary>[ROLLER] Bologna ders ayrıntısındaki "DERS ÖĞRENİM ÇIKTILARI" satırı.</summary>
-public record CatalogOutcomeRow(string Code, string Description, string Contribution);
+/// <param name="Pc">İlişkili program çıktısı numaraları, virgülle ("1,2,10"); ders ayrıntısındaki "DERS ÖĞRENİM ÇIKTILARI VE PROGRAM
+/// ÇIKTILARI İLİŞKİLERİ" tablosundan. İlişki yoksa ya da tablo yoksa null.</param>
+public record CatalogOutcomeRow(string Code, string Description, string Contribution, string? Pc = null);
+
+/// <summary>Programın bir çıktısı (Bologna "Program Çıktıları" sayfası): numara, kod ("P.Ç. 1") ve açıklama.</summary>
+public record ProgramOutcomeRow(int No, string Code, string Description);
 
 /// <summary>
 /// [ROLLER] Bologna "Dersler" sayfasının HTML'ini ayrıştırır. Sayfa her dönem için bir tablo üretir: başlık hücresi "Dönem N",
@@ -66,6 +71,81 @@ public static class BolognaCatalogParser
                 var desc = Normalize(td[1].InnerText);
                 if (code.Length == 0 || desc.Length == 0) continue;
                 list.Add(new CatalogOutcomeRow(code, desc, td.Count > 2 ? Normalize(td[2].InnerText) : ""));
+            }
+            break;
+        }
+        // DÖÇ ↔ PÇ ilişkisi: satırlar "PÇ n", sütunlar "DÖÇ m"; işaretli kutu ilişki var demek
+        var map = ParseOutcomeProgramMap(doc);
+        for (var i = 0; i < list.Count; i++)
+            if (map.TryGetValue(i + 1, out var pcs) && pcs.Count > 0)
+                list[i] = list[i] with { Pc = string.Join(",", pcs.OrderBy(x => x)) };
+        return list;
+    }
+
+    private static readonly Regex NumRx = new(@"(\d+)\s*$", RegexOptions.Compiled);
+
+    /// <summary>DÖÇ sırası (1'den) → ilişkili PÇ numaraları.</summary>
+    private static Dictionary<int, List<int>> ParseOutcomeProgramMap(HtmlDocument doc)
+    {
+        var result = new Dictionary<int, List<int>>();
+        foreach (var table in doc.DocumentNode.SelectNodes("//table") ?? Enumerable.Empty<HtmlNode>())
+        {
+            var upper = Normalize(table.SelectSingleNode(".//thead//th")?.InnerText ?? "").ToUpper(new System.Globalization.CultureInfo("tr-TR"));
+            if (!upper.Contains("PROGRAM ÇIKTILARI") || !upper.Contains("İLİŞKİ")) continue;
+            var headRows = table.SelectNodes(".//thead/tr");
+            if (headRows == null || headRows.Count < 2) break;
+            var cols = new List<int>();   // sütun sırası → DÖÇ numarası
+            var ths = headRows[1].SelectNodes("./th")?.Skip(1).ToList() ?? new();
+            for (var j = 0; j < ths.Count; j++)
+            {
+                var m = NumRx.Match(Normalize(ths[j].InnerText));
+                cols.Add(m.Success ? int.Parse(m.Groups[1].Value) : j + 1);
+            }
+            foreach (var tr in table.SelectNodes(".//tbody/tr") ?? Enumerable.Empty<HtmlNode>())
+            {
+                var td = tr.SelectNodes("./td");
+                if (td == null || td.Count < 2) continue;
+                var pm = NumRx.Match(Normalize(td[0].InnerText));
+                if (!pm.Success) continue;
+                var pc = int.Parse(pm.Groups[1].Value);
+                for (var j = 1; j < td.Count && j - 1 < cols.Count; j++)
+                {
+                    var box = td[j].SelectSingleNode(".//input");
+                    if (box == null || box.Attributes["checked"] == null) continue;
+                    var doc_ = cols[j - 1];
+                    if (!result.TryGetValue(doc_, out var l)) result[doc_] = l = new List<int>();
+                    if (!l.Contains(pc)) l.Add(pc);
+                }
+            }
+            break;
+        }
+        return result;
+    }
+
+    /// <summary>Programın "Program Çıktıları" sayfası adresi: Dersler adresindeki "/Dersler/" yerine "/ProgramCikti/".</summary>
+    public static Uri ProgramOutcomesUri(Uri dersler) =>
+        new(Regex.Replace(dersler.ToString(), "/Dersler/", "/ProgramCikti/", RegexOptions.IgnoreCase));
+
+    /// <summary>"Program Çıktıları" sayfasındaki tablo: NO ("P.Ç. 1") ve açıklama.</summary>
+    public static List<ProgramOutcomeRow> ParseProgramOutcomes(string html)
+    {
+        var doc = new HtmlDocument();
+        doc.LoadHtml(html);
+        var list = new List<ProgramOutcomeRow>();
+        foreach (var table in doc.DocumentNode.SelectNodes("//table") ?? Enumerable.Empty<HtmlNode>())
+        {
+            var head = string.Join(" ", (table.SelectNodes(".//thead//th") ?? Enumerable.Empty<HtmlNode>()).Select(t => Normalize(t.InnerText)))
+                .ToUpper(new System.Globalization.CultureInfo("tr-TR"));
+            if (!head.Contains("PROGRAM ÇIKTILARI") || head.Contains("İLİŞKİ")) continue;
+            foreach (var tr in table.SelectNodes(".//tbody/tr") ?? Enumerable.Empty<HtmlNode>())
+            {
+                var td = tr.SelectNodes("./td");
+                if (td == null || td.Count < 2) continue;
+                var code = Normalize(td[0].InnerText);
+                var m = NumRx.Match(code);
+                var desc = Normalize(td[1].InnerText);
+                if (!m.Success || desc.Length == 0) continue;
+                list.Add(new ProgramOutcomeRow(int.Parse(m.Groups[1].Value), code, desc));
             }
             break;
         }

@@ -30,9 +30,8 @@ export const TOURS: Record<string, Tour> = {
     { target: "donem-tablo", title: "Bölümlerin durumu", text: "Kapalı ya da arşivlenmiş dönemde not girilemez." },
   ] },
   "dekanlik.raporlar": { title: "Raporlar", steps: [
-    { target: "rapor-filtre", title: "Dönem ve indirme", text: "Yıl ve dönem seçin, fakülte raporunu indirin." },
-    { target: "rapor-ozet", title: "Fakülte özeti", text: "Ders, öğrenci ve başarı sayılarının özeti." },
-    { target: "rapor-bolumler", title: "Bölümler", text: "Bölüme tıklayınca dersleri açılır. Bölüm raporu da buradan indirilir." },
+    { target: "rapor-sekmeler", title: "Rapor türleri", text: "Gelen raporlar, bölüm karşılaştırma, PÇ özeti, darboğaz dersler, süreç takvimi, uyarılar ve fakülte raporu." },
+    { target: "rapor-suzgec", title: "Bölüm ve dönem", text: "Bölümü, akademik yılı ve dönemi seçin. Yalnızca gönderilmiş raporlar hesaba katılır." },
   ] },
   "dekanlik.not": { title: "Notlandırma yönetmeliği", steps: [
     { target: "not-agirlik", title: "Sınav ağırlıkları", text: "Vize, final ve bütünlemenin dönem notundaki payını belirleyin." },
@@ -60,10 +59,9 @@ export const TOURS: Record<string, Tour> = {
     { target: "kullanici-ekle", title: "Yeni hesap", text: "Öğretim elemanı ya da asistan için hesap açın." },
     { target: "kullanici-tablo", title: "Hesaplar", text: "Hesapları düzenleyin, ders atayın, geçici şifreyi görün." },
   ] },
-  "bolum.raporlar": { title: "Bölüm raporları", steps: [
-    { target: "bolum-rapor-yil", title: "Akademik yıl", text: "Raporun yılını seçin." },
-    { target: "ders-tablo", title: "Dersler", text: "Bölümdeki derslerin sınav durumu." },
-    { target: "bolum-rapor", title: "Bölüm raporu", text: "Bölümün başarı özeti. Rapor buradan indirilir." },
+  "bolum.raporlar": { title: "Raporlar", steps: [
+    { target: "rapor-sekmeler", title: "Rapor türleri", text: "Gelen raporlar, ders ve dönem karşılaştırması, MÜDEK kanıt dosyası, tutarlılık, müfredat önerileri ve uyarılar." },
+    { target: "rapor-suzgec", title: "Dönem", text: "Akademik yılı ve dönemi seçin. Yalnızca öğretim elemanlarının gönderdiği raporlar hesaba katılır." },
   ] },
   "bolum.kayitlar": { title: "İşlem kayıtları", steps: [{ target: "menu-kayitlar", title: "İşlem kayıtları", text: "Bölümünüzdeki kullanıcı ve derslerin işlem kayıtları." }, ...AUDIT_STEPS("Bölümünüzdeki")] },
   "bolum.sifre": { title: "Şifre talepleri", steps: [

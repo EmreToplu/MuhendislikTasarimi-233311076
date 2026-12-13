@@ -49,6 +49,7 @@ public class BolognaImportJobs
     {
         public BolognaProgram Program = null!;
         public string Name = "";
+        public List<ProgramOutcomeRow>? ProgramOutcomes;   // 1. aşama: "Program Çıktıları" sayfası (okunamazsa null)
         public CatalogFetchResult? Fetched;          // 1. aşama: Courses dolu; Outcomes/OutcomeFailures 2. aşamada dolar (job kilidiyle)
         public string? Error;
         public int? DepartmentId;
@@ -249,7 +250,8 @@ public class BolognaImportJobs
                 await gate.WaitAsync();
                 try
                 {
-                    var (_, rows) = await catalog.FetchCoursesAsync(p.Program.DerslerUrl);
+                    var (pu, rows) = await catalog.FetchCoursesAsync(p.Program.DerslerUrl);
+                    p.ProgramOutcomes = await catalog.FetchProgramOutcomesAsync(pu);
                     p.Fetched = new CatalogFetchResult(rows, new(StringComparer.OrdinalIgnoreCase), new());
                     lock (job) job.CoursesTotal += rows.Count;
                 }
@@ -534,6 +536,8 @@ public class BolognaImportJobs
                     dept.ProgramType = p.Program.ProgramType;
                     dept.BolognaSyncedAt = now;
                     await db.SaveChangesAsync();
+                    await BolognaCatalogService.WriteProgramOutcomesAsync(db, dept.Id, p.ProgramOutcomes);
+                    await db.SaveChangesAsync();
 
                     var decisions = req.MissingCourses != null && req.MissingCourses.TryGetValue(p.Program.DerslerUrl, out var d) ? d : new();
                     var keepMissing = p.Missing.Where(m => !decisions.TryGetValue(m.Code, out var v) || v != "delete").Select(m => m.Code).ToList();
@@ -548,7 +552,7 @@ public class BolognaImportJobs
                             .Where(c => c.DepartmentId == dept.Id && !keep.Contains(c.Code)).ToListAsync())
                         .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(g => g.Key, g => g.First().Outcomes.OrderBy(o => o.SortOrder)
-                            .Select(o => new CatalogOutcomeRow(o.Code, o.Description, o.Contribution)).ToList(), StringComparer.OrdinalIgnoreCase);
+                            .Select(o => new CatalogOutcomeRow(o.Code, o.Description, o.Contribution, o.ProgramOutcomes)).ToList(), StringComparer.OrdinalIgnoreCase);
                     await db.DepartmentCatalogCourses.Where(c => c.DepartmentId == dept.Id && !keep.Contains(c.Code)).ExecuteDeleteAsync();
                     foreach (var r in p.Fetched!.Courses.Where(r => !keep.Contains(r.Code)))
                     {
@@ -558,7 +562,7 @@ public class BolognaImportJobs
                             CourseType = r.CourseType, Coordinator = r.Coordinator, SyncedAt = now, BolognaId = r.BolognaId,
                         };
                         if (snapshot.TryGetValue(r.Code, out var outs) || oldOutcomes.TryGetValue(r.Code, out outs))
-                            course.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i }).ToList();
+                            course.Outcomes = outs.Select((o, i) => new DepartmentCatalogOutcome { Code = o.Code, Description = o.Description, Contribution = o.Contribution, SortOrder = i, ProgramOutcomes = o.Pc }).ToList();
                         db.DepartmentCatalogCourses.Add(course);
                         courses++;
                     }

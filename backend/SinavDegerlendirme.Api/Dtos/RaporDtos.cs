@@ -19,7 +19,10 @@ public record ItemStatDto(int QuestionNo, int Participants, double CorrectRate, 
 public record OpenDistDto(int QuestionNo, double Mean, double StdDev, int Zero, int Partial, int Full, int[] Histogram);
 
 /// <summary>Örnek kâğıtlar: öğrenci numaraları (ekranda yetkili kullanıcıya açık; dışa aktarmada gizlenir).</summary>
-public record ExemplarsDto(string? High, string? Mid, string? Low);
+/// <summary>Örnek kâğıtlar. High/Mid/Low: grubun ilk öğrencisi (eski alan); *List: seçilen bütün öğrenciler; *Count: öğretim elemanının seçtiği sayı.</summary>
+public record ExemplarsDto(string? High, string? Mid, string? Low, List<string>? HighList = null, List<string>? MidList = null,
+    List<string>? LowList = null, int HighCount = 1, int MidCount = 1, int LowCount = 1);
+public record ExemplarCountsRequest(int High, int Mid, int Low);
 
 /// <summary>Çıktıyı ölçen soru sayısı, toplam puan ve ilişkili öğrenci sayısı. Status: "Ölçüldü" / "Yetersiz veri".</summary>
 public record OutcomeExtraDto(string Code, int QuestionCount, double TotalPoints, int StudentCount, string Status);

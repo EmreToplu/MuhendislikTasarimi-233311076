@@ -160,12 +160,19 @@ public record ReportDto(ExamDto Exam, ScoreSummary Summary, int AbsentCount, Lis
     List<OutcomeExtraDto>? OutcomeExtras = null, List<UnmeasuredOutcomeDto>? Unmeasured = null,
     // [RAPOR2] Kullanıcı bu derse yazabiliyor mu (sorumlu/asistan)? Salt-okuma (bölüm başkanı, dekanlık) için false; analiz ve öneri düğmeleri gizlenir.
     bool CanWrite = true,
-    ReportFlowDto? Flow = null);   // [RAPOR] gönderim durumu ve bu kullanıcının yapabilecekleri
+    ReportFlowDto? Flow = null,   // [RAPOR] gönderim durumu ve bu kullanıcının yapabilecekleri
+    // [RAPOR] kritik anomaliler ve görüntüleyen (Writer | DepartmentHead | Dean; içerik buna göre kırpılır, bkz. Logic/ReportAccess.cs)
+    List<ReportAnomalyDto>? Anomalies = null, string Viewer = "Writer");
 
 /// <summary>[RAPOR] Sınav raporunun gönderim durumu. CanSubmit: sorumlu için gönder / düzeltip yeniden gönder; CanRequestRevision: başkan/dekan için.</summary>
 public record ReportFlowDto(ReportStatus Status, DateTime? SubmittedAt, string? SubmittedBy, string? ReviewNote, DateTime? ReviewedAt,
     string? ReviewedBy, bool CanSubmit, bool CanRequestRevision);
 public record ReportFlowRequest(string? Note);
+/// <summary>[RAPOR] Dönem değerlendirmesi raporunun gönderim durumu. Exams: dersin sınavları ve rapor durumları (kart rozetleri);
+/// BlockReason: neden henüz gönderilemiyor (sınav raporları gönderilmedi vb.).</summary>
+public record TermFlowDto(ReportStatus Status, DateTime? SubmittedAt, string? SubmittedBy, string? ReviewNote, DateTime? ReviewedAt,
+    string? ReviewedBy, bool CanSubmit, bool CanRequestRevision, string? BlockReason, List<ExamFlowItemDto> Exams);
+public record ExamFlowItemDto(int Id, ExamType Type, int Sequence, string? Title, int CompletedStep, ReportStatus Status, DateTime? SubmittedAt);
 
 /// <summary>Yapay zekâ sınav analizi. Stale: analizden sonra sınav verisi değişti. Edited: öğretim üyesi metni düzenledi.</summary>
 public record ExamAnalysisDto(string Summary, string Action, DateTime GeneratedAt, bool Stale, bool Edited,

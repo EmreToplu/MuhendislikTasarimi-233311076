@@ -102,13 +102,13 @@ public class TermService
     }
 
     /// <summary>[RAPOR] Başkan/dekan bakışında dönem notları, tamamlanmış tüm sınavların raporu gönderilmeden hesaplanmaz.</summary>
-    public const string UnreleasedReason = "Dönem notları, tamamlanmış tüm sınavların raporları öğretim elemanı tarafından bölüm başkanlığına gönderildikten sonra görüntülenir.";
+    public const string UnreleasedReason = "Dönem değerlendirmesi, öğretim elemanı sınav raporlarını ve ardından dönem değerlendirmesi raporunu gönderdikten sonra görüntülenir.";
 
     /// <summary>reviewerView: başkan/dekan bakışı (dersi vermeyen). Öğretim elemanının bakışı değişmez.</summary>
     public async Task<TermDto> BuildAsync(Course course, bool reviewerView = false)
     {
         var exams = await _db.Exams.Include(e => e.Results).Where(e => e.CourseId == course.Id).ToListAsync();
-        if (reviewerView && exams.Any(e => e.CompletedStep >= 5 && !ReportFlow.IsReleased(e.ReportStatus)))
+        if (reviewerView && (!ReportFlow.TermReleased(course.TermReportStatus) || exams.Any(e => e.CompletedStep >= 5 && !ReportFlow.IsReleased(e.ReportStatus))))
             return new TermDto(false, UnreleasedReason, 0, 0, default, false, new(), new(), new());
         var snap = await LatestSnapshotAsync(course.Id);
         var plan = snap == null ? null : TermSnapshots.DeserializePlan(snap.PlanJson);

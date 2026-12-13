@@ -130,7 +130,7 @@ Kısaltmalar (kontrol yeri):
 ## ReportExportController `api`
 | Uç | Kim | Kontrol | Önce? |
 |---|---|---|---|
-| GET exams/{id}/report.pdf/docx, students-report.*, outcomes-report.* | raporu görebilen | Oku (taslak rapor başkan/dekana kapalı) | evet |
+| GET exams/{id}/report.pdf/docx, students-report.*, outcomes-report.* | raporu görebilen | Oku (taslak rapor başkan/dekana kapalı); students-report yalnızca dersi verenlere, outcomes-report dekana kapalı; sınav raporu rol bazlı kırpılır (`ReportAccess`) **(eklendi)** | evet |
 | GET courses/{id}/improvement-report.*, GET courses/{id}/improvement | dersi görebilen | Oku; yalnızca bu derse ait kayıtlar listelenir (`ImprovementAccessRules`) **(düzeltildi)** | evet |
 | POST/PUT/DELETE courses/{id}/improvement… | sorumlu/asistan | Yaz + T **(eklendi)**; kayıt `CourseId == route id` ile aranır (başka dersin kaydı 404); `CourseId` boş eski kayıt: kod+yıl+dönem eşleşmesi ve yazıldığı bölüm (denetim kaydı) dersin bölümüyle aynı, bölüm bilinmiyorsa salt okunur (403) **(düzeltildi)** | evet |
 
@@ -142,7 +142,19 @@ Kısaltmalar (kontrol yeri):
 | POST exams/{id}/report/request-revision | dersin bölüm başkanı / dekan | Oku + dersi vermiyor | evet |
 | POST exams/{id}/report/analysis | sorumlu/asistan | Yaz + T, YZ çağrısından önce | evet |
 | PUT exams/{id}/report/analysis | sorumlu/asistan | Yaz + T | evet |
-| GET courses/{id}/term, term.xlsx | dersi görebilen | Oku | evet |
+| GET courses/{id}/term | dersi görebilen | Oku; başkan/dekan bakışında dönem raporu gönderilmeden açılmaz, öğrenci satırları gelmez | evet |
+| GET courses/{id}/term.xlsx, exams/{id}/report.xlsx | dersi verenler | Oku + öğrenci bazlı içerik (`ReportAccess.StudentLevel`) **(eklendi)** | evet |
+| PUT exams/{id}/report/exemplars | sorumlu/asistan | Oku + Yaz; 0-5 **(eklendi)** | evet |
+| GET courses/{id}/term-report/flow | dersi görebilen | Oku **(eklendi)** | evet |
+| POST courses/{id}/term-report/submit | yalnızca sorumlu | Oku + `IsResponsible` + bütün sınav raporları gönderilmiş **(eklendi)** | evet |
+| POST courses/{id}/term-report/request-revision | dersin bölüm başkanı / dekan | Oku + dersi vermiyor; not zorunlu **(eklendi)** | evet |
+
+## ReportCenterController `api/report-center` [RAPOR]
+| Uç | Kim | Kontrol | Önce? |
+|---|---|---|---|
+| GET inbox, accreditation(.pdf/.docx/.xlsx), alerts | bölüm başkanı (kendi bölümü), dekan (fakültesi; departmentId fakülte dışıysa 403) | `ScopeAsync` | evet |
+| GET consistency, curriculum | yalnızca bölüm başkanı | `HeadOnlyAsync` | evet |
+| GET faculty-compare, bottlenecks, kpi | yalnızca dekan | `DeanOnlyAsync` | evet |
 | GET settings/grade-ranges | oturum | - | - |
 
 ## SinavController `api`

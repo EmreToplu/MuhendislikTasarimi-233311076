@@ -34,7 +34,10 @@ public class ReportExportController : ControllerBase
         if (!ReportExportService.TryParseFormat(format, out var f) || (f == ReportFormatKind.Xlsx && !allowXlsx))
             throw ApiException.NotFound("Bu rapor bu biçimde indirilemez.");
         var exam = await _access.GetExamForViewAsync(User, id, ExamService.IncludeAll);
-        var doc = await _export.BuildExamDocumentAsync(exam, kind);
+        var viewer = await _access.ViewerAsync(User, exam.CourseId);   // [RAPOR] rol bazlı erişim
+        if (kind == ReportKind.Students && !ReportAccess.StudentLevel(viewer)) throw ApiException.Forbidden(ReportAccess.StudentLevelMessage);
+        if (kind == ReportKind.Outcomes && !ReportAccess.OutcomeLevel(viewer)) throw ApiException.Forbidden(ReportAccess.OutcomeLevelMessage);
+        var doc = await _export.BuildExamDocumentAsync(exam, kind, viewer);
         var suffix = OpticalParser.ExamTypeName(exam.Type).Replace("ü", "u");
         await this.LogReportDownloadAsync(kind switch { ReportKind.Students => "Öğrenci performans raporu", ReportKind.Outcomes => "Öğrenme çıktısı raporu", _ => "Sınav raporu" },
             f.ToString().ToLowerInvariant(), exam.CourseId, exam.Id);   // [KAYIT]

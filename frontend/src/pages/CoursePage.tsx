@@ -9,7 +9,7 @@ import { CourseFormModal } from "../components/CourseFormModal";
 import { OutcomesModal } from "../components/OutcomesModal";
 import { AssistantsModal } from "../components/AssistantsModal"; // [ROLLER]
 import { errorText, useConfirm, useToast } from "../components/feedback";
-import { ReportStatusBadge, shortNote } from "../components/ReportFlow"; // [RAPOR]
+import { ReportStatusBadge, TermFlowPanel, shortNote, useTermFlow } from "../components/ReportFlow"; // [RAPOR]
 import { clearDraft } from "./exam/draft";
 import { COMPONENT_TYPES, examName, examTypeLabel, fmt, homePath, isDeanRole, methodLabel, semesterLabel } from "../lib/labels";
 import { useAuth } from "../auth/AuthContext";
@@ -99,7 +99,7 @@ export default function CoursePage() {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {MAIN_TYPES.map((t) => (
-          <MainExamCard key={t} course={c} type={t} readOnly={!canWrite}
+          <MainExamCard key={t} course={c} type={t} readOnly={!canWrite} canSubmit={isResponsible}
             onCreateMain={() => setStartType(t)} onAddComponent={() => setCompFor(t)} />
         ))}
         <TermCard course={c} />
@@ -157,10 +157,23 @@ function useReset(label: string) {
 }
 
 /** Sınav kartı (Vize / Final / Bütünleme): sınavın kendisi, bağlı bileşenler ve 4. adımdaki proje notları. */
-function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: {
-  course: Course; type: ExamType; readOnly: boolean; onCreateMain: () => void; onAddComponent: () => void;
+function MainExamCard({ course, type, readOnly, canSubmit, onCreateMain, onAddComponent }: {
+  course: Course; type: ExamType; readOnly: boolean; canSubmit: boolean; onCreateMain: () => void; onAddComponent: () => void;
 }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  // [RAPOR] kart rozeti + "Raporu gönder": vize, final, bütünleme raporları ayrı ayrı gönderilir
+  const send = useMutation({
+    mutationFn: (id: number) => api.post(`/exams/${id}/report/submit`, {}),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["course"] });
+      await qc.invalidateQueries({ queryKey: ["term-flow"] });
+      toast.success(`${examTypeLabel[type]} raporu bölüm başkanlığına gönderildi.`);
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
   const exam = course.exams.find((e) => e.type === type && !e.parentType);
   const comps = componentsOf(course, type);
   const projects = exam?.projects ?? [];
@@ -219,6 +232,19 @@ function MainExamCard({ course, type, readOnly, onCreateMain, onAddComponent }: 
           <button className="btn-outline" onClick={() => navigate(`/sinav/${exam.id}`)}>{exam.isCompleted ? "Sınavı düzenle" : "Girişe devam et"}</button>
         )}
         {exam?.isCompleted && !(readOnly && exam.reportStatus === "Draft") && <button data-tour="sinav-analiz" className="btn-primary" onClick={() => navigate(`/sinav/${exam.id}/rapor`)}>Analiz</button>}
+        {exam?.isCompleted && canSubmit && !readOnly && exam.reportStatus !== "Submitted" && (
+          <button className="btn-outline" disabled={send.isPending}
+            onClick={async () => {
+              const ok = await confirm({
+                title: `${examTypeLabel[type]} raporu gönderilsin mi?`,
+                message: "Rapor bölüm başkanlığına ve dekanlığa gönderilecek. Gönderdikten sonra yapılan değişiklikler raporu taslağa döndürür.",
+                confirmText: "Gönder",
+              });
+              if (ok) send.mutate(exam.id);
+            }}>
+            {send.isPending ? "Gönderiliyor…" : exam.reportStatus === "RevisionRequested" ? "Düzeltip yeniden gönder" : "Raporu gönder"}
+          </button>
+        )}
         {exam && !exam.isCompleted && !readOnly && (
           <button className="btn-danger" disabled={reset.pending} onClick={() => reset.ask(exam.id)}>{reset.pending ? "Sıfırlanıyor…" : "Girişi sıfırla"}</button>
         )}
@@ -333,6 +359,9 @@ function ComponentRow({ course, exam, readOnly }: { course: Course; exam: ExamSu
 
 function TermCard({ course }: { course: Course }) {
   const locked = !course.canEvaluateTerm;
+  const canWrite = course.canWrite ?? true;
+  const flow = useTermFlow(course.id).data;   // [RAPOR]
+  const released = flow ? flow.status !== "Draft" : false;
   return (
     <div data-tour="donem-kart" className={`card flex flex-col p-5 ${locked ? "bg-stone-50" : "ring-2 ring-orange-300"}`}>
       <div className="flex items-center justify-between">
@@ -342,9 +371,14 @@ function TermCard({ course }: { course: Course }) {
       <p className="mt-3 flex-1 text-sm text-stone-600">
         {locked
           ? "En az iki sınav girilmeden açılmaz: Vize ve Final (ya da Vize ve Bütünleme), bileşenleriyle birlikte tamamlanmalıdır."
-          : "Tüm dönemi birlikte değerlendirir; dönem puanı ve harf notları hesaplanır."}
+          : canWrite
+            ? "Tüm dönemi birlikte değerlendirir. Sınav raporları gönderildikten sonra dönem değerlendirmesi raporu en son gönderilir."
+            : released ? "Dönem değerlendirmesi raporu gönderildi." : "Dönem değerlendirmesi raporu henüz gönderilmedi."}
       </p>
-      {locked ? <button className="btn-outline mt-4" disabled>Kilitli</button> : <Link to={`/ders/${course.id}/donem`} className="btn-gold mt-4">Dönem notlarını gör</Link>}
+      {flow && <div className="mt-3"><TermFlowPanel courseId={course.id} flow={flow} compact /></div>}
+      {locked ? <button className="btn-outline mt-4" disabled>Kilitli</button>
+        : canWrite || released ? <Link to={`/ders/${course.id}/donem`} className="btn-gold mt-4">{canWrite ? "Dönem notlarını gör" : "Dönem raporunu aç"}</Link>
+        : <button className="btn-outline mt-4" disabled>Gönderilmedi</button>}
     </div>
   );
 }
