@@ -47,7 +47,7 @@ EPPlus (resmî sınav Excel'i `report.xlsx`).
   Admin, Yz, Audit, Backup, SysAdminControllers (panel).
 - Arayüz: `pages/` (Dashboard, Course, exam/Step1-5 + AutoMatchModal, Report + report/, Term, Improvement, BolumYonetimi, Department, admin/),
   `components/` (ReportCenter, ReportFlow, Layout, SideNav, Tour, ui, ai/yz), `lib/labels.ts`, `lib/outcomePriority.ts`, `api/types.ts`.
-- Testler: `backend/SinavDegerlendirme.Tests` (487), `tests/kabul` (9 madde), `tests/rapor` (54), `tests/yetki` (317 istek), `tests/yz` (7), `tests/yonetim` (45),
+- Testler: `backend/SinavDegerlendirme.Tests` (488), `tests/kabul` (9 madde), `tests/rapor` (54), `tests/yetki` (317 istek), `tests/yz` (7), `tests/yonetim` (45),
   araçlar `tests/araclar/`.
 
 ## 3. Kurallar (hesap ve YZ)
@@ -106,3 +106,4 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
 - 76: Bölüm başkanı başkasının ders sayfasını açamaz; ÖÇ eşleştirmede güven puanı, şekilli sorular görsel olarak, iş başına en fazla 5 istek ve dakikalık sıra.
 - 77: DEVAM.md kısaltıldı (eski hâli GECMIS.md); test ve kopya araçları depoya taşındı (`tests/araclar/`: kurulum, ortam, api, hepsi, kopya_hazirla, klasor_denetim, ed, bologna_yavas;
   yönetim testinin sahte Bologna verisi `tests/yonetim/veri/bologna`).
+- 78: Kitapçıktan cevap anahtarı ayrıştırmada DbContext eşzamanlılık hatası: GeminiService'in anahtar/model okumaları kilitle sıraya girer, etkin anahtar çağrıya özel (`YzEszamanliTests`).

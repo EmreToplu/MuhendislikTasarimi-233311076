@@ -7,6 +7,8 @@ if [ ! -x /home/claude/dotnet/dotnet ]; then
   echo ".NET 8 kuruluyor"; curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
   bash /tmp/di.sh --channel 8.0 --install-dir /home/claude/dotnet >/dev/null
 fi
+# apt listesi boş olabilir: paket kurulacaksa önce güncellenir
+{ command -v psql && command -v ssh-keygen; } >/dev/null || apt-get update >/dev/null
 if ! command -v psql >/dev/null; then echo "PostgreSQL kuruluyor"; apt-get install -y postgresql >/dev/null; fi
 service postgresql start >/dev/null 2>&1 || true; sleep 2
 su postgres -c "psql -qc \"ALTER USER postgres PASSWORD 'postgres';\"" >/dev/null 2>&1 || true

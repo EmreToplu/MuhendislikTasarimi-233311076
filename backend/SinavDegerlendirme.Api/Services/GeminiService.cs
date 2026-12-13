@@ -123,8 +123,9 @@ public class GeminiService
     private readonly AiSupport? _support;   // [YZ] yapay zekâ açık/kapalı denetimi ve istek kaydı (testlerde null)
     private readonly IAiKeySource? _keys;   // [YZ] veritabanındaki anahtarlar, sıralı (testlerde null: yalnızca .env/appsettings anahtarı)
     private readonly IAiModelSource? _models;  // [YZ] Yönetim panelindeki model sırası (testlerde null: options sırası)
-    private string? _activeKey;             // şu an denenen anahtar
-    private string? _activeKeyName;         // kayıtlarda görünen adı
+    // [YZ] Anahtar ve model kaynakları isteğin tek DbContext'ini kullanır; bir iş birden çok isteği eşzamanlı başlattığında
+    // (ör. kitapçık başına bir istek) veritabanı okumaları bu kilitle sıraya girer. DbContext eşzamanlı sorguyu kabul etmez.
+    private readonly SemaphoreSlim _dbGate = new(1, 1);
     private static readonly TimeZoneInfo Istanbul = FindTz("Europe/Istanbul", "Turkey Standard Time");
 
     public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log, AiSupport? support = null, IAiKeySource? keys = null, IAiModelSource? models = null)
@@ -148,11 +149,22 @@ public class GeminiService
     {
         var list = new List<AiKeyEntry>();
         if (_keys != null)
-            list.AddRange((await _keys.GetKeysAsync()).Where(k => !string.IsNullOrWhiteSpace(k.Key)).Select(k => k with { Key = k.Key.Trim() }));
+            list.AddRange((await GatedAsync(_keys.GetKeysAsync)).Where(k => !string.IsNullOrWhiteSpace(k.Key)).Select(k => k with { Key = k.Key.Trim() }));
         if (!string.IsNullOrWhiteSpace(_opt.ApiKey) && list.All(k => k.Key != _opt.ApiKey.Trim()))
             list.Add(new AiKeyEntry(_opt.ApiKey.Trim(), ".env anahtarı", _opt.ApiKey.Trim().Length > 4 ? _opt.ApiKey.Trim()[^4..] : ""));
         return list;
     }
+
+    /// <summary>Veritabanından okuyan kaynak çağrısı: aynı anda yalnızca biri çalışır (bkz. <see cref="_dbGate"/>).</summary>
+    private async Task<T> GatedAsync<T>(Func<Task<T>> read)
+    {
+        await _dbGate.WaitAsync();
+        try { return await read(); }
+        finally { _dbGate.Release(); }
+    }
+
+    /// <summary>[YZ] Bu çağrıda denenen anahtar ve kayıtlarda görünen adı. Eşzamanlı çağrılar birbirinin anahtarını ezmesin diye alan değil, parametredir.</summary>
+    private sealed record ActiveKey(string Key, string Name);
 
     /// <summary>Anahtarı değiştirmeyi gerektiren hata: anahtar geçersiz, yetkisiz ya da kota dolu.</summary>
     private static bool IsKeyLevel(string? code) => code is "GEMINI_KEY_INVALID" or "GEMINI_FORBIDDEN" or "GEMINI_QUOTA";
@@ -223,8 +235,8 @@ public class GeminiService
                 "Gemini API anahtarı tanımlı değil. Yapay Zekâ sekmesinden bir anahtar ekleyin (ya da proje klasöründeki .env dosyasına GEMINI_API_KEY=... yazın).");
 
         // [YZ] Sıra ve bekleme süresi her istekte veritabanından çözülür; ayar yoksa options kullanılır
-        IReadOnlyList<string> models = (_models == null ? null : await _models.GetModelOrderAsync()) ?? Models;
-        var retryDelay = Math.Clamp((_models == null ? null : await _models.GetRetryDelayAsync()) ?? _opt.RetryDelaySeconds, 0, 60);
+        IReadOnlyList<string> models = (_models == null ? null : await GatedAsync(_models.GetModelOrderAsync)) ?? Models;
+        var retryDelay = Math.Clamp((_models == null ? null : await GatedAsync(_models.GetRetryDelayAsync)) ?? _opt.RetryDelaySeconds, 0, 60);
         if (models.Count == 0)
             throw Fail(503, "GEMINI_NO_MODEL",
                 "Etkin yapay zekâ modeli yok. Sistem yöneticisi yönetim panelindeki Yapay zekâ > Anahtarlar ve model sırası sayfasından en az bir model açmalıdır.");
@@ -236,8 +248,8 @@ public class GeminiService
 
         for (var k = 0; k < keys.Count; k++)
         {
-        _activeKey = keys[k].Key;
-        _activeKeyName = keys.Count > 1 ? (k == 0 ? "Birincil anahtar" : $"{k}. yedek anahtar") + $" ({keys[k].Display})" : keys[k].Display;
+        var active = new ActiveKey(keys[k].Key,
+            keys.Count > 1 ? (k == 0 ? "Birincil anahtar" : $"{k}. yedek anahtar") + $" ({keys[k].Display})" : keys[k].Display);
         var keyFailures = new List<ApiException>();
         var keyDead = false;   // anahtar geçersiz: diğer modelleri bu anahtarla denemeye gerek yok
         foreach (var model in models)
@@ -250,7 +262,7 @@ public class GeminiService
                 {
                     // Deneme süresi, kalan toplam süreyi aşmasın
                     var limit = TimeSpan.FromSeconds(Math.Max(10, Math.Min(_opt.TimeoutSeconds, Left())));
-                    var (json, version) = await TryModelAsync(model, prompt, responseSchema, limit, ct, feature, attachments, requests, Left);
+                    var (json, version) = await TryModelAsync(model, prompt, responseSchema, limit, ct, feature, attachments, requests, Left, active);
                     if (validate != null) json = validate(json);
                     if (failures.Count > 0)
                         _log.LogInformation("Gemini: {Model} ile yanıt alındı ({Count} başarısız denemeden sonra)", model, failures.Count);
@@ -305,7 +317,7 @@ public class GeminiService
         var keyWhy = keyFailures.Any(e => e.Code == "GEMINI_KEY_INVALID") ? "geçersiz"
             : keyFailures.Any(e => e.Code == "GEMINI_FORBIDDEN") ? "yetkisiz (izin ya da faturalandırma sorunu)"
             : "kotası dolmuş";
-        notes.Add($"{_activeKeyName} {keyWhy}; {keys[k + 1].Display} yedek anahtarına geçildi.");
+        notes.Add($"{active.Name} {keyWhy}; {keys[k + 1].Display} yedek anahtarına geçildi.");
         _log.LogWarning("Gemini: {Key} {Why}; yedek anahtara geçiliyor", keys[k].Display, keyWhy);
         }
 
@@ -359,7 +371,7 @@ public class GeminiService
     /// <summary>Tek modelle istek; Google bir alanı reddederse (400) daha sade biçimlerle en fazla 2 kez yeniden dener.</summary>
     /// <summary>[YZ] Her deneme (model başına) AiRequestLog'a yazılır: model, yanıttaki modelVersion, boyutlar, sonuç.</summary>
     private async Task<(JsonNode Json, string? Version)> TryModelAsync(string model, string prompt, JsonObject schema, TimeSpan limit,
-        CancellationToken ct, string feature, IReadOnlyList<GeminiAttachment>? attachments, AiRequestBudget requests, Func<double> left)
+        CancellationToken ct, string feature, IReadOnlyList<GeminiAttachment>? attachments, AiRequestBudget requests, Func<double> left, ActiveKey key)
     {
         HttpResponseMessage? res = null;
         string raw = "";
@@ -370,7 +382,7 @@ public class GeminiService
             for (int variant = 0; variant < 3; variant++)
             {
                 res?.Dispose();
-                (res, raw) = await SendAsync(model, prompt, schema, variant, limit, ct, attachments, requests, left);
+                (res, raw) = await SendAsync(model, prompt, schema, variant, limit, ct, attachments, requests, left, key.Key);
                 if ((int)res.StatusCode != 400 || IsKeyError(raw) || variant == 2) break;
                 _log.LogWarning("Gemini {Model} isteği biçim {Variant} ile reddedildi, sade biçimle yeniden deneniyor: {Raw}", model, variant, Trim(raw));
             }
@@ -391,20 +403,20 @@ public class GeminiService
                     _log.LogError(ex, "Gemini yanıtı işlenemedi");
                     throw Fail(502, "GEMINI_BAD_RESPONSE", "Gemini'den beklenmeyen biçimde bir yanıt geldi.", Trim(ex.Message + " | " + raw));
                 }
-                await LogCallAsync(feature, model, version, prompt.Length, raw.Length, true, null, sw.ElapsedMilliseconds, null);
+                await LogCallAsync(feature, model, version, prompt.Length, raw.Length, true, null, sw.ElapsedMilliseconds, null, key.Name);
                 return (json, version);
             }
         }
         catch (ApiException ex)
         {
-            await LogCallAsync(feature, model, version, prompt.Length, raw.Length, false, ex.Code, sw.ElapsedMilliseconds, ex.Message + (ex.Detail != null ? " | " + ex.Detail : ""));
+            await LogCallAsync(feature, model, version, prompt.Length, raw.Length, false, ex.Code, sw.ElapsedMilliseconds, ex.Message + (ex.Detail != null ? " | " + ex.Detail : ""), key.Name);
             throw;
         }
     }
 
     private Task LogCallAsync(string feature, string model, string? version, int promptChars, int responseChars, bool ok, string? code,
-        long durationMs, string? errorMessage) =>
-        _support?.LogAsync(feature, model, version, promptChars, responseChars, ok, code, durationMs, errorMessage, _activeKeyName) ?? Task.CompletedTask;
+        long durationMs, string? errorMessage, string keyName) =>
+        _support?.LogAsync(feature, model, version, promptChars, responseChars, ok, code, durationMs, errorMessage, keyName) ?? Task.CompletedTask;
 
     /// <summary>Yanıttaki "modelVersion" alanı (ör. "gemini-3.8-flash-001").</summary>
     private static string? ModelVersionOf(string raw)
@@ -520,7 +532,7 @@ public class GeminiService
     }
 
     private async Task<(HttpResponseMessage Res, string Raw)> SendAsync(string model, string prompt, JsonObject schema, int variant, TimeSpan limit,
-        CancellationToken ct, IReadOnlyList<GeminiAttachment>? attachments, AiRequestBudget requests, Func<double> left)
+        CancellationToken ct, IReadOnlyList<GeminiAttachment>? attachments, AiRequestBudget requests, Func<double> left, string apiKey)
     {
         // [YZ] Bu işin istek hakkı ve anahtarın dakikalık sınırı (istek gönderilmeden önce)
         if (!requests.TryTake())
@@ -528,7 +540,7 @@ public class GeminiService
                 $"Bu işlem için yapay zekâya en fazla {requests.Max} istek gönderilebilir ve sınıra ulaşıldı. Bir dakika bekleyip tekrar deneyin.");
         var rpm = _opt.RequestsPerMinute;
         var maxWait = TimeSpan.FromSeconds(Math.Max(0, left() - 20));
-        if (!await AiRateGate.ReserveAsync(AiRateGate.KeyId(_activeKey ?? _opt.ApiKey), rpm, maxWait, ct))
+        if (!await AiRateGate.ReserveAsync(AiRateGate.KeyId(apiKey), rpm, maxWait, ct))
             throw Fail(429, "AI_RATE_WAIT",
                 $"Anahtarın dakikalık istek sınırı ({rpm}) dolu ve süre sınırı içinde yer açılmadı. Bir dakika sonra tekrar deneyin.", retryAfter: 60);
         var url = $"{_opt.Endpoint.TrimEnd('/')}/models/{Uri.EscapeDataString(model)}:generateContent";
@@ -536,7 +548,7 @@ public class GeminiService
         {
             Content = new StringContent(BuildBody(model, prompt, schema, variant, attachments).ToJsonString(), Encoding.UTF8, "application/json"),
         };
-        req.Headers.Add("x-goog-api-key", (_activeKey ?? _opt.ApiKey).Trim());
+        req.Headers.Add("x-goog-api-key", apiKey.Trim());
 
         HttpResponseMessage res;
         string raw;
