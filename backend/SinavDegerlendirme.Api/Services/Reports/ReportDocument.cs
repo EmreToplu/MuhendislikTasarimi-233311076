@@ -15,8 +15,11 @@ public record ReportHeader(string Title, string AcademicYear, string Semester, s
     };
 }
 
-/// <summary>Tablo hücresi. Value doluysa Excel'de sayı olarak yazılır (görünen metin Text'tir).</summary>
-public record Cell(string Text, double? Value = null)
+/// <summary>
+/// Tablo hücresi. Value doluysa Excel'de sayı olarak yazılır (görünen metin Text'tir).
+/// Tone: hücre zemini (Low: kırmızı, Ok: yeşil, Warn: sarı, Strong: turuncu); ısı haritası ve durum sütunları için.
+/// </summary>
+public record Cell(string Text, double? Value = null, CellTone Tone = CellTone.None)
 {
     public static implicit operator Cell(string text) => new(text);
 }
@@ -26,12 +29,38 @@ public record BarItem(string Label, double Value, string Display, bool Low = fal
 public abstract record ReportBlock;
 public record ParagraphBlock(string Text, bool Muted = false, bool Bold = false) : ReportBlock;
 public record KeyValueBlock(string? Title, List<(string Key, string Value)> Items) : ReportBlock;
-/// <summary>Tablo. RightAlign: sayısal sütunlar (verilmezse tümü sola dayalı).</summary>
-public record TableBlock(string? Title, string[] Columns, List<Cell[]> Rows, bool[]? RightAlign = null, int[]? Weights = null) : ReportBlock; // [RAPOR2] Weights: PDF sütun genişliği (göreli); verilmezse metin uzunluğundan
+public enum CellTone { None, Low, Ok, Warn, Strong }
+
+/// <summary>
+/// Tablo. RightAlign: sayısal sütunlar (verilmezse tümü sola dayalı). ExcelOnly: yalnızca Excel'e yazılır (PDF/Word'de
+/// sayfalarca tutacak ham listeler, ör. öğrenci bazlı hata listesi).
+/// Sayfa bölme kuralı (PDF ve Word): tablonun %10'undan azı sayfanın sonuna düşecekse tablo sonraki sayfada başlar;
+/// 8 satıra kadar küçük tablolar bölünmez.
+/// </summary>
+public record TableBlock(string? Title, string[] Columns, List<Cell[]> Rows, bool[]? RightAlign = null, int[]? Weights = null,
+    bool ExcelOnly = false) : ReportBlock; // [RAPOR2] Weights: PDF sütun genişliği (göreli); verilmezse metin uzunluğundan
 /// <summary>Çubuk grafik verisi: PDF'te çizilir, Word'de tablo + metin çubuk, Excel'de tablo.</summary>
 public record BarChartBlock(string Title, List<BarItem> Bars, double Max, string? Note = null) : ReportBlock;
 
-public record ReportSection(string Title, List<ReportBlock> Blocks);
+/// <summary>Appendix: raporun sonundaki "Ek" bölümü (yöntem notları, ayrıntılı tablolar); PDF'te yeni sayfada başlar.</summary>
+public record ReportSection(string Title, List<ReportBlock> Blocks, bool Appendix = false)
+{
+    /// <summary>Bütün blokları yalnızca Excel'de yer alan tablolar olan bölüm PDF ve Word'e hiç yazılmaz.</summary>
+    public bool ExcelOnly => Blocks.Count > 0 && Blocks.All(b => b is TableBlock { ExcelOnly: true });
+}
+
+/// <summary>İmza alanı: rapor sonunda hazırlayan(lar), tarih, imza çizgisi.</summary>
+public record SignatureBlock(List<string> Names, string Date);
+
+/// <summary>Sayfa bölme kuralının ortak hesabı (PDF ve Word yazıcıları kullanır).</summary>
+public static class TablePaging
+{
+    /// <summary>Bölünmeyen küçük tablo sınırı (satır).</summary>
+    public const int SmallTable = 15;
+
+    /// <summary>Tablonun ilk sayfada en az kaç satırı görünmeli: küçük tabloda hepsi, büyükte %10 (yukarı yuvarlanır, en az 3).</summary>
+    public static int MinLeadRows(int rows) => rows <= SmallTable ? rows : Math.Max(3, (int)Math.Ceiling(rows * 0.10));
+}
 
 public class ReportDocument
 {
@@ -44,9 +73,21 @@ public class ReportDocument
     /// <summary>Raporun altına yazılan not (ör. kimliklerin gizlendiği).</summary>
     public string? Footnote { get; init; }
 
+    /// <summary>Rapor sonundaki imza alanı (yoksa basılmaz).</summary>
+    public SignatureBlock? Signature { get; set; }
+
     public ReportSection Add(string title, params ReportBlock[] blocks)
     {
         var s = new ReportSection(title, blocks.ToList());
+        Sections.Add(s);
+        return s;
+    }
+
+    /// <summary>Ek bölüm ekler; başlık "Ek-n: …" olarak numaralanır.</summary>
+    public ReportSection AddAppendix(string title, params ReportBlock[] blocks)
+    {
+        int n = Sections.Count(x => x.Appendix) + 1;
+        var s = new ReportSection($"Ek-{n}: {title}", blocks.ToList(), true);
         Sections.Add(s);
         return s;
     }

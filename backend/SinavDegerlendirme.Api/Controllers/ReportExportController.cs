@@ -29,7 +29,7 @@ public class ReportExportController : ControllerBase
         _improvement = improvement;
     }
 
-    private async Task<IActionResult> ExamFile(int id, ReportKind kind, string format, bool allowXlsx)
+    private async Task<IActionResult> ExamFile(int id, ReportKind kind, string format, bool allowXlsx, bool identified = false)
     {
         if (!ReportExportService.TryParseFormat(format, out var f) || (f == ReportFormatKind.Xlsx && !allowXlsx))
             throw ApiException.NotFound("Bu rapor bu biçimde indirilemez.");
@@ -37,9 +37,12 @@ public class ReportExportController : ControllerBase
         var viewer = await _access.ViewerAsync(User, exam.CourseId);   // [RAPOR] rol bazlı erişim
         if (kind == ReportKind.Students && !ReportAccess.StudentLevel(viewer)) throw ApiException.Forbidden(ReportAccess.StudentLevelMessage);
         if (kind == ReportKind.Outcomes && !ReportAccess.OutcomeLevel(viewer)) throw ApiException.Forbidden(ReportAccess.OutcomeLevelMessage);
-        var doc = await _export.BuildExamDocumentAsync(exam, kind, viewer);
+        // [RAPOR] Kimlikli öğrenci raporu yalnızca dersin öğretim elemanına; diğer roller paylaşım (maskeli) biçimini alır
+        if (identified && viewer != ReportViewer.Writer)
+            throw ApiException.Forbidden("Öğrenci kimliklerini içeren rapor yalnızca dersin öğretim elemanı tarafından indirilebilir.");
+        var doc = await _export.BuildExamDocumentAsync(exam, kind, viewer, identified);
         var suffix = OpticalParser.ExamTypeName(exam.Type).Replace("ü", "u");
-        await this.LogReportDownloadAsync(kind switch { ReportKind.Students => "Öğrenci performans raporu", ReportKind.Outcomes => "Öğrenme çıktısı raporu", _ => "Sınav raporu" },
+        await this.LogReportDownloadAsync(kind switch { ReportKind.Students => identified ? "Öğrenci performans raporu (kimlikli)" : "Öğrenci performans raporu", ReportKind.Outcomes => "Öğrenme çıktısı raporu", _ => "Sınav raporu" },
             f.ToString().ToLowerInvariant(), exam.CourseId, exam.Id);   // [KAYIT]
         return File(ReportExportService.Render(doc, f), ReportExportService.ContentType(f),
             ReportExportService.FileName(exam.Course, suffix, doc, f));
@@ -49,9 +52,9 @@ public class ReportExportController : ControllerBase
     [HttpGet("exams/{id:int}/report.{format:regex(^(pdf|docx)$)}")]
     public Task<IActionResult> ExamReport(int id, string format) => ExamFile(id, ReportKind.Exam, format, false);
 
-    /// <summary>Öğrenci performans raporu (toplu; öğrenci kimlikleri gizlenir).</summary>
+    /// <summary>Öğrenci performans raporu. Varsayılan paylaşım biçimi (kimlikler gizli); ?kimlik=1 yalnızca öğretim elemanına kimlikli biçim.</summary>
     [HttpGet("exams/{id:int}/students-report.{format:regex(^(pdf|docx|xlsx)$)}")]
-    public Task<IActionResult> StudentsReport(int id, string format) => ExamFile(id, ReportKind.Students, format, true);
+    public Task<IActionResult> StudentsReport(int id, string format, [FromQuery] int kimlik = 0) => ExamFile(id, ReportKind.Students, format, true, kimlik == 1);
 
     /// <summary>Ders öğrenme çıktısı raporu.</summary>
     [HttpGet("exams/{id:int}/outcomes-report.{format:regex(^(pdf|docx|xlsx)$)}")]

@@ -44,6 +44,7 @@ public static class ExcelTableReportWriter
                         break;
                     case TableBlock t:
                         if (t.Title != null) { ws.Cell(r, 1).Value = t.Title; ws.Cell(r, 1).Style.Font.Bold = true; r++; }
+                        if (t.ExcelOnly && t.Rows.Count == 0) break;
                         r = Table(ws, r, t.Columns, t.Rows);
                         break;
                     case BarChartBlock c:
@@ -54,7 +55,13 @@ public static class ExcelTableReportWriter
                 r++;
             }
         }
-        if (doc.Footnote != null) ws.Cell(r, 1).Value = doc.Footnote;
+        if (doc.Footnote != null) ws.Cell(r++, 1).Value = doc.Footnote;
+        if (doc.Signature != null)
+        {
+            r++;
+            ws.Cell(r, 1).Value = "Hazırlayan"; ws.Cell(r, 1).Style.Font.Bold = true; r++;
+            foreach (var n in doc.Signature.Names) { ws.Cell(r, 1).Value = n; ws.Cell(r, 2).Value = "Tarih: " + doc.Signature.Date; ws.Cell(r, 3).Value = "İmza:"; r++; }
+        }
 
         ws.Columns().AdjustToContents(1, Math.Min(r, 200));
         foreach (var col in ws.ColumnsUsed()) if (col.Width > 60) col.Width = 60;
@@ -79,6 +86,11 @@ public static class ExcelTableReportWriter
                 if (row[i].Value is { } v) ws.Cell(r, i + 1).Value = v;
                 else ws.Cell(r, i + 1).Value = row[i].Text;
                 if (row[i].Value != null) ws.Cell(r, i + 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+                var fill = row[i].Tone switch
+                {
+                    CellTone.Low => "#FDE2E2", CellTone.Ok => "#DCFCE7", CellTone.Warn => "#FEF3C7", CellTone.Strong => "#FFEDD5", _ => null,
+                };
+                if (fill != null) ws.Cell(r, i + 1).Style.Fill.BackgroundColor = XLColor.FromHtml(fill);
             }
             r++;
         }

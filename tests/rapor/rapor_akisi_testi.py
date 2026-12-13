@@ -87,6 +87,9 @@ def main():
     madde("Ogrenci performans raporu yalniz ders verene acik",
           st(hoca, "/api/exams/%d/students-report.pdf" % vize) == 200 and st(bas, "/api/exams/%d/students-report.pdf" % vize) == 403
           and st(dekan, "/api/exams/%d/students-report.xlsx" % vize) == 403)
+    madde("Kimlikli ogrenci raporu yalniz ders verene; outcomes ve iyilestirme raporu uretilir",
+          st(hoca, "/api/exams/%d/students-report.docx?kimlik=1" % vize) == 200 and st(bas, "/api/exams/%d/students-report.pdf?kimlik=1" % vize) == 403
+          and st(hoca, "/api/exams/%d/outcomes-report.pdf" % vize) == 200 and st(hoca, "/api/exams/%d/report.docx" % vize) == 200)
     madde("Excel analiz formu (ogrenci listesi) baskana ve dekana kapali",
           st(bas, "/api/exams/%d/report.xlsx" % vize) == 403 and st(dekan, "/api/exams/%d/report.xlsx" % vize) == 403)
     madde("DOC raporu baskana acik, dekana kapali",

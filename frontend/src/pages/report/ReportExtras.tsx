@@ -432,20 +432,22 @@ export function DownloadMenu({ r }: { r: Report }) {
   const type = examTypeLabel[e.type].replace("ü", "u");
   const base = `${e.courseCode}_${type}`;
   const items: Item[] = [
-    { label: "Sınav raporu", note: "Sınıf analizi, soru ve çıktı analizleri", file: `${base}_Sinav_Raporu`,
+    { label: "Sınav raporu", note: "Yönetici özeti, madde ve çeldirici analizi, imza; ekte şık dağılımı. Excel: resmî analiz formu", file: `${base}_Sinav_Raporu`,
       formats: [{ ext: "pdf", url: `/exams/${e.id}/report.pdf` }, { ext: "docx", url: `/exams/${e.id}/report.docx` }, { ext: "xlsx", url: `/exams/${e.id}/report.xlsx` }] },
-    { label: "Öğrenci performans raporu", note: "Toplu; öğrenci kimlikleri gizlenir", file: `${base}_Ogrenci_Performans_Raporu`,
+    { label: "Öğrenci performans raporu (kimlikli)", note: "Yalnızca sizin için: ad, numara, harf, risk grubu. Excel'de soru soru hata listesi", file: `${base}_Ogrenci_Performans_Raporu`,
+      formats: (["pdf", "docx", "xlsx"] as const).map((x) => ({ ext: x, url: `/exams/${e.id}/students-report.${x}?kimlik=1` })) },
+    { label: "Öğrenci performans raporu (paylaşım)", note: "Aynı içerik; numara ve adlar gizlenir", file: `${base}_Ogrenci_Performans_Raporu_Paylasim`,
       formats: (["pdf", "docx", "xlsx"] as const).map((x) => ({ ext: x, url: `/exams/${e.id}/students-report.${x}` })) },
-    { label: "Ders öğrenme çıktısı raporu", note: "Çıktı başarıları ve hangi sorulardan hesaplandığı", file: `${base}_Ogrenme_Ciktisi_Raporu`,
+    { label: "Ders öğrenme çıktısı raporu", note: "Çıktı başarısı, ilişkili PÇ, karşılaştırma, soru-çıktı matrisi", file: `${base}_Ogrenme_Ciktisi_Raporu`,
       formats: (["pdf", "docx", "xlsx"] as const).map((x) => ({ ext: x, url: `/exams/${e.id}/outcomes-report.${x}` })) },
-    { label: "İyileştirme raporu", note: "Yapay zekâ değerlendirmesi + iyileştirme kayıtları (ders)", file: `${e.courseCode}_Iyilestirme_Raporu`,
+    { label: "İyileştirme raporu", note: "Ders geneli: tespitler, kabul edilen önlemler, önceki dönem önlemlerinin etkisi", file: `${e.courseCode}_Iyilestirme_Raporu`,
       formats: (["pdf", "docx"] as const).map((x) => ({ ext: x, url: `/courses/${e.courseId}/improvement-report.${x}` })) },
   ];
   // [RAPOR] rol bazlı: öğrenci performans raporu ve Excel analiz formu (öğrenci listesi) yalnızca dersi verenlere; çıktı raporu dekanlığa kapalı
   const viewer = r.viewer ?? "Writer";
   if (viewer !== "Writer") {
     items[0] = { ...items[0], formats: items[0].formats.filter((f) => f.ext !== "xlsx"), note: viewer === "Dean" ? "Sınıf geneli özet" : "Sınıf analizi, sorunlu sorular ve çıktı analizleri" };
-    items.splice(1, 1);
+    items.splice(1, 2);
     if (viewer === "Dean") items.splice(1, 1);
   }
   const names = { pdf: "PDF", docx: "Word", xlsx: "Excel" } as const;

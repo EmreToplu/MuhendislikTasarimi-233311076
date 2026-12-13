@@ -331,7 +331,7 @@ public class RaporTests
         Assert.Contains("Ders Öğrenme Çıktısı Raporu", text);
         Assert.Contains("Prof. Dr. Emre Toplu", text);
         Assert.Contains("ÖÇ1", text);
-        Assert.Contains("72,5", text);
+        Assert.Contains(wb.Worksheet(1).CellsUsed(), c => c.Value.IsNumber && Math.Abs(c.GetDouble() - 72.5) < 1e-9);   // ham veri sayı olarak
     }
 
     [Fact]
@@ -350,12 +350,64 @@ public class RaporTests
             new(1, "BLM101", "2025-2026", Semester.Guz, null, null, "ÖÇ2", "Döngüler zayıf", "Ek örnek çözümü", "Prof. Dr. Emre Toplu",
                 new DateTime(2026, 1, 20), ImprovementStatus.Applied, "", 33.3, null, 41.5, false),
         };
-        var ai = new[] { new ReportBuilders.ExamAiText("Vize sınavı", new ExamAnalysisDto("Genel iyi.", "Konular tekrar edilecek.", DateTime.UtcNow, false, false, "Gemini 3.8 Flash")) };
-        var doc = ReportBuilders.Improvement(ai, actions, Header("İyileştirme Raporu"));
+        var exam = SampleReport() with { Analysis = new ExamAnalysisDto("Genel iyi.", "Konular tekrar edilecek.", DateTime.UtcNow, false, false, "Gemini 3.8 Flash") };
+        var doc = ReportBuilders.Improvement(new[] { new ReportBuilders.ImprovementExam("Vize", exam) }, actions, Header("İyileştirme Raporu"), "2026-2027", Semester.Guz);
         var pdf = PdfText(PdfReportWriter.Write(doc));
         Assert.Contains("Döngüler", pdf);
         Assert.Contains("33,3", pdf);
-        Assert.Contains("Konular tekrar edilecek.", WordText(WordReportWriter.Write(doc)));
+        Assert.Contains("Önceki dönemlerin önlemleri ve etkisi", pdf);
+        Assert.Contains("Tespitler", pdf);
+        var word = WordText(WordReportWriter.Write(doc));
+        Assert.Contains("Konular tekrar edilecek.", word);
+        Assert.Contains("İmza", word);
+    }
+
+    /// <summary>Kimlikli biçim (yalnız öğretim elemanı) adları ve numaraları açık yazar; hata listesi yalnızca Excel'dedir.</summary>
+    [Fact]
+    public void StudentsReport_IdentifiedVariant_AndExcelOnlyErrorList()
+    {
+        var doc = ReportBuilders.Students(SampleReport(), Header("Öğrenci Performans Raporu"), identified: true);
+        var pdf = PdfText(PdfReportWriter.Write(doc));
+        Assert.Contains("211234576", pdf);
+        Assert.DoesNotContain("Hata listesi", pdf);
+        Assert.DoesNotContain("Hata listesi", WordText(WordReportWriter.Write(doc)));
+        using var wb = new ClosedXML.Excel.XLWorkbook(new MemoryStream(ExcelTableReportWriter.Write(doc)));
+        Assert.Contains("Hata listesi", string.Join("\n", wb.Worksheet(1).CellsUsed().Select(c => c.GetString())));
+        Assert.Contains("Yüzdelik dilim", pdf);
+    }
+
+    [Fact]
+    public void Percentile_CountsLowerAndHalfOfEqual()
+    {
+        var s = new List<double> { 10, 20, 20, 40 };
+        Assert.Equal(12.0, ReportBuilders.Percentile(s, 10), 0);   // (0 + 0,5) / 4
+        Assert.Equal(50.0, ReportBuilders.Percentile(s, 20), 0);   // (1 + 1) / 4
+    }
+
+    /// <summary>[RAPOR] Sayfa bölme kuralı: küçük tablolar bölünmez; büyük tablolarda sayfa sonunda en az %10 kalmalı.</summary>
+    [Fact]
+    public void TablePaging_MinLeadRows()
+    {
+        Assert.Equal(5, TablePaging.MinLeadRows(5));
+        Assert.Equal(8, TablePaging.MinLeadRows(8));
+        Assert.Equal(12, TablePaging.MinLeadRows(12));   // 15 satıra kadar bölünmez
+        Assert.Equal(3, TablePaging.MinLeadRows(16));
+        Assert.Equal(4, TablePaging.MinLeadRows(31));
+        Assert.Equal(10, TablePaging.MinLeadRows(100));
+    }
+
+    [Fact]
+    public void ExamReport_HasSummaryFirst_AppendixLast_AndSignature()
+    {
+        var doc = ReportBuilders.Exam(SampleReport(), Header());
+        var titles = doc.Sections.Select(s => s.Title).ToList();
+        Assert.Equal("Sınav bilgileri", titles[0]);
+        Assert.Equal("Yönetici özeti", titles[1]);
+        Assert.StartsWith("Ek-1", titles.First(t => t.StartsWith("Ek")));
+        Assert.True(doc.Sections.SkipWhile(s => !s.Appendix).All(s => s.Appendix));
+        Assert.NotNull(doc.Signature);
+        var pdf = PdfText(PdfReportWriter.Write(doc));
+        Assert.True(pdf.IndexOf("İmza", StringComparison.Ordinal) < pdf.IndexOf("Ek-1", StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------ sürekli iyileştirme
