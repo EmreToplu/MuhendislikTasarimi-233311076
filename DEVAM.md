@@ -86,7 +86,7 @@ EPPlus (resmî sınav Excel'i `report.xlsx`).
 4. Bu dosyanın §7'sine bir satır ekle (gerekirse §1-3'ü güncelle), panel değiştiyse panel `DEVAM.md`. Sonra Claude projesindeki `claude/DEVAM.md`'yi
    `project_write` (local_path ile) güncelle. Kabul testi `tests/kabul/veri/*.xlsx` dosyalarını yeniden üretir; hepsi.sh geri alır, commit öncesi `git status`'a bak.
 
-Dosya düzenleme yardımcısı: `python3 -c "import sys; sys.path.insert(0,'tests/araclar'); from ed import apply; apply(yol, [(eski, yeni)])"` (eski metin tam bir kez geçmeli).
+Dosya düzenleme yardımcısı: `python3 -c "import sys; sys.dont_write_bytecode=True; sys.path.insert(0,'tests/araclar'); from ed import apply; apply(yol, [(eski, yeni)])"` (eski metin tam bir kez geçmeli).
 Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.log`, `cd frontend && npx vite --port 5173` (5000'e proxy), Playwright'ta
 `localStorage.setItem('sd_token', token)` ve `sd_tour_seen`. Kabul testinden sonra veritabanında hazır hesaplar: `hocaa1.<ek>@kabul.test`,
 `baskana.<ek>@kabul.test`, `admin@selcuk.edu.tr`, şifre `Kabul-Test-2026x` (ek her çalıştırmada değişir: `SELECT "Email" FROM "Users"`).
