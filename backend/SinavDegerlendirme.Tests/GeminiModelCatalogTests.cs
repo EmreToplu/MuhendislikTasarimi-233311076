@@ -26,9 +26,9 @@ public class GeminiModelCatalogTests
     public void Bekleme_suresi_siniri(int sn, bool ok) =>
         Assert.Equal(ok, GeminiModelCatalog.Validate(O(("gemini-3.8-flash", true)), sn) == null);
 
-    [Fact] public void Katalog_benzersiz_ve_yedi_model()
+    [Fact] public void Katalog_benzersiz_ve_on_uc_model()
     {
-        Assert.Equal(7, GeminiModelCatalog.All.Count);
+        Assert.Equal(13, GeminiModelCatalog.All.Count);
         Assert.Equal(GeminiModelCatalog.All.Count, GeminiModelCatalog.All.Select(m => m.Id).Distinct().Count());
         Assert.Equal("Gemini 3.5 Flash-Lite", GeminiModelCatalog.NameOf("gemini-3.5-flash-lite"));
     }

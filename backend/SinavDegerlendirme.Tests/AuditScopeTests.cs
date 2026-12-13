@@ -22,14 +22,26 @@ public class AuditScopeTests
     private static List<AuditLog> Visible(AuditScopeFacts f) => All.Where(a => AuditScope.Allows(f, a)).ToList();
 
     [Fact]
-    public void Dekan_fakultesindeki_hepsini_ve_bolumsuz_kayitlari_gorur()
+    public void Dekan_yalniz_kendi_fakultesini_ilgilendiren_kayitlari_gorur()
     {
-        var all = Visible(new AuditScopeFacts(UserRole.Dean, 900));
-        Assert.Equal(All.Length, all.Count);
-        var fac = Visible(new AuditScopeFacts(UserRole.Dean, 900, FacultyDepartmentIds: new[] { 1 }));
-        Assert.All(fac, a => Assert.True(a.DepartmentId is null or 1));
-        Assert.Contains(fac, a => a.DepartmentId == null);
-        Assert.DoesNotContain(fac, a => a.DepartmentId == 2);
+        // Fakülte 10: bölüm 1; fakülte 20: bölüm 2. Dekan 900 (fakülte 10), dekan 901 (fakülte 20).
+        var logs = new[]
+        {
+            new AuditLog { UserId = 6, DepartmentId = 1, FacultyId = 10 },          // fakülte 10 bölüm işlemi
+            new AuditLog { UserId = 900, FacultyId = 10 },                          // dekan 900'ün kendi işlemi
+            new AuditLog { UserId = 901, FacultyId = 20 },                          // öbür dekanın işlemi
+            new AuditLog { UserId = 9, DepartmentId = 2, FacultyId = 20 },          // öbür fakültenin bölümü
+            new AuditLog { UserId = null, Entity = "AiApiKey" },                    // sistem çapında (YZ anahtarı): fakültesiz
+            new AuditLog { UserId = null, Entity = "Faculty", FacultyId = 10 },     // panelin fakülte 10 için yaptığı işlem
+            new AuditLog { UserId = 6, DepartmentId = 1 },                          // eski kayıt: fakülte yazılmamış, bölümden
+        };
+        var f = new AuditScopeFacts(UserRole.Dean, 900, FacultyId: 10, FacultyDepartmentIds: new[] { 1 });
+        var v = logs.Where(a => AuditScope.Allows(f, a)).ToList();
+        Assert.Equal(new[] { logs[0], logs[1], logs[5], logs[6] }, v);
+
+        // Fakültesi tanımsız dekan yalnızca kendi işlemlerini görür (eskiden hepsini görüyordu)
+        var none = logs.Where(a => AuditScope.Allows(new AuditScopeFacts(UserRole.Dean, 901), a)).ToList();
+        Assert.Equal(new[] { logs[2] }, none);
     }
 
     [Fact]

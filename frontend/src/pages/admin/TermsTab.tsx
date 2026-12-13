@@ -172,7 +172,7 @@ export default function TermsTab() {
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={4} className="py-10 text-center text-stone-500">Fakültede tanımlı bölüm yok. soldaki “Fakülte ve bölümler” bölümünden ekleyin.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={4} className="py-10 text-center text-stone-500">Fakültede tanımlı bölüm yok. soldaki “Bölümler” bölümünden ekleyin.</td></tr>}
             </tbody>
           </table>
         </div>

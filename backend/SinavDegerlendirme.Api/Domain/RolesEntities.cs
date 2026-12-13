@@ -104,6 +104,9 @@ public class AuditLog
     public string? Reason { get; set; }
     public string? Ip { get; set; }
     public int? DepartmentId { get; set; }
+    /// <summary>Kaydın ilgili olduğu fakülte (bölümden, fakülte/bölüm/kullanıcı kaydından ya da işlemi yapandan). Dekan kapsamı buna bakar;
+    /// sistem çapındaki kayıtlarda (YZ anahtarı, model sırası, genel ayarlar) boştur ve yalnızca yönetim panelinde görünür.</summary>
+    public int? FacultyId { get; set; }
     /// <summary>[KAYIT] Kaydın ilgili olduğu ders (öğretim elemanı kapsamı ve ders süzgeci için).</summary>
     public int? CourseId { get; set; }
     /// <summary>[YONETIM] İşlemi yapanın rolü (o anki), tarayıcı bilgisi ve istek adresi.</summary>

@@ -172,6 +172,25 @@ def main():
     s3, r3 = y.call("GET", "/api/sysadmin/ai/usage")
     madde("YZ model sirasi, anahtarlar, kullanim okunur", s == 200 and s2 == 200 and s3 == 200, (s, s2, s3))
 
+    # ------------------------------------------------------------ dekan islem kaydi kapsami (13.12.2026)
+    s, fak2 = y.call("POST", "/api/sysadmin/faculties", {"name": "Ikinci Fakulte " + os.urandom(2).hex(), "code": "IF"})
+    s, d2 = y.call("POST", "/api/sysadmin/users", {"fullName": "Ikinci Dekan", "title": "Prof. Dr.", "email": "dekan2.%s@kabul.test" % sfx,
+                                                   "staffNo": "E" + sfx, "role": "Dean", "facultyId": fak2["id"]})
+    s, r = anon.call("POST", "/api/auth/login", {"email": "dekan2.%s@kabul.test" % sfx, "password": d2["tempPassword"]})
+    d2api = Api(a.base, r["token"])
+    s, r = d2api.call("POST", "/api/auth/change-password", {"currentPassword": d2["tempPassword"], "newPassword": "Kapsam" + os.urandom(3).hex() + "Qz7"})
+    if s != 200:
+        print("dekan2 sifre degistirme:", s, r)
+    d2api = Api(a.base, r["token"])
+    s, kay = d2api.call("GET", "/api/audit?pageSize=200")
+    gorunen = (kay or {}).get("items", [])
+    yz_genel = {"AiSettingsChanged", "AiModelsChanged", "AiKeyAdded", "AiKeyDeleted", "AiKeysReordered"}
+    baska = [x for x in gorunen if x["action"] in yz_genel or (x["entity"] == "Faculty" and x["entityId"] == str(fid))
+             or x["userName"].startswith("Prof. Dr. Deneme Dekan")]
+    kendi = [x for x in gorunen if x["action"] == "PasswordChanged" or x["entity"] == "User"]
+    madde("Dekan yalniz kendi fakultesini ilgilendiren islem kayitlarini gorur (baska fakulte ve sistem capinda YZ kayitlari yok)",
+          s == 200 and not baska and len(kendi) >= 1, (s, baska[:3], len(gorunen)))
+
     # ------------------------------------------------------------ yedek, izleme
     s, r = y.call("GET", "/api/sysadmin/backups")
     madde("Sistem yedekleri panelden listelenir", s in (200, 503), s)

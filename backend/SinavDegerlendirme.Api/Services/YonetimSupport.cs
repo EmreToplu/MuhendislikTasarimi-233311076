@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -98,15 +99,59 @@ public static class SecurityLog
     {
         try
         {
+            static string? Cut(string? v, int n) => string.IsNullOrEmpty(v) ? null : v.Length > n ? v[..n] : v;
+            var ip = RequestInfo.Ip(ctx) ?? "";
+            var now = DateTime.UtcNow;
+
+            // İlgili hesap: kimlikten ya da e-postadan
+            var acc = account.Trim().ToLowerInvariant();
+            var user = await db.Users.AsNoTracking()
+                .Where(u => (userId != null && u.Id == userId) || (userId == null && u.Email.ToLower() == acc))
+                .Select(u => new { u.Id, u.Title, u.FullName, u.Role,
+                    Dept = db.Departments.Where(d => d.Id == u.DepartmentId).Select(d => d.Name).FirstOrDefault(),
+                    Fac = db.Faculties.Where(f => f.Id == (u.FacultyId ?? db.Departments.Where(d => d.Id == u.DepartmentId).Select(d => (int?)d.FacultyId).FirstOrDefault()))
+                        .Select(f => f.Name).FirstOrDefault() })
+                .FirstOrDefaultAsync();
+
+            // İşlemi yapan oturum
+            string? actor = null;
+            var p = ctx?.User;
+            if (p?.Identity?.IsAuthenticated == true)
+            {
+                var name = p.FindFirstValue(ClaimTypes.Name) ?? p.Identity.Name;
+                actor = p.FindFirst(TokenService.SysAdminIdClaim) != null ? $"Sistem yöneticisi: {name}" : $"{name} ({RequestInfo.Role(p)})";
+            }
+
+            int? failAcc = null, failIp = null;
+            if (type is SecurityEventType.LoginFailed or SecurityEventType.AdminLoginFailed or SecurityEventType.AccountLocked)
+            {
+                var since = now.AddHours(-24);
+                var failTypes = new[] { SecurityEventType.LoginFailed, SecurityEventType.AdminLoginFailed };
+                var isFail = type != SecurityEventType.AccountLocked ? 1 : 0;
+                failAcc = await db.SecurityEvents.CountAsync(e => e.At >= since && failTypes.Contains(e.Type) && e.Account.ToLower() == acc) + isFail;
+                if (ip.Length > 0) failIp = await db.SecurityEvents.CountAsync(e => e.At >= since && failTypes.Contains(e.Type) && e.Ip == ip) + isFail;
+            }
+
             db.SecurityEvents.Add(new SecurityEvent
             {
-                At = DateTime.UtcNow,
+                At = now,
                 Type = type,
                 Account = account.Length > 200 ? account[..200] : account,
-                UserId = userId,
-                Ip = RequestInfo.Ip(ctx) ?? "",
+                UserId = userId ?? user?.Id,
+                Ip = ip,
                 Path = ctx?.Request.Path.Value ?? "",
                 Detail = detail.Length > 500 ? detail[..500] : detail,
+                Method = Cut(ctx?.Request.Method, 10),
+                Query = Cut(ctx?.Request.QueryString.Value, 500),
+                UserAgent = Cut(RequestInfo.Agent(ctx), 300),
+                Referer = Cut(ctx?.Request.Headers.Referer.ToString(), 300),
+                TraceId = Cut(ctx?.TraceIdentifier, 64),
+                Actor = Cut(actor, 200),
+                AccountName = user == null ? null : Cut(string.IsNullOrWhiteSpace(user.Title) ? user.FullName : $"{user.Title} {user.FullName}", 200),
+                AccountRole = user == null ? null : Controllers.SysAdminAiController.RoleName(user.Role),
+                AccountUnit = user == null ? null : Cut(string.Join(" · ", new[] { user.Fac, user.Dept }.Where(x => !string.IsNullOrEmpty(x))), 300),
+                RecentFailuresAccount = failAcc,
+                RecentFailuresIp = failIp,
             });
             await db.SaveChangesAsync();
         }

@@ -111,20 +111,7 @@ public class OrganizationController : ControllerBase
         return new OrganizationDto(new FacultyDto(f.Id, f.Name, f.Code), await DepartmentDtosAsync(f.Id));
     }
 
-    [HttpPut("admin/organization/faculty")]
-    public async Task<FacultyDto> UpdateFaculty(SaveFacultyRequest req)
-    {
-        var s = await EnsureDeanAsync();
-        var f = await FacultyOfAsync(s);
-        var name = (req.Name ?? "").Trim();
-        if (name.Length == 0) throw ApiException.BadRequest("Fakülte adı zorunludur.");
-        var before = new { f.Name, f.Code };
-        f.Name = name;
-        if (!string.IsNullOrWhiteSpace(req.Code)) f.Code = req.Code.Trim().ToUpperInvariant();
-        await _db.SaveChangesAsync();
-        await _audit.LogAsync(AuditActions.FacultyUpdated, "Faculty", f.Id.ToString(), before, new { f.Name, f.Code }, null);
-        return new FacultyDto(f.Id, f.Name, f.Code);
-    }
+    // Fakülte adı ve kodu dekanlıktan değiştirilmez (13.12.2026); fakülteler yalnızca yönetim panelinden düzenlenir.
 
     [HttpPost("admin/departments")]
     public async Task<DepartmentDto> CreateDepartment(SaveDepartmentRequest req)

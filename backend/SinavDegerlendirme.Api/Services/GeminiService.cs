@@ -30,7 +30,8 @@ public class GeminiOptions
 }
 
 /// <summary>Gemini yanıtı: JSON, yanıtı veren model ve kullanıcıya gösterilecek deneme notları.</summary>
-public record GeminiResult(JsonNode Json, string Model, string ModelName, List<string> Notes, string? ModelVersion = null);
+/// <param name="ApiKey">Yanıtı veren anahtar ("Ana anahtar …abcd").</param>
+public record GeminiResult(JsonNode Json, string Model, string ModelName, List<string> Notes, string? ModelVersion = null, string? ApiKey = null);
 
 /// <summary>[YZ] İsteğe eklenen dosya (ör. PDF) — Gemini'ye inline_data olarak gönderilir.</summary>
 public record GeminiAttachment(string MimeType, byte[] Data);
@@ -40,7 +41,8 @@ public record GeminiAttachment(string MimeType, byte[] Data);
 ///  • Kota (429) ya da model kullanılamıyor (404 vb.) → beklemeden sıradaki modele geçilir.
 ///  • Yoğunluk (5xx), zaman aşımı, bağlantı hatası → RetryDelaySeconds bekleyip aynı model 1 kez daha denenir;
 ///    yine olmazsa sıradaki modele geçilir.
-///  • Geçersiz API anahtarı → hemen hata (diğer modeller de aynı anahtarı kullanır).
+///  • Anahtarlar sırayla denenir (yönetim panelindeki sıra; en sonda .env anahtarı): bir anahtar geçersizse hemen, yetkisiz (403)
+///    ya da kotası dolmuşsa (429) bütün modeller denendikten sonra sıradaki (yedek) anahtara geçilir. Hiçbir anahtar olmazsa hata.
 /// </summary>
 public class GeminiService
 {
@@ -48,12 +50,13 @@ public class GeminiService
     private readonly GeminiOptions _opt;
     private readonly ILogger<GeminiService> _log;
     private readonly AiSupport? _support;   // [YZ] yapay zekâ açık/kapalı denetimi ve istek kaydı (testlerde null)
-    private readonly AiKeyStore? _keys;     // [YZ] veritabanındaki anahtarlar (testlerde null: yalnızca .env/appsettings anahtarı)
+    private readonly IAiKeySource? _keys;   // [YZ] veritabanındaki anahtarlar, sıralı (testlerde null: yalnızca .env/appsettings anahtarı)
     private readonly IAiModelSource? _models;  // [YZ] Yönetim panelindeki model sırası (testlerde null: options sırası)
-    private string? _activeKey;             // bu istek için çözülmüş anahtar
+    private string? _activeKey;             // şu an denenen anahtar
+    private string? _activeKeyName;         // kayıtlarda görünen adı
     private static readonly TimeZoneInfo Istanbul = FindTz("Europe/Istanbul", "Turkey Standard Time");
 
-    public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log, AiSupport? support = null, AiKeyStore? keys = null, IAiModelSource? models = null)
+    public GeminiService(HttpClient http, GeminiOptions opt, ILogger<GeminiService> log, AiSupport? support = null, IAiKeySource? keys = null, IAiModelSource? models = null)
     {
         _http = http;
         _opt = opt;
@@ -67,15 +70,21 @@ public class GeminiService
     /// <summary>Kullanılabilir bir anahtar var mı: önce veritabanındaki (en son eklenen), yoksa .env/appsettings anahtarı.</summary>
     public async Task<bool> IsConfiguredAsync() => await ResolveKeyAsync() != null;
 
-    private async Task<string?> ResolveKeyAsync()
+    private async Task<string?> ResolveKeyAsync() => (await ResolveKeysAsync()).FirstOrDefault()?.Key;
+
+    /// <summary>Denenecek anahtarlar sırasıyla: panelde eklenenler (birincil önce), en sonda .env/appsettings anahtarı.</summary>
+    private async Task<List<AiKeyEntry>> ResolveKeysAsync()
     {
+        var list = new List<AiKeyEntry>();
         if (_keys != null)
-        {
-            var stored = await _keys.GetActiveKeyAsync();
-            if (!string.IsNullOrWhiteSpace(stored)) return stored.Trim();
-        }
-        return string.IsNullOrWhiteSpace(_opt.ApiKey) ? null : _opt.ApiKey.Trim();
+            list.AddRange((await _keys.GetKeysAsync()).Where(k => !string.IsNullOrWhiteSpace(k.Key)).Select(k => k with { Key = k.Key.Trim() }));
+        if (!string.IsNullOrWhiteSpace(_opt.ApiKey) && list.All(k => k.Key != _opt.ApiKey.Trim()))
+            list.Add(new AiKeyEntry(_opt.ApiKey.Trim(), ".env anahtarı", _opt.ApiKey.Trim().Length > 4 ? _opt.ApiKey.Trim()[^4..] : ""));
+        return list;
     }
+
+    /// <summary>Anahtarı değiştirmeyi gerektiren hata: anahtar geçersiz, yetkisiz ya da kota dolu.</summary>
+    private static bool IsKeyLevel(string? code) => code is "GEMINI_KEY_INVALID" or "GEMINI_FORBIDDEN" or "GEMINI_QUOTA";
 
     public string Model => _opt.Model;
 
@@ -134,8 +143,8 @@ public class GeminiService
         // [YZ] Gizlilik: istemden öğrenci numarası ve (verilirse) sınıf listesindeki adlar temizlenir
         prompt = Anonymizer.Clean(prompt, studentNames);
 
-        _activeKey = await ResolveKeyAsync();
-        if (_activeKey == null)
+        var keys = await ResolveKeysAsync();
+        if (keys.Count == 0)
             throw Fail(503, "GEMINI_KEY_MISSING",
                 "Gemini API anahtarı tanımlı değil. Yapay Zekâ sekmesinden bir anahtar ekleyin (ya da proje klasöründeki .env dosyasına GEMINI_API_KEY=... yazın).");
 
@@ -151,8 +160,15 @@ public class GeminiService
         var budget = Math.Min(budgetSeconds ?? _opt.TotalBudgetSeconds, _opt.TotalBudgetSeconds);
         double Left() => budget - (DateTime.UtcNow - started).TotalSeconds;
 
+        for (var k = 0; k < keys.Count; k++)
+        {
+        _activeKey = keys[k].Key;
+        _activeKeyName = keys.Count > 1 ? (k == 0 ? "Birincil anahtar" : $"{k}. yedek anahtar") + $" ({keys[k].Display})" : keys[k].Display;
+        var keyFailures = new List<ApiException>();
+        var keyDead = false;   // anahtar geçersiz: diğer modelleri bu anahtarla denemeye gerek yok
         foreach (var model in models)
         {
+            if (keyDead) break;
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 if (Left() < 10) break;
@@ -164,14 +180,20 @@ public class GeminiService
                     if (validate != null) json = validate(json);
                     if (failures.Count > 0)
                         _log.LogInformation("Gemini: {Model} ile yanıt alındı ({Count} başarısız denemeden sonra)", model, failures.Count);
-                    return new GeminiResult(json, model, DisplayName(model), notes, version);
+                    return new GeminiResult(json, model, DisplayName(model), notes, version, keys[k].Display);
                 }
                 catch (ApiException ex)
                 {
                     failures.Add((model, ex));
+                    keyFailures.Add(ex);
                     var next = Classify(ex.Code);
                     var name = DisplayName(model);
-                    if (next == Next.Stop) throw ex;
+                    if (next == Next.Stop)
+                    {
+                        if (k == keys.Count - 1) throw ex;
+                        keyDead = true;
+                        break;
+                    }
                     if (next == Next.Retry && attempt == 0 && Left() > retryDelay + 15)
                     {
                         notes.Add($"{name} {Reason(ex)}; {retryDelay} sn sonra yeniden denendi.");
@@ -187,6 +209,15 @@ public class GeminiService
                 }
             }
             if (Left() < 10) break;
+        }
+        // Bu anahtarla hiçbir model yanıt vermedi. Sorun anahtardaysa (geçersiz, yetkisiz, kota) sıradaki anahtar denenir.
+        var hasNext = k < keys.Count - 1 && Left() >= 10;
+        if (!hasNext || !keyFailures.Any(e => IsKeyLevel(e.Code))) break;
+        var keyWhy = keyFailures.Any(e => e.Code == "GEMINI_KEY_INVALID") ? "geçersiz"
+            : keyFailures.Any(e => e.Code == "GEMINI_FORBIDDEN") ? "yetkisiz (izin ya da faturalandırma sorunu)"
+            : "kotası dolmuş";
+        notes.Add($"{_activeKeyName} {keyWhy}; {keys[k + 1].Display} yedek anahtarına geçildi.");
+        _log.LogWarning("Gemini: {Key} {Why}; yedek anahtara geçiliyor", keys[k].Display, keyWhy);
         }
 
         throw AllFailed(failures, notes, Left() < 10);
@@ -284,7 +315,7 @@ public class GeminiService
 
     private Task LogCallAsync(string feature, string model, string? version, int promptChars, int responseChars, bool ok, string? code,
         long durationMs, string? errorMessage) =>
-        _support?.LogAsync(feature, model, version, promptChars, responseChars, ok, code, durationMs, errorMessage) ?? Task.CompletedTask;
+        _support?.LogAsync(feature, model, version, promptChars, responseChars, ok, code, durationMs, errorMessage, _activeKeyName) ?? Task.CompletedTask;
 
     /// <summary>Yanıttaki "modelVersion" alanı (ör. "gemini-3.8-flash-001").</summary>
     private static string? ModelVersionOf(string raw)

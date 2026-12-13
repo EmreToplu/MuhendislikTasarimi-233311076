@@ -40,7 +40,7 @@ export default function DepartmentPage({ embedded = false }: { embedded?: boolea
   if (depts.isLoading) return <Spinner />;
   if (depts.error) return <ErrorText error={depts.error} />;
   if (!isHead && (depts.data?.length ?? 0) === 0) {
-    return <Alert kind="info">Fakültede tanımlı bölüm yok. Dekanlık Yönetimi’nde soldaki “Fakülte ve bölümler” bölümünden bölüm ekleyin.</Alert>;
+    return <Alert kind="info">Fakültede tanımlı bölüm yok. Dekanlık Yönetimi’nde soldaki “Bölümler” bölümünden bölüm ekleyin.</Alert>;
   }
 
   const o = overview.data;

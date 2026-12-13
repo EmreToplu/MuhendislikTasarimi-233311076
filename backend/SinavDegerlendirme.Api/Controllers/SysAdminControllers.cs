@@ -262,7 +262,7 @@ public class SysAdminController : ControllerBase
 
         // Bölüm başkanlığı ilgili fakültenin dekanının yetkisindedir; panel başkan atayamaz ve başkanın rolünü/bölümünü değiştiremez.
         if (req.Role == UserRole.DepartmentHead && existing?.Role != UserRole.DepartmentHead)
-            throw ApiException.Forbidden("Bölüm başkanını ilgili fakültenin dekanı atar (Dekanlık > Fakülte ve bölümler).");
+            throw ApiException.Forbidden("Bölüm başkanını ilgili fakültenin dekanı atar (Dekanlık Yönetimi > Bölümler).");
         if (existing?.Role == UserRole.DepartmentHead && (req.Role != UserRole.DepartmentHead || req.DepartmentId != existing.DepartmentId))
             throw ApiException.Forbidden("Bölüm başkanının rolünü ve bölümünü ilgili fakültenin dekanı değiştirir.");
         if (!Enum.IsDefined(req.Role) || (int)req.Role == 1) throw ApiException.BadRequest("Geçersiz rol.");
@@ -273,8 +273,10 @@ public class SysAdminController : ControllerBase
                 throw ApiException.BadRequest("Dekan hesabı için fakülte seçin.");
             return (req.FacultyId, null);
         }
+        if (req.FacultyId == null && existing == null) throw ApiException.BadRequest("Önce fakülte seçin.");
         var dept = req.DepartmentId == null ? null : await _db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == req.DepartmentId);
         if (dept == null) throw ApiException.BadRequest("Bölüm seçin.");
+        if (req.FacultyId != null && dept.FacultyId != req.FacultyId) throw ApiException.BadRequest("Seçilen bölüm bu fakülteye ait değil.");
         return (dept.FacultyId, dept.Id);
     }
 
@@ -788,7 +790,22 @@ public class SysAdminAiController : ControllerBase
     {
         var keys = await _keys.ListAsync();
         var active = keys.FirstOrDefault()?.Id;
-        return keys.Select(k => new AiKeyDto(k.Id, k.Label, k.Hint, k.CreatedAt, k.Id == active)).ToList();
+        return keys.Select((k, i) => new AiKeyDto(k.Id, k.Label, k.Hint, k.CreatedAt, k.Id == active, i + 1)).ToList();
+    }
+
+    /// <summary>Anahtar sırası: ilk kimlik birincil, sonrakiler sırasıyla yedek.</summary>
+    [HttpPut("keys/order")]
+    public async Task<List<AiKeyDto>> OrderKeys(AiKeyOrderRequest req)
+    {
+        var ids = req.Ids ?? new();
+        var before = await _keys.ListAsync();
+        if (ids.Count == 0 || ids.Any(id => before.All(k => k.Id != id))) throw ApiException.BadRequest("Anahtar sırası geçersiz.");
+        await _keys.ReorderAsync(ids);
+        var after = await ListKeys();
+        string Fmt(IEnumerable<(string L, string H)> x) => string.Join(" → ", x.Select(k => $"{k.L} …{k.H}"));
+        await _audit.LogAsync("AiKeysReordered", "AiApiKey", null, new { Order = Fmt(before.Select(k => (k.Label, k.Hint))) },
+            new { Order = Fmt(after.Select(k => (k.Label, k.Hint))) }, null);
+        return after;
     }
 
     [HttpPost("keys")]
@@ -838,7 +855,7 @@ public class SysAdminAiController : ControllerBase
             Unit(l.UserId), l.Feature, GeminiModelCatalog.NameOf(l.Model), l.PromptChars, l.ResponseChars, l.Success, l.ErrorCode,
             l.ModelVersion, l.UserId != null && users.TryGetValue(l.UserId.Value, out var ru) ? RoleName(ru.Role) : null,
             l.UserId != null && users.TryGetValue(l.UserId.Value, out var eu) ? eu.Email : null,
-            l.Ip, l.UserAgent, l.RequestPath, l.DurationMs, l.ErrorMessage)).ToList();
+            l.Ip, l.UserAgent, l.RequestPath, l.DurationMs, l.ErrorMessage, l.ApiKey)).ToList();
         return new SysAiUsageDto(byUnit, byModel, recent, logs.Count, logs.Count(l => !l.Success));
     }
 
@@ -944,14 +961,15 @@ public class SysAdminMonitorController : ControllerBase
         if (!string.IsNullOrWhiteSpace(q))
         {
             var t = q.Trim().ToLower();
-            query = query.Where(e => e.Account.ToLower().Contains(t) || e.Ip.Contains(t));
+            query = query.Where(e => e.Account.ToLower().Contains(t) || e.Ip.Contains(t) || (e.AccountName != null && e.AccountName.ToLower().Contains(t)));
         }
         if (from != null) query = query.Where(e => e.At >= DateTime.SpecifyKind(from.Value.Date, DateTimeKind.Utc));
         if (to != null) query = query.Where(e => e.At < DateTime.SpecifyKind(to.Value.Date.AddDays(1), DateTimeKind.Utc));
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 10, 100);
         var total = await query.CountAsync();
         var rows = await query.OrderByDescending(e => e.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(e => new SysSecurityEventDto(e.Id, e.At, e.Type, e.Account, e.Ip, e.Path, e.Detail)).ToListAsync();
+            .Select(e => new SysSecurityEventDto(e.Id, e.At, e.Type, e.Account, e.Ip, e.Path, e.Detail, e.Method, e.Query, e.UserAgent, e.Referer,
+                e.TraceId, e.Actor, e.AccountName, e.AccountRole, e.AccountUnit, e.RecentFailuresAccount, e.RecentFailuresIp)).ToListAsync();
         return new SysPage<SysSecurityEventDto>(rows, total, page, pageSize);
     }
 

@@ -18,7 +18,6 @@ export default function OrganizationTab() {
   });
   const [editing, setEditing] = useState<Department | "new" | null>(null);
   const [headFor, setHeadFor] = useState<Department | null>(null);
-  const [facultyEdit, setFacultyEdit] = useState(false);
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["admin-org"] });
@@ -64,7 +63,7 @@ export default function OrganizationTab() {
     <div className="card p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2>Fakülte ve bölümler</h2>
+          <h2>Bölümler</h2>
           <p className="mt-1 text-sm text-stone-600">
             Bölümleri tanımlayın, bölüm başkanı atayın. Bölüm başkanı atanan kullanıcının yetkisi <b>Bölüm Başkanı</b> olur;
             kendi bölümünün derslerini salt-okuma görür ve bölümündeki derslere öğretim elemanı atar.
@@ -78,7 +77,6 @@ export default function OrganizationTab() {
           <div className="text-xs text-stone-500">Fakülte</div>
           <div className="font-semibold text-stone-900">{faculty.name} <span className="ml-1 font-mono text-xs text-stone-500">{faculty.code}</span></div>
         </div>
-        <button className="btn-outline btn-sm" onClick={() => setFacultyEdit(true)}>Düzenle</button>
       </div>
 
       <div data-tour="bolum-tablo" className="mt-4 overflow-x-auto">
@@ -136,7 +134,6 @@ export default function OrganizationTab() {
       {editing && <DepartmentModal dept={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
       {catalogFor && <CatalogModal dept={catalogFor} onClose={() => setCatalogFor(null)} />}
       {headFor && <HeadModal dept={headFor} onClose={() => setHeadFor(null)} onSaved={() => { setHeadFor(null); refresh(); }} />}
-      {facultyEdit && <FacultyModal name={faculty.name} code={faculty.code} onClose={() => setFacultyEdit(false)} onSaved={() => { setFacultyEdit(false); refresh(); }} />}
     </div>
   );
 }
@@ -250,29 +247,6 @@ function CatalogModal({ dept, onClose }: { dept: Department; onClose: () => void
             emptyText={cat.data.bolognaUrl ? "Katalog boş. Bölüm başkanı Bölüm Yönetimi > Dersleri Güncelle'den dersleri getirdiğinde burada listelenir." : "Bu bölüm için Bologna adresi kayıtlı değil. Bölümü düzenleyip adresi girin."} />
         </div>
       )}
-    </Modal>
-  );
-}
-
-function FacultyModal({ name: n0, code: c0, onClose, onSaved }: { name: string; code: string; onClose: () => void; onSaved: () => void }) {
-  const toast = useToast();
-  const [name, setName] = useState(n0);
-  const [code, setCode] = useState(c0);
-  const save = useMutation({
-    mutationFn: () => api.put("/admin/organization/faculty", { name, code }),
-    onSuccess: () => { toast.success("Fakülte bilgisi güncellendi."); onSaved(); },
-  });
-  return (
-    <Modal open title="Fakülteyi düzenle" onClose={onClose}
-      footer={<>
-        <button className="btn-outline" onClick={onClose}>Vazgeç</button>
-        <button className="btn-primary" disabled={!name.trim() || save.isPending} onClick={() => save.mutate()}>Kaydet</button>
-      </>}>
-      <div className="space-y-3">
-        <div><label className="label">Fakülte adı</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></div>
-        <div><label className="label">Kod</label><input className="input uppercase" value={code} onChange={(e) => setCode(e.target.value)} /></div>
-        <ErrorText error={save.error} />
-      </div>
     </Modal>
   );
 }

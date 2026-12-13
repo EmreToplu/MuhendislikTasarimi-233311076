@@ -45,11 +45,13 @@ public record SysAiGlobalDto(bool AiEnabled, bool KeyConfigured);
 public record SysAiUnitDto(int Id, string Kind, string Name, int? FacultyId, bool Enabled, int Requests30d, int Errors30d);
 public record SysAiUsageRowDto(string Unit, int Requests, int Errors, long PromptChars, long ResponseChars);
 public record SysAiLogDto(long Id, DateTime At, string? UserName, string? Unit, string Feature, string Model, int PromptChars, int ResponseChars, bool Success, string? ErrorCode,
-    string? ModelVersion, string? UserRole, string? Email, string? Ip, string? UserAgent, string? RequestPath, long DurationMs, string? ErrorMessage);
+    string? ModelVersion, string? UserRole, string? Email, string? Ip, string? UserAgent, string? RequestPath, long DurationMs, string? ErrorMessage, string? ApiKey = null);
 public record SysAiUsageDto(List<SysAiUsageRowDto> ByUnit, List<SysAiUsageRowDto> ByModel, List<SysAiLogDto> Recent, int Total30d, int Errors30d);
 
 public record SysErrorDto(long Id, string ErrorNo, DateTime At, int Status, string Code, string Method, string Path, int? UserId, string? UserName, string Message, string Detail,
     string? Query, string? Ip, string? UserAgent, string? UserRole, string? TraceId);
-public record SysSecurityEventDto(long Id, DateTime At, SecurityEventType Type, string Account, string Ip, string Path, string Detail);
+public record SysSecurityEventDto(long Id, DateTime At, SecurityEventType Type, string Account, string Ip, string Path, string Detail,
+    string? Method = null, string? Query = null, string? UserAgent = null, string? Referer = null, string? TraceId = null, string? Actor = null,
+    string? AccountName = null, string? AccountRole = null, string? AccountUnit = null, int? RecentFailuresAccount = null, int? RecentFailuresIp = null);
 public record SysJobDto(string Kind, string Name, string State, DateTime? StartedAt, DateTime? FinishedAt, string? Error, int Done, int Total, int? DepartmentId, bool CanRestart);
 public record SysPage<T>(List<T> Items, int Total, int Page, int PageSize);

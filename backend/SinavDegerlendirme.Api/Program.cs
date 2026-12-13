@@ -156,6 +156,7 @@ builder.Services.AddScoped<OpticalLayoutService>();   // [YONETIM]
 builder.Services.AddSingleton(builder.Configuration.GetSection("Gemini").Get<GeminiOptions>() ?? new GeminiOptions());
 builder.Services.AddHttpClient<GeminiService>();
 builder.Services.AddScoped<AiKeyStore>();
+builder.Services.AddScoped<IAiKeySource>(sp => sp.GetRequiredService<AiKeyStore>());
 builder.Services.AddScoped<AiModelStore>();
 builder.Services.AddScoped<IAiModelSource>(sp => sp.GetRequiredService<AiModelStore>());
 // [YZ] Gemini anahtarları DataProtection ile şifrelenir; anahtar halkası konteyner yeniden kurulunca kaybolmasın diye klasöre yazılır.

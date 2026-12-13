@@ -104,6 +104,7 @@ public class AuditPresenter
         ["BolognaUrlChanged"] = "Bologna Birimler adresi değiştirildi",
         ["BolognaImportStarted"] = "Bologna'dan aktarım başlatıldı",
         ["BolognaOutcomesApplied"] = "Bologna öğrenim çıktıları işlendi",
+        ["AiKeysReordered"] = "Yapay zekâ anahtar sırası değiştirildi",
         ["BolognaImportApplied"] = "Bologna'dan aktarım uygulandı",
         ["TempPasswordReset"] = "Yeni geçici şifre üretildi",
         ["ExamEvaluationEdited"] = "Sınav değerlendirmesi düzenlendi",

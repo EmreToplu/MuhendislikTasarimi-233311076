@@ -112,7 +112,7 @@ Kısaltmalar (kontrol yeri):
 | Uç | Kim | Kontrol | Önce? |
 |---|---|---|---|
 | GET organization/departments | oturum | yalnızca kendi fakültesi | evet |
-| GET admin/organization, PUT admin/organization/faculty | Dekan | Dekan | evet |
+| GET admin/organization (PUT admin/organization/faculty 13.12.2026 kaldırıldı: fakülte yalnızca yönetim panelinden) | Dekan | Dekan | evet |
 | POST admin/departments | Dekan | Dekan, arka plan işi kayıttan sonra başlar | evet |
 | PUT/DELETE admin/departments/{id}, PUT …/head | Dekan (kendi fakültesi) | Dekan + fakülte | evet |
 | GET departments/{id}/catalog | Dekan (fakültesi) / bölümün başkanı | `CanViewDepartment` **(düzeltildi: her oturuma açıktı)** | evet |

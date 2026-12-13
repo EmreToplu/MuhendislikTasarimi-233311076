@@ -30,6 +30,8 @@ public class AiRequestLog
     public string? RequestPath { get; set; }
     public long DurationMs { get; set; }
     public string? ErrorMessage { get; set; }
+    /// <summary>İstekte kullanılan anahtarın etiketi ve son 4 karakteri ("Ana anahtar …abcd"); .env anahtarında ".env anahtarı".</summary>
+    public string? ApiKey { get; set; }
 }
 
 /// <summary>Yapay zekânın ürettiği ve sunucuda gerçek istatistikle doğrulanmış iyileştirme önerisi.</summary>
@@ -81,6 +83,8 @@ public class AiApiKey
     public string ProtectedKey { get; set; } = "";
     public string Hint { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Kullanım sırası: küçük olan önce (birincil). Eşitlikte son eklenen önce. Yeni anahtar en öne eklenir.</summary>
+    public int Priority { get; set; }
 }
 
 /// <summary>[YZ] Dekanlık panelinden ayarlanan model sırası. Priority küçük olan önce denenir; Enabled=false atlanır.</summary>

@@ -127,7 +127,7 @@ export default function AuditTab({ scope = "dean" }: { scope?: AuditScopeKind })
                   const toggle = () => canOpen && setOpenId(open ? null : l.id);
                   return (
                   <Fragment key={l.id}>
-                    <tr className={canOpen ? `cursor-pointer ${open ? "bg-orange-50/60" : "hover:bg-stone-50"}` : ""} onClick={toggle}>
+                    <tr className={canOpen ? `cursor-pointer transition ${open ? "row-open" : "hover:bg-orange-50"}` : ""} onClick={toggle}>
                       <td className="whitespace-nowrap text-xs">{dt(l.at)}</td>
                       <td>{l.userName}</td>
                       <td>
@@ -143,7 +143,7 @@ export default function AuditTab({ scope = "dean" }: { scope?: AuditScopeKind })
                       <td className="max-w-xs truncate text-xs text-stone-600" title={l.reason ?? ""}>{l.reason ?? "—"}</td>
                       <td className="text-right">
                         {canOpen && (
-                          <button className={`${open ? "btn-primary" : "btn-outline"} btn-sm`} aria-expanded={open}
+                          <button className={`btn-sm ${open ? "btn bg-white text-orange-700 hover:bg-orange-50" : "btn-outline"}`} aria-expanded={open}
                             onClick={(e) => { e.stopPropagation(); toggle(); }}>
                             {open ? "Gizle" : "Göster"}
                           </button>
@@ -152,7 +152,7 @@ export default function AuditTab({ scope = "dean" }: { scope?: AuditScopeKind })
                     </tr>
                     {open && (
                       <tr>
-                        <td colSpan={6} className="bg-stone-50">
+                        <td colSpan={6} className="row-detail">
                           <Details rows={l.details ?? []} />
                           {l.ip && <p className="mt-2 text-xs text-stone-500">İşlemin yapıldığı bilgisayarın IP adresi: {l.ip}</p>}
                         </td>

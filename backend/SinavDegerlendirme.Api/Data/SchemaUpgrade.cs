@@ -433,6 +433,17 @@ public static class SchemaUpgrade
         )
         """,
         """CREATE INDEX IF NOT EXISTS "IX_SecurityEvents_At" ON "SecurityEvents" ("At")""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "Method" varchar(10) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "Query" varchar(500) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "UserAgent" varchar(300) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "Referer" varchar(300) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "TraceId" varchar(64) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "Actor" varchar(200) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "AccountName" varchar(200) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "AccountRole" varchar(40) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "AccountUnit" varchar(300) NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "RecentFailuresAccount" integer NULL""",
+        """ALTER TABLE "SecurityEvents" ADD COLUMN IF NOT EXISTS "RecentFailuresIp" integer NULL""",
         """ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "FailedLoginCount" integer NOT NULL DEFAULT 0""",
         """ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "LockedAt" timestamp with time zone NULL""",
         """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "PasswordMinLength" integer NOT NULL DEFAULT 8""",
@@ -447,6 +458,12 @@ public static class SchemaUpgrade
         """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "RequestPath" text NULL""",
         """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "DurationMs" bigint NOT NULL DEFAULT 0""",
         """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "ErrorMessage" text NULL""",
+        """ALTER TABLE "AiRequestLogs" ADD COLUMN IF NOT EXISTS "ApiKey" varchar(120) NULL""",
+        """ALTER TABLE "AiApiKeys" ADD COLUMN IF NOT EXISTS "Priority" integer NOT NULL DEFAULT 0""",
+        """ALTER TABLE "AuditLogs" ADD COLUMN IF NOT EXISTS "FacultyId" integer NULL""",
+        """CREATE INDEX IF NOT EXISTS "IX_AuditLogs_FacultyId" ON "AuditLogs" ("FacultyId")""",
+        // Gemini API'de bulunmayan modeller sıradan çıkarılır (13.12.2026)
+        """DELETE FROM "AiModelSettings" WHERE "Model" IN ('gemini-3.7-flash', 'gemini-3.5-flash')""",
         """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "Query" text NULL""",
         """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "Ip" text NULL""",
         """ALTER TABLE "ErrorLogs" ADD COLUMN IF NOT EXISTS "UserAgent" text NULL""",
@@ -474,6 +491,19 @@ public static class SchemaUpgrade
     /// </summary>
     private static readonly (string Name, string Sql)[] OneTimeFixes =
     {
+        // [KAYIT] İşlem kayıtlarının fakültesi (dekan kapsamı): bölümden, Faculty/Department/User kaydından ya da işlemi yapandan.
+        ("2026-12-13-audit-faculty", """
+            UPDATE "AuditLogs" a SET "FacultyId" = d."FacultyId" FROM "Departments" d
+              WHERE a."FacultyId" IS NULL AND a."DepartmentId" = d."Id";
+            UPDATE "AuditLogs" a SET "FacultyId" = f."Id" FROM "Faculties" f
+              WHERE a."FacultyId" IS NULL AND a."Entity" = 'Faculty' AND a."EntityId" = f."Id"::text;
+            UPDATE "AuditLogs" a SET "FacultyId" = d."FacultyId" FROM "Departments" d
+              WHERE a."FacultyId" IS NULL AND a."Entity" = 'Department' AND a."EntityId" = d."Id"::text;
+            UPDATE "AuditLogs" a SET "FacultyId" = COALESCE(u."FacultyId", d."FacultyId") FROM "Users" u LEFT JOIN "Departments" d ON d."Id" = u."DepartmentId"
+              WHERE a."FacultyId" IS NULL AND a."Entity" = 'User' AND a."EntityId" = u."Id"::text;
+            UPDATE "AuditLogs" a SET "FacultyId" = COALESCE(u."FacultyId", d."FacultyId") FROM "Users" u LEFT JOIN "Departments" d ON d."Id" = u."DepartmentId"
+              WHERE a."FacultyId" IS NULL AND a."UserId" = u."Id";
+            """),
         // Açık uçlu sınavlarda eskiden puan girilmeyen öğrenci 0 almış sayılıyordu (girmedi değil).
         // Hiç puanı, bonusu ve elle düzeltmesi olmayan kayıtlar "girmedi" (G) yapılır.
         ("2026-10-22-open-ended-absent", """

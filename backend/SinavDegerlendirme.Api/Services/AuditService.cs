@@ -98,6 +98,31 @@ public class AuditService
     /// istek bilgileri (IP, tarayıcı, istek, rol, kullanıcı) başlatırken <see cref="Capture"/> ile alınır, görevde <see cref="Use"/>
     /// ile etkinleştirilir; LogAsync HttpContext yoksa bunları yazar.
     /// </summary>
+    /// <summary>
+    /// Kaydın fakültesi: bölümden; yoksa kayıt bir fakülte, bölüm ya da kullanıcıysa onun fakültesi; o da yoksa işlemi yapanın
+    /// fakültesi. Sistem çapındaki kayıtlarda (YZ ayarları, genel ayarlar) null kalır.
+    /// </summary>
+    private async Task<int?> FacultyOfAsync(string entity, string? entityId, int? departmentId, int? uid)
+    {
+        if (departmentId != null)
+            return await _db.Departments.AsNoTracking().Where(d => d.Id == departmentId).Select(d => (int?)d.FacultyId).FirstOrDefaultAsync();
+        if (int.TryParse(entityId, out var id))
+        {
+            switch (entity)
+            {
+                case "Faculty": return await _db.Faculties.AsNoTracking().AnyAsync(f => f.Id == id) ? id : null;
+                case "Department": return await _db.Departments.AsNoTracking().Where(d => d.Id == id).Select(d => (int?)d.FacultyId).FirstOrDefaultAsync();
+                case "User": return await UserFacultyAsync(id);
+            }
+        }
+        return uid == null ? null : await UserFacultyAsync(uid.Value);
+    }
+
+    private async Task<int?> UserFacultyAsync(int userId) =>
+        await _db.Users.AsNoTracking().Where(u => u.Id == userId)
+            .Select(u => u.FacultyId ?? _db.Departments.Where(d => d.Id == u.DepartmentId).Select(d => (int?)d.FacultyId).FirstOrDefault())
+            .FirstOrDefaultAsync();
+
     public sealed record RequestSnapshot(string? Ip, string? Agent, string? Path, string? Role, string? UserName, int? UserId);
 
     private static readonly AsyncLocal<RequestSnapshot?> Ambient = new();
@@ -150,6 +175,7 @@ public class AuditService
             departmentId = await _db.Courses.AsNoTracking().Where(c => c.Id == courseId).Select(c => c.DepartmentId).FirstOrDefaultAsync();
         if (departmentId == null && uid != null)
             departmentId = await _db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.DepartmentId).FirstOrDefaultAsync();
+        var facultyId = await FacultyOfAsync(entity, entityId, departmentId, uid);
 
         _db.AuditLogs.Add(new AuditLog
         {
@@ -164,6 +190,7 @@ public class AuditService
             Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
             Ip = ctx != null ? RequestInfo.Ip(ctx) : amb?.Ip,
             DepartmentId = departmentId,
+            FacultyId = facultyId,
             CourseId = courseId,
             UserRole = ctx != null ? RequestInfo.Role(principal) : amb?.Role,
             UserAgent = ctx != null ? RequestInfo.Agent(ctx) : amb?.Agent,

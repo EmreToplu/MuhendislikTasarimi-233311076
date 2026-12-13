@@ -11,6 +11,12 @@
 }
 
 @layer components {
+  /* Genişletilebilir tablolarda açık satır: marka turuncusu, beyaz yazı; altındaki ayrıntı açık turuncu (13.12.2026) */
+  .row-open { @apply bg-orange-500 text-white hover:bg-orange-500; }
+  .row-open > td { color: #fff; }
+  .row-open > td :where(:not(.badge):not(.badge *):not(button):not(button *)) { color: inherit; }
+  .row-detail { @apply border-b-2 border-orange-200 bg-orange-50/70; }
+
   .card { @apply rounded-2xl border border-stone-200/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]; }
 
   .btn {

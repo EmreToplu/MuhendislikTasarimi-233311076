@@ -75,7 +75,7 @@ public class AiSupport
     }
 
     public virtual async Task LogAsync(string feature, string model, string? modelVersion, int promptChars, int responseChars, bool success, string? errorCode,
-        long durationMs = 0, string? errorMessage = null)
+        long durationMs = 0, string? errorMessage = null, string? apiKey = null)
     {
         try
         {
@@ -91,6 +91,7 @@ public class AiSupport
                 Ip = RequestInfo.Ip(_http.HttpContext), UserAgent = RequestInfo.Agent(_http.HttpContext),
                 RequestPath = _http.HttpContext == null ? null : $"{_http.HttpContext.Request.Method} {_http.HttpContext.Request.Path}",
                 DurationMs = durationMs,
+                ApiKey = apiKey == null ? null : apiKey.Length > 120 ? apiKey[..120] : apiKey,
                 ErrorMessage = errorMessage == null ? null : errorMessage.Length > 2000 ? errorMessage[..2000] : errorMessage,
             });
             await db.SaveChangesAsync();

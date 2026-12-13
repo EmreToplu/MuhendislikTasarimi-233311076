@@ -13,7 +13,7 @@ import { usePageTour } from "../../components/Tour";
 type Section = { id: string; title: string; icon: IconName; Component: () => JSX.Element | null };
 const GROUPS: { title: string; items: Section[] }[] = [
   { title: "Fakülte", items: [
-    { id: "bolum", title: "Fakülte ve bölümler", icon: "building", Component: OrganizationTab },
+    { id: "bolum", title: "Bölümler", icon: "building", Component: OrganizationTab },
     { id: "donem", title: "Dönemler", icon: "calendar", Component: TermsTab },
     { id: "raporlar", title: "Raporlar", icon: "chart", Component: FacultyReportTab }, // [RAPOR2] fakülte + bölüm raporları tek sayfada
   ] },

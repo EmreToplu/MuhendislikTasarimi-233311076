@@ -8,11 +8,13 @@ namespace SinavDegerlendirme.Api.Logic;
 // [KAYIT] İşlem kayıtlarının görme kapsamı, ders numarası çıkarımı ve dışa aktarma biçimi: veritabanına dokunmayan saf mantık (birim testli).
 
 /// <summary>
-/// Kapsamı kurmak için gereken olgular. Rol Dekan ise FacultyDepartmentIds (null: fakülte tanımsız, hepsi); Bölüm Başkanı ise
+/// Kapsamı kurmak için gereken olgular. Rol Dekan ise FacultyId (kaydın fakültesi buna eşit olmalı; FacultyDepartmentIds eski
+/// kayıtlar için yedek); Bölüm Başkanı ise
 /// DepartmentId, DepartmentUserIds, DepartmentCourseIds; diğer roller için AssistantsByCourse (sorumlu olunan ders → o dersin asistanları).
 /// </summary>
 public record AuditScopeFacts(
     UserRole Role, int UserId, int? DepartmentId = null,
+    int? FacultyId = null,
     IReadOnlyCollection<int>? FacultyDepartmentIds = null,
     IReadOnlyCollection<int>? DepartmentUserIds = null,
     IReadOnlyCollection<int>? DepartmentCourseIds = null,
@@ -28,10 +30,14 @@ public static class AuditScope
         {
             case UserRole.Dean:
             {
-                // Fakültedeki bölümlerin kayıtları + bölümsüz kayıtlar; fakülte tanımsızsa hepsi
-                if (f.FacultyDepartmentIds == null) return a => true;
-                var depts = f.FacultyDepartmentIds.ToList();
-                return a => a.DepartmentId == null || depts.Contains(a.DepartmentId.Value);
+                // Kendi işlemleri + kendi fakültesini ilgilendiren kayıtlar (fakültesi ya da fakültedeki bir bölümü).
+                // Başka fakültelerin ve sistem çapındaki kayıtlar (YZ anahtarı, model sırası, genel ayarlar; fakültesiz) görünmez.
+                var fid = f.FacultyId;
+                var depts = (f.FacultyDepartmentIds ?? Array.Empty<int>()).ToList();
+                return Or(
+                    a => a.UserId == me,
+                    a => fid != null && a.FacultyId == fid,
+                    a => a.FacultyId == null && a.DepartmentId != null && depts.Contains(a.DepartmentId.Value));
             }
             case UserRole.DepartmentHead:
             {

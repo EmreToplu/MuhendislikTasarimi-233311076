@@ -42,7 +42,11 @@ public class AuditController : ControllerBase
         {
             case UserRole.Dean:
                 if (s.FacultyId != null)
-                    facts = facts with { FacultyDepartmentIds = await _db.Departments.AsNoTracking().Where(d => d.FacultyId == s.FacultyId).Select(d => d.Id).ToListAsync() };
+                    facts = facts with
+                    {
+                        FacultyId = s.FacultyId,
+                        FacultyDepartmentIds = await _db.Departments.AsNoTracking().Where(d => d.FacultyId == s.FacultyId).Select(d => d.Id).ToListAsync(),
+                    };
                 break;
             case UserRole.DepartmentHead:
                 if (s.DepartmentId != null)

@@ -17,9 +17,9 @@ const AUDIT_STEPS = (who: string): TourStep[] => [
 
 export const TOURS: Record<string, Tour> = {
   // ------------------------------------------------------------------ Dekanlık Yönetimi
-  "dekanlik.bolum": { title: "Fakülte ve bölümler", steps: [
+  "dekanlik.bolum": { title: "Bölümler", steps: [
     MENU,
-    { target: "fakulte", title: "Fakülte bilgisi", text: "Fakültenin adını ve kodunu buradan düzenleyin." },
+    { target: "fakulte", title: "Fakülte", text: "Bağlı olduğunuz fakülte. Fakültenin adı ve kodu yalnızca sistem yönetim panelinden değiştirilir." },
     { target: "bolum-ekle", title: "Bölüm ekleme", text: "Yeni bölüm ekleyin. Bölümün dersleri Bologna'dan otomatik gelir." },
     { target: "bolum-tablo", title: "Bölümler", text: "Fakültedeki bölümler, başkanları ve ders sayıları." },
     { target: "bolum-islem", title: "Bölüm işlemleri", text: "Ders kataloğunu görün, bölüm başkanı atayın, bölümü düzenleyin." },

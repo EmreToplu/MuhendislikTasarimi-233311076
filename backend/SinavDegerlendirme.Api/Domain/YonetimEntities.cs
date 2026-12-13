@@ -64,4 +64,19 @@ public class SecurityEvent
     public string Ip { get; set; } = "";
     public string Path { get; set; } = "";
     public string Detail { get; set; } = "";
+    // Ayrıntı (13.12.2026)
+    public string? Method { get; set; }
+    public string? Query { get; set; }
+    public string? UserAgent { get; set; }
+    public string? Referer { get; set; }
+    public string? TraceId { get; set; }
+    /// <summary>İşlemi yapan oturum (ör. hesabı kilitleyen yönetici, yetkisiz isteği yapan kullanıcı).</summary>
+    public string? Actor { get; set; }
+    /// <summary>İlgili hesabın adı, rolü ve birimi (sistemde kayıtlıysa).</summary>
+    public string? AccountName { get; set; }
+    public string? AccountRole { get; set; }
+    public string? AccountUnit { get; set; }
+    /// <summary>Son 24 saatte aynı hesap ve aynı IP için başarısız giriş sayısı (bu olay dahil).</summary>
+    public int? RecentFailuresAccount { get; set; }
+    public int? RecentFailuresIp { get; set; }
 }

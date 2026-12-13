@@ -43,7 +43,9 @@ public record YzSettingsDto(double OutcomeThreshold, bool AiEnabled, bool Gemini
 public record SaveYzSettingsRequest(double OutcomeThreshold, bool AiEnabled);
 public record AiStatusDto(bool Enabled, bool Configured);
 /// <summary>Kayıtlı Gemini anahtarı: yalnızca son 4 karakter (Hint) gösterilir. Active: şu an kullanılan anahtar.</summary>
-public record AiKeyDto(int Id, string Label, string Hint, DateTime CreatedAt, bool Active);
+/// <param name="Order">1 = birincil, 2 = 1. yedek…</param>
+public record AiKeyDto(int Id, string Label, string Hint, DateTime CreatedAt, bool Active, int Order = 1);
+public record AiKeyOrderRequest(List<int>? Ids);
 public record AddAiKeyRequest(string Label, string Key);
 public record AiLogDto(long Id, DateTime At, int? UserId, string Feature, string Model, string? ModelVersion,
     int PromptChars, int ResponseChars, bool Success, string? ErrorCode);
