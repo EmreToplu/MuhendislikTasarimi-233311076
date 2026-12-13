@@ -103,6 +103,7 @@ public class AuditPresenter
         ["AiUnitChanged"] = "Birim için yapay zekâ ayarı değiştirildi",
         ["BolognaUrlChanged"] = "Bologna Birimler adresi değiştirildi",
         ["BolognaImportStarted"] = "Bologna'dan aktarım başlatıldı",
+        ["BolognaOutcomesApplied"] = "Bologna öğrenim çıktıları işlendi",
         ["BolognaImportApplied"] = "Bologna'dan aktarım uygulandı",
         ["TempPasswordReset"] = "Yeni geçici şifre üretildi",
         ["ExamEvaluationEdited"] = "Sınav değerlendirmesi düzenlendi",
@@ -288,6 +289,11 @@ public class AuditPresenter
         ["Unmatched"] = "Eşleşmeyen öğrenci", ["Absent"] = "Sınava girmeyen", ["Manual"] = "Elle ya da onayla eşleşen", ["ChangedStudents"] = "Değişen öğrenci sayısı",
         ["ChangedFields"] = "Değişen alan sayısı", ["CompletedStep"] = "Tamamlanan adım", ["StudentCount"] = "Öğrenci sayısı", ["Sequence"] = "Sıra", ["ParentType"] = "Bağlı olduğu sınav",
         ["IntervalHours"] = "Sıklık (saat)", ["Time"] = "Saat", ["RetentionDays"] = "Saklama (gün)",
+        // Bologna toplu aktarımı
+        ["Birimler"] = "Birimler", ["Adres"] = "Adres", ["NewFaculties"] = "Yeni birim", ["NewDepartments"] = "Yeni bölüm",
+        ["UpdatedDepartments"] = "Güncellenen bölüm", ["Dersler"] = "Katalog dersi", ["SilinenDersler"] = "Silinen ders",
+        ["SaklananDersler"] = "Saklanan ders", ["PasifBolumler"] = "Pasife alınan bölüm", ["AktarilmayanBolumler"] = "Aktarılmayan bölüm",
+        ["OnaydanSonraYazilanDersler"] = "Onaydan sonra çıktısı yazılan ders", ["OnaydanSonraYazilanCiktilar"] = "Onaydan sonra yazılan çıktı",
     };
 
     private static string Label(string key) => Labels.TryGetValue(key, out var v) ? v : key;

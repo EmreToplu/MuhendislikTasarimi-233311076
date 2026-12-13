@@ -93,17 +93,51 @@ public class AuditService
     /// [KAYIT] courseId verilmezse varlıktan çıkarılır (Exam → sınavın dersi, Course, CourseInstructor); ders biliniyorsa ve bölüm
     /// verilmemişse dersin bölümü, o da yoksa işlemi yapan kullanıcının bölümü yazılır.
     /// </summary>
+    /// <summary>
+    /// Arka plan görevleri (Bologna aktarımları) kaydı istek bittikten sonra yazar; o anda HttpContext yoktur. Görevi başlatan
+    /// istek bilgileri (IP, tarayıcı, istek, rol, kullanıcı) başlatırken <see cref="Capture"/> ile alınır, görevde <see cref="Use"/>
+    /// ile etkinleştirilir; LogAsync HttpContext yoksa bunları yazar.
+    /// </summary>
+    public sealed record RequestSnapshot(string? Ip, string? Agent, string? Path, string? Role, string? UserName, int? UserId);
+
+    private static readonly AsyncLocal<RequestSnapshot?> Ambient = new();
+
+    public static RequestSnapshot? Capture(HttpContext? ctx)
+    {
+        if (ctx == null) return null;
+        var p = ctx.User;
+        int? uid = int.TryParse(p.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+        return new RequestSnapshot(RequestInfo.Ip(ctx), RequestInfo.Agent(ctx), $"{ctx.Request.Method} {ctx.Request.Path}",
+            RequestInfo.Role(p), p.Identity?.IsAuthenticated == true ? p.FindFirstValue(ClaimTypes.Name) : null,
+            p.FindFirst(TokenService.SysAdminIdClaim) != null ? null : uid);
+    }
+
+    private sealed class Scope : IDisposable
+    {
+        private readonly RequestSnapshot? _prev;
+        public Scope(RequestSnapshot? s) { _prev = Ambient.Value; Ambient.Value = s; }
+        public void Dispose() => Ambient.Value = _prev;
+    }
+
+    public static IDisposable Use(RequestSnapshot? s) => new Scope(s);
+
     public async Task LogAsync(string action, string entity, string? entityId, object? oldValue, object? newValue, string? reason,
         int? departmentId = null, string? userName = null, int? userId = null, int? courseId = null)
     {
         var ctx = _http.HttpContext;
         var principal = ctx?.User;
+        var amb = ctx == null ? Ambient.Value : null;
         int? uid = userId;
         string? uname = userName;
         if (principal?.Identity?.IsAuthenticated == true)
         {
             if (uid == null && int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed)) uid = parsed;
             uname ??= principal.FindFirstValue(ClaimTypes.Name);
+        }
+        else if (amb != null)
+        {
+            uid ??= amb.UserId;
+            uname ??= amb.UserName;
         }
 
         if (courseId == null)
@@ -128,12 +162,12 @@ public class AuditService
             OldValue = oldValue == null ? null : JsonSerializer.Serialize(oldValue, Json),
             NewValue = newValue == null ? null : JsonSerializer.Serialize(newValue, Json),
             Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
-            Ip = RequestInfo.Ip(ctx),
+            Ip = ctx != null ? RequestInfo.Ip(ctx) : amb?.Ip,
             DepartmentId = departmentId,
             CourseId = courseId,
-            UserRole = RequestInfo.Role(principal),
-            UserAgent = RequestInfo.Agent(ctx),
-            RequestPath = ctx == null ? null : $"{ctx.Request.Method} {ctx.Request.Path}",
+            UserRole = ctx != null ? RequestInfo.Role(principal) : amb?.Role,
+            UserAgent = ctx != null ? RequestInfo.Agent(ctx) : amb?.Agent,
+            RequestPath = ctx != null ? $"{ctx.Request.Method} {ctx.Request.Path}" : amb?.Path,
         });
         await _db.SaveChangesAsync();
     }

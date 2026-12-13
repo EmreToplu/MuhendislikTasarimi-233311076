@@ -73,17 +73,22 @@ public class BolognaImportJobs
         public string? OutcomesState;                 // null | Running | Done | Cancelled
         public int OutcomesDone, OutcomesTotal;
         public CancellationTokenSource Cts = new();
+        public AuditService.RequestSnapshot? ApplyRequest;   // onay isteğinin bilgileri (arka planda yazılan işlem kayıtları için)
+        public string ApplyBy = "";
+        public int OutcomesWritten, OutcomeCoursesWritten;
     }
 
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<BolognaImportJobs> _log;
+    private readonly IHttpContextAccessor _http;
     private readonly object _gate = new();
     private Job? _job;
 
-    public BolognaImportJobs(IServiceScopeFactory scopes, ILogger<BolognaImportJobs> log)
+    public BolognaImportJobs(IServiceScopeFactory scopes, ILogger<BolognaImportJobs> log, IHttpContextAccessor http)
     {
         _scopes = scopes;
         _log = log;
+        _http = http;
     }
 
     public BiStatusDto Status()
@@ -332,7 +337,10 @@ public class BolognaImportJobs
                     }
                 }
                 foreach (var (deptId, outs) in toWrite)
-                    await BolognaCatalogService.WriteOutcomesAsync(db, deptId, outs);
+                {
+                    var n = await BolognaCatalogService.WriteOutcomesAsync(db, deptId, outs);
+                    lock (job) { job.OutcomeCoursesWritten += n; job.OutcomesWritten += outs.Values.Sum(o => o.Count); }
+                }
             }
 
             List<int> applied;
@@ -343,6 +351,7 @@ public class BolognaImportJobs
             }
             foreach (var deptId in applied)
                 await CourseOutcomeSync.ApplyCatalogAsync(db, deptId);
+            if (applied.Count > 0) await LogOutcomesAsync(scope.ServiceProvider, job, db);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -366,6 +375,22 @@ public class BolognaImportJobs
             }
             catch (Exception ex2) { _log.LogError(ex2, "Bologna çıktıları derslere yansıtılamadı"); }
         }
+    }
+
+    /// <summary>Onaydan sonra arkada gelen çıktılar bitince işlem kaydı (onay isteğinin kullanıcısı ve bilgileriyle).</summary>
+    private static async Task LogOutcomesAsync(IServiceProvider sp, Job job, AppDbContext db)
+    {
+        int courses, outcomes, failures;
+        lock (job)
+        {
+            courses = job.OutcomeCoursesWritten;
+            outcomes = job.OutcomesWritten;
+            failures = job.Data.SelectMany(d => d.Programs).Where(p => p.AppliedDepartmentId != null).Sum(p => p.Fetched!.OutcomeFailures.Count);
+        }
+        using var _ = AuditService.Use(job.ApplyRequest);
+        await sp.GetRequiredService<AuditService>().LogAsync("BolognaOutcomesApplied", "Faculty", await SingleFacultyIdAsync(db, job), null,
+            new { Birimler = string.Join(", ", job.Units), OnaydanSonraYazilanDersler = courses, OnaydanSonraYazilanCiktilar = outcomes, OutcomeFailures = failures },
+            "Bologna'dan toplu aktarım: öğrenim çıktıları", null, job.ApplyBy, null);
     }
 
     private static string NormUrl(string? u) => (u ?? "").Trim().TrimEnd('/').Replace("http://", "https://").ToLowerInvariant();
@@ -461,8 +486,10 @@ public class BolognaImportJobs
             job.Message = null;
             var ex = (req.ExcludedPrograms ?? new()).ToHashSet();
             foreach (var p in job.Data.SelectMany(d => d.Programs)) p.Excluded = ex.Contains(p.Program.DerslerUrl);
+            job.ApplyRequest = AuditService.Capture(_http.HttpContext);
+            job.ApplyBy = who;
         }
-        _ = Task.Run(() => ApplyAsync(job, req, who));
+        _ = Task.Run(async () => { using var _ = AuditService.Use(job.ApplyRequest); await ApplyAsync(job, req, who); });
         return Status();
     }
 
@@ -565,9 +592,10 @@ public class BolognaImportJobs
             await OpticalLayoutService.EnsurePerFacultyAsync(db);
 
             var result = new BiAppliedDto(newFac, newDept, updDept, courses, deleted, kept, passive, skipped);
-            await audit.LogAsync("BolognaImportApplied", "Faculty", null, null,
+            await audit.LogAsync("BolognaImportApplied", "Faculty", await SingleFacultyIdAsync(db, job), null,
                 new { Birimler = string.Join(", ", job.Units), result.NewFaculties, result.NewDepartments, result.UpdatedDepartments, Dersler = result.Courses,
-                    SilinenDersler = result.DeletedCourses, SaklananDersler = result.KeptCourses, PasifBolumler = result.PassiveDepartments },
+                    SilinenDersler = result.DeletedCourses, SaklananDersler = result.KeptCourses, PasifBolumler = result.PassiveDepartments,
+                    AktarilmayanBolumler = result.SkippedPrograms },
                 "Bologna'dan toplu aktarım", null, who, null);
             lock (job) { job.Applied = result; job.State = "Applied"; job.FinishedAt = DateTime.UtcNow; job.Message = null; }
         }
@@ -576,6 +604,15 @@ public class BolognaImportJobs
             _log.LogError(ex, "Bologna aktarımı uygulanamadı");
             lock (job) { job.State = "Ready"; job.Error = "Uygulanırken hata oluştu: " + ex.Message; }
         }
+    }
+
+    /// <summary>Tek birim aktarıldıysa onun fakülte kimliği (işlem kaydının "Kayıt" sütunu); birden fazlaysa null.</summary>
+    private static async Task<string?> SingleFacultyIdAsync(AppDbContext db, Job job)
+    {
+        if (job.Units.Count != 1) return null;
+        var name = K(job.Units[0]);
+        var f = (await db.Faculties.AsNoTracking().ToListAsync()).FirstOrDefault(x => K(x.Name) == name);
+        return f?.Id.ToString();
     }
 
     private static string Initials(string name)

@@ -25,11 +25,13 @@ public class BolognaSyncJobs
     private readonly ConcurrentDictionary<int, Job> _jobs = new();
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<BolognaSyncJobs> _log;
+    private readonly IHttpContextAccessor _http;
 
-    public BolognaSyncJobs(IServiceScopeFactory scopes, ILogger<BolognaSyncJobs> log)
+    public BolognaSyncJobs(IServiceScopeFactory scopes, ILogger<BolognaSyncJobs> log, IHttpContextAccessor http)
     {
         _scopes = scopes;
         _log = log;
+        _http = http;
     }
 
     /// <summary>[YONETIM] Bellekteki bütün aktarım işleri (bölüm, durum).</summary>
@@ -66,8 +68,10 @@ public class BolognaSyncJobs
             break;
         }
 
+        var request = AuditService.Capture(_http.HttpContext);   // işlem kaydı için başlatan isteğin bilgileri
         _ = Task.Run(async () =>
         {
+            using var _ = AuditService.Use(request);
             try
             {
                 using var scope = _scopes.CreateScope();
