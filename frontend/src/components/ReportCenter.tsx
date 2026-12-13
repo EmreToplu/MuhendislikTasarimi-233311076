@@ -11,7 +11,7 @@ import type {
 } from "../api/reportCenterTypes";
 import { Alert, ErrorText, Modal, Spinner } from "./ui";
 import { FormatMenu } from "./FormatMenu";
-import { SemesterSelect, TermAccordion, groupByTerm, pct } from "./OrgReportParts";
+import { Accordion, SemesterSelect, TermAccordion, groupByTerm, pct } from "./OrgReportParts";
 import { ReportStatusBadge } from "./ReportFlow";
 import { errorText, useToast } from "./feedback";
 import { currentAcademicYear, fmt, semesterLabel } from "../lib/labels";
@@ -102,6 +102,18 @@ const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("tr-
 
 // ------------------------------------------------------------------ gelen raporlar
 
+/** Açılır satırın sağındaki kısa özet (terms verilirse dönem sayısı da yazılır). */
+function InboxSummary({ items, terms }: { items: InboxItem[]; terms?: number }) {
+  const exams = items.filter((i) => i.kind === "Exam").length;
+  const rev = items.filter((i) => i.status === "RevisionRequested").length;
+  return <>
+    {terms !== undefined && <span>{terms} dönem</span>}
+    <span>{exams} sınav raporu</span>
+    <span>{items.length - exams} dönem değerlendirmesi</span>
+    {rev > 0 && <span className="font-medium text-orange-700">{rev} revizyonda</span>}
+  </>;
+}
+
 /** Bir dönemin (dekanda bir bölümün) gelen raporları; dönem ve bölüm başlıkta yazdığı için sütunlarda yok. */
 function InboxTable({ rows, onRevise }: { rows: InboxItem[]; onRevise: (i: InboxItem) => void }) {
   const rank = (i: InboxItem) => i.kind === "Term" ? 9 : (["Vize", "Final", "Bütünleme"].indexOf(i.label) + 1 || 5);
@@ -163,31 +175,26 @@ function InboxTab({ f, dean }: { f: Filters; dean: boolean }) {
             </div>
             <p className="text-xs text-stone-500">Gönderilmeyi bekleyen: {d.pendingExamReports} sınav raporu, {d.pendingTermReports} dönem değerlendirmesi. Taslak raporlar burada görünmez.</p>
           </div>
-          {/* 14.12.2026: her dönem açılır bir satır; dekanda dönemin içinde her bölüm ayrı tablo */}
-          <TermAccordion groups={groupByTerm(items, (i) => i.academicYear, (i) => i.semester)} emptyText="Bu süzgeçte gelen rapor yok."
-            summary={(g) => {
-              const exams = g.items.filter((i) => i.kind === "Exam").length;
-              const rev = g.items.filter((i) => i.status === "RevisionRequested").length;
-              const depts = new Set(g.items.map((i) => i.departmentName)).size;
-              return <>
-                {dean && <span>{depts} bölüm</span>}
-                <span>{exams} sınav raporu</span>
-                <span>{g.items.length - exams} dönem değerlendirmesi</span>
-                {rev > 0 && <span className="font-medium text-orange-700">{rev} revizyonda</span>}
-              </>;
-            }}>
-            {(g) => dean
-              ? Array.from(new Set(g.items.map((i) => i.departmentName))).sort((x, y) => x.localeCompare(y, "tr")).map((dn) => (
-                  <section key={dn}>
-                    <div className="mb-2 flex items-baseline gap-3 border-l-4 border-orange-500 pl-3">
-                      <h3 className="text-base font-semibold text-stone-900">{dn || "Bölümsüz"}</h3>
-                      <span className="text-sm text-stone-500">{g.items.filter((i) => i.departmentName === dn).length} rapor</span>
-                    </div>
-                    <InboxTable rows={g.items.filter((i) => i.departmentName === dn)} onRevise={(i) => { setNote(""); setRev(i); }} />
-                  </section>
-                ))
-              : <InboxTable rows={g.items} onRevise={(i) => { setNote(""); setRev(i); }} />}
-          </TermAccordion>
+          {/* 14.12.2026: başkanda her dönem açılır bir satır; dekanda önce yalnızca bölüm adları, bölüm açılınca o bölümün dönem satırları */}
+          {dean ? (
+            <Accordion noun="bölümleri" emptyText="Bu süzgeçte gelen rapor yok."
+              groups={Array.from(new Set(items.map((i) => i.departmentName))).sort((x, y) => x.localeCompare(y, "tr"))
+                .map((dn) => ({ key: dn || "-", name: dn || "Bölümsüz", items: items.filter((i) => i.departmentName === dn) }))}
+              title={(g) => g.name}
+              summary={(g) => <InboxSummary items={g.items} terms={groupByTerm(g.items, (i) => i.academicYear, (i) => i.semester).length} />}>
+              {(g) => (
+                <TermAccordion groups={groupByTerm(g.items, (i) => i.academicYear, (i) => i.semester)} emptyText="Bu bölümde gelen rapor yok."
+                  summary={(t) => <InboxSummary items={t.items} />}>
+                  {(t) => <InboxTable rows={t.items} onRevise={(i) => { setNote(""); setRev(i); }} />}
+                </TermAccordion>
+              )}
+            </Accordion>
+          ) : (
+            <TermAccordion groups={groupByTerm(items, (i) => i.academicYear, (i) => i.semester)} emptyText="Bu süzgeçte gelen rapor yok."
+              summary={(g) => <InboxSummary items={g.items} />}>
+              {(g) => <InboxTable rows={g.items} onRevise={(i) => { setNote(""); setRev(i); }} />}
+            </TermAccordion>
+          )}
           <Modal open={rev !== null} title="Revizyon iste" onClose={() => setRev(null)}
             footer={<>
               <button className="btn-outline" onClick={() => setRev(null)}>Vazgeç</button>

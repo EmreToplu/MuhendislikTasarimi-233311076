@@ -130,11 +130,11 @@ export function groupByTerm<T>(items: T[], year: (t: T) => string, semester: (t:
 }
 
 /**
- * Her dönem bir satır; tıklanınca içeriği açılır (birden fazla dönem açık kalabilir). Tek dönem varsa açık gelir.
- * summary: satırın sağındaki kısa özet; children: açılan içerik.
+ * Açılır satır listesi: her grup bir satır, tıklanınca içeriği açılır (birden fazla açık kalabilir). Tek grup varsa açık gelir.
+ * title: satırın adı; summary: sağdaki kısa özet; children: açılan içerik; noun: "Bütün dönemleri aç" düğmesindeki ad.
  */
-export function TermAccordion<T>({ groups, summary, children, emptyText }: {
-  groups: TermGroup<T>[]; summary: (g: TermGroup<T>) => ReactNode; children: (g: TermGroup<T>) => ReactNode; emptyText: string;
+export function Accordion<G extends { key: string }>({ groups, title, summary, children, emptyText, noun }: {
+  groups: G[]; title: (g: G) => ReactNode; summary: (g: G) => ReactNode; children: (g: G) => ReactNode; emptyText: string; noun: string;
 }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const single = groups.length === 1;
@@ -147,7 +147,7 @@ export function TermAccordion<T>({ groups, summary, children, emptyText }: {
       {groups.length > 1 && (
         <div className="flex justify-end">
           <button className="btn-outline btn-sm" onClick={() => setOpen(allOpen ? new Set() : new Set(groups.map((g) => g.key)))}>
-            {allOpen ? "Bütün dönemleri kapat" : "Bütün dönemleri aç"}
+            {allOpen ? `Bütün ${noun} kapat` : `Bütün ${noun} aç`}
           </button>
         </div>
       )}
@@ -158,7 +158,7 @@ export function TermAccordion<T>({ groups, summary, children, emptyText }: {
             <button type="button" aria-expanded={on} disabled={single} onClick={() => flip(g.key)}
               className={`flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left transition ${on ? "bg-orange-50" : "hover:bg-stone-50"} ${single ? "cursor-default" : ""}`}>
               {!single && <span aria-hidden className={`inline-block w-3 text-xs text-stone-400 transition-transform ${on ? "rotate-90" : ""}`}>▶</span>}
-              <span className="font-semibold text-stone-900">{g.year} {semesterLabel[g.semester]}</span>
+              <span className="font-semibold text-stone-900">{title(g)}</span>
               <span className="flex flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-stone-500">{summary(g)}</span>
             </button>
             {on && <div className="space-y-4 border-t border-stone-100 p-4">{children(g)}</div>}
@@ -167,4 +167,11 @@ export function TermAccordion<T>({ groups, summary, children, emptyText }: {
       })}
     </div>
   );
+}
+
+/** Her dönem bir satır (Accordion); en yeni dönem en üstte. */
+export function TermAccordion<T>({ groups, summary, children, emptyText }: {
+  groups: TermGroup<T>[]; summary: (g: TermGroup<T>) => ReactNode; children: (g: TermGroup<T>) => ReactNode; emptyText: string;
+}) {
+  return <Accordion groups={groups} noun="dönemleri" emptyText={emptyText} summary={summary} title={(g) => `${g.year} ${semesterLabel[g.semester]}`}>{children}</Accordion>;
 }

@@ -431,6 +431,10 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - `OrgReportParts`: `groupByTerm`, `TermAccordion` (her dönem tıklanınca açılan satır, tek dönem varsa açık, "Bütün dönemleri aç"), `orgTotals` (sunucudaki Rapor2Logic.Totals ile aynı), `OrgCoursesTable hideTerm`. Bölüm raporu dönem satırlarına bölündü (satırda ders, öğrenci, ortalama, geçme, hedef altı çıktı). Gelen raporlar (başkan ve dekan) dönem satırlarına bölündü; dekanda dönem içinde her bölüm ayrı tablo; sıra ders kodu, Vize, Final, Bütünleme, dönem değerlendirmesi.
    - Panel: YZ Birim bazında sayfası fakülte satırı tıklanınca o fakültenin bölümleri açılır ("Hepsini aç"); Kullanım ve hatalar son istekler 25'li sayfa (`SysAiUsageDto.RecentTotal/Page/PageSize`, zamana göre yeni önce).
    - Doğrulama: 494 birim testi, yönetim testine 2 madde (sayfalı YZ istekleri, kısa kod kaydedilmez), tam test takımı, iki uygulamada tsc, örnek veriyle Playwright ekranları.
+83. **Dekan gelen raporları bölüm bölüm (14.12.2026).** Kullanıcı: dekanlık raporlarında başta yalnızca bölüm adları görünsün, bölüme tıklanınca içi açılsın (mesaj yarım kesildi; bölüm → dönem → tablo olarak yorumlandı).
+   - `OrgReportParts.Accordion` (genel açılır satır listesi; tek grup varsa açık, "Bütün … aç/kapat"), `TermAccordion` bunun dönem hâli.
+   - `ReportCenter.InboxTab`: dekanda bölüm satırları (özet: dönem sayısı, sınav raporu, dönem değerlendirmesi, revizyonda), içinde dönem satırları, içinde rapor tablosu; bölüm süzgeçte seçiliyse tek bölüm açık gelir. Başkanda değişiklik yok (dönem satırları).
+   - Doğrulama: tsc, örnek veriyle Playwright ekranları (bütün bölümler, bölüm açık, dönem açık, tek bölüm süzgeci).
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
