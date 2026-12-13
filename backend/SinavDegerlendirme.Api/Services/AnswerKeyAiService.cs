@@ -106,13 +106,14 @@ public class AnswerKeyAiService
         var schema = Schema();
         var names = exam.Results.Select(r => r.FullName).ToList();
 
+        var requests = new AiRequestBudget();   // [YZ] tüm kitapçıklar tek iş: en fazla 5 istek
         var tasks = stored.Select(async f =>
         {
             try
             {
                 var (prompt, attachments) = Build(f, exam);
                 var ai = await _gemini.GenerateJsonAsync(prompt, schema, ExpectQuestions, feature: "anahtar_ayristirma",
-                    studentNames: names, attachments: attachments);
+                    studentNames: names, attachments: attachments, requests: requests);
                 return (File: f, Ai: ai, Error: (ApiException?)null);
             }
             catch (ApiException ex) { return (File: f, Ai: (GeminiResult?)null, Error: ex); }
@@ -195,6 +196,7 @@ public class AnswerKeyAiService
         int? expected = mcCount > 0 ? mcCount : null;
         var files = stored.OrderBy(f => f.Booklet).ToList();
         var names = exam.Results.Select(r => r.FullName).ToList();
+        var requests = new AiRequestBudget();   // [YZ] bu iş (kitapçıklar + soru okuma + yeniden denemeler) en fazla 5 istek
 
         // 1) Word: biçim etiketli metin; doğru cevabı belirtebilecek hiçbir iz yoksa yapay zekâya sorulmaz
         var marked = new Dictionary<string, string>();
@@ -219,7 +221,7 @@ public class AnswerKeyAiService
                 var text = marked.GetValueOrDefault(f.Booklet);
                 var ai = await _gemini.GenerateJsonAsync(KeyPrompt(mcCount, exam.Method == ExamMethod.Mixed, text), KeySchema(),
                     n => ExpectKey(n, expected), feature: "anahtar_ayristirma", studentNames: names,
-                    attachments: IsPdf(f) ? new[] { new GeminiAttachment("application/pdf", f.Data) } : null);
+                    attachments: IsPdf(f) ? new[] { new GeminiAttachment("application/pdf", f.Data) } : null, requests: requests);
                 return (File: f, Ai: ai, Error: (ApiException?)null);
             }
             catch (ApiException ex) { return (File: f, Ai: (GeminiResult?)null, Error: ex); }
@@ -266,7 +268,7 @@ public class AnswerKeyAiService
             if (IsPdf(f) && (qs.Count == 0 || (expected is { } e && qs.Count < Math.Max(1, e / 2))))
             {
                 // PDF metni okunamadıysa sorular (yalnızca metin ve şıklar) yapay zekâyla okunur; cevap alanı kullanılmaz
-                try { var ai = await ExtractQuestionsAsync(exam, f); if (ai.Count > qs.Count) qs = ai; }
+                try { var ai = await ExtractQuestionsAsync(exam, f, requests); if (ai.Count > qs.Count) qs = ai; }
                 catch (ApiException) { }
             }
             qs = qs.Select(CleanForMatch).ToList();
@@ -556,11 +558,11 @@ public class AnswerKeyAiService
     /// [YZ] PDF soru dosyasındaki soruları (no, kısa metin, şıklar) yapay zekâyla okur; 5. adımdaki kitapçık eşleştirmesi için.
     /// Cevap alanı kullanılmaz. Sonuç veritabanına yazılmaz.
     /// </summary>
-    public async Task<List<ParsedQuestion>> ExtractQuestionsAsync(Exam exam, ExamQuestionFile f)
+    public async Task<List<ParsedQuestion>> ExtractQuestionsAsync(Exam exam, ExamQuestionFile f, AiRequestBudget? requests = null)
     {
         var (prompt, attachments) = Build(f, exam);
         var ai = await _gemini.GenerateJsonAsync(prompt, Schema(), ExpectQuestions, feature: "soru_okuma",
-            studentNames: exam.Results.Select(r => r.FullName).ToList(), attachments: attachments);
+            studentNames: exam.Results.Select(r => r.FullName).ToList(), attachments: attachments, requests: requests);
         return ReadQuestions(ai.Json)
             .Where(q => q.No is > 0)
             .GroupBy(q => q.No!.Value).Select(g => g.First())

@@ -10,7 +10,8 @@ namespace SinavDegerlendirme.Api.Dtos;
 /// istekte yok sayılır. Priority verilmezse (eski istemci) ilişki türü + ağırlıktan türetilir. Relation: 0 birincil (öncelik 1), 1 ikincil.
 /// Source: 0 elle, 1 YZ, 2 YZ düzenlendi. Approved: öneri kabul edildi mi.
 /// </summary>
-public record OutcomeLinkDto(int OutcomeId, int Relation, double? Weight, string? Rationale, int Source, bool Approved, int? Priority = null);
+/// <param name="Confidence">[YZ] Yapay zekâ önerisinin güveni (0-100); elle eşleştirmede null.</param>
+public record OutcomeLinkDto(int OutcomeId, int Relation, double? Weight, string? Rationale, int Source, bool Approved, int? Priority = null, int? Confidence = null);
 
 /// <summary>Eski (pasif) çıktı sürümüne bağlı eşleştirme özeti; 5. adımda yalnızca bilgi olarak gösterilir.</summary>
 public record RetiredLinkDto(string Code, int Version, string Booklet, int[] Questions);

@@ -227,7 +227,8 @@ public record SaveSchemeRequest(string Name, List<GradeRangeDto> Ranges, string?
 public record ActivateSchemeRequest(string? EffectiveYear = null, Semester? EffectiveSemester = null);
 
 // ---------------------------------------------------------------- Sınav ile otomatik eşleştirme (Word + Gemini)
-public record AutoQuestionDto(int No, string Stem, List<string> Options);
+/// <param name="Figures">[YZ] Soruda Word'den okunan şekil sayısı (eşleştirmede yapay zekâya görsel olarak gider).</param>
+public record AutoQuestionDto(int No, string Stem, List<string> Options, int Figures = 0);
 
 /// <summary>Yüklenen dosyadan okunan kitapçık. Key: ekrandaki sırası (0,1,…); harf kullanıcı tarafından değiştirilebilir.</summary>
 public record AutoBookletDto(int Key, string FileName, string? Letter, string? LetterSource, List<AutoQuestionDto> Questions, List<string> Warnings);
@@ -257,9 +258,16 @@ public record AutoOutcomeItemDto(
     [property: System.Text.Json.Serialization.JsonPropertyName("primary_outcome_id")] int? PrimaryOutcomeId = null,
     [property: System.Text.Json.Serialization.JsonPropertyName("secondary_outcome_ids")] List<int>? SecondaryOutcomeIds = null,
     // [YZ] outcome_ids ile aynı sırada öncelik: ilk kod 1, ikinci 2, kalanlar 3
-    [property: System.Text.Json.Serialization.JsonPropertyName("priorities")] List<int>? Priorities = null);
+    [property: System.Text.Json.Serialization.JsonPropertyName("priorities")] List<int>? Priorities = null,
+    // [YZ] 13.12.2026: modelin bu eşleştirmeye güveni (0-100); LowConfidence altındakiler öğretim elemanına "kontrol edin" diye gösterilir
+    [property: System.Text.Json.Serialization.JsonPropertyName("confidence")] int? Confidence = null,
+    // [YZ] soruda şekil vardı: "sent" görsel olarak gönderildi, "pdf" PDF'in kendisi gönderildi, "unsupported" biçimi gönderilemedi
+    [property: System.Text.Json.Serialization.JsonPropertyName("figure")] string? Figure = null);
 
-public record AutoOutcomeResultDto(List<AutoOutcomeItemDto> Items, List<string> Warnings, string Model, List<string> Notes);
+/// <param name="LowConfidence">Bu değerin altındaki güven "düşük" sayılır (toplu kabulde atlanır).</param>
+/// <param name="RequestsUsed">Bu eşleştirmede gönderilen yapay zekâ isteği (en fazla <see cref="Services.AiRequestBudget.DefaultMax"/>).</param>
+public record AutoOutcomeResultDto(List<AutoOutcomeItemDto> Items, List<string> Warnings, string Model, List<string> Notes,
+    int LowConfidence = Services.AutoMatchService.LowConfidence, int? RequestsUsed = null);
 
 /// <summary>Açıkta kalan soruları Gemini'ye eşleştirme (isteğe bağlı, tek istek).</summary>
 public record AutoAiPairRequest(List<AutoAiBookletDto> Booklets);

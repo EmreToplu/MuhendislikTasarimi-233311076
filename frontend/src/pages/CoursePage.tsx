@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { usePageTour } from "../components/Tour";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Course, Exam, ExamMethod, ExamSummary, ExamType } from "../api/types";
@@ -11,7 +11,7 @@ import { AssistantsModal } from "../components/AssistantsModal"; // [ROLLER]
 import { errorText, useConfirm, useToast } from "../components/feedback";
 import { ReportStatusBadge, TermFlowPanel, shortNote, useTermFlow } from "../components/ReportFlow"; // [RAPOR]
 import { clearDraft } from "./exam/draft";
-import { COMPONENT_TYPES, examName, examTypeLabel, fmt, homePath, isDeanRole, methodLabel, semesterLabel } from "../lib/labels";
+import { COMPONENT_TYPES, HEAD_REPORTS_PATH, examName, examTypeLabel, fmt, homePath, isDeanRole, methodLabel, semesterLabel } from "../lib/labels";
 import { useAuth } from "../auth/AuthContext";
 
 /**
@@ -42,6 +42,8 @@ export default function CoursePage() {
   if (course.isLoading) return <Spinner />;
   if (course.error) return <ErrorText error={course.error} />;
   const c = course.data!;
+  // [ROLLER] Bölüm başkanı başkasının ders sayfasını açamaz (sunucu da sınav listesini vermez); raporlara yönlendirilir
+  if (user?.role === "DepartmentHead" && c.canWrite === false) return <Navigate to={HEAD_REPORTS_PATH} replace />;
   // [ROLLER] yazma: sorumlu/asistan; sorumlu: ders bilgisi; diğerleri (bölüm başkanı, dekanlık) salt-okuma
   const canWrite = c.canWrite ?? true;
   const isResponsible = c.isResponsible ?? true;

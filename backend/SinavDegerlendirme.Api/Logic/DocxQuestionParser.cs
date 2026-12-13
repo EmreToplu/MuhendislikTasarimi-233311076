@@ -6,9 +6,21 @@ using System.Xml.Linq;
 
 namespace SinavDegerlendirme.Api.Logic;
 
+/// <summary>
+/// [YZ] Sorudaki şekil (Word'e gömülü resim). Supported: Gemini'nin okuyabildiği biçim (PNG, JPEG, WEBP); EMF/WMF/GIF gibi biçimler
+/// gönderilemez, yalnızca "bu soruda şekil var" bilgisi kullanılır.
+/// </summary>
+public record QuestionFigure(string MimeType, byte[] Data)
+{
+    public bool Supported => MimeType is "image/png" or "image/jpeg" or "image/webp";
+}
+
 /// <summary>Word dosyasından okunan bir soru.</summary>
 public record ParsedQuestion(int No, string Stem, List<string> Options)
 {
+    /// <summary>[YZ] Sorunun şekilleri (kökte ya da şıklarda). Boşsa soru yalnızca metindir.</summary>
+    public List<QuestionFigure> Figures { get; init; } = new();
+
     /// <summary>Soru kökü + şıklar, tek metin (Gemini'ye ve ekrana gönderilir).</summary>
     public string FullText => Options.Count == 0
         ? Stem
@@ -47,7 +59,11 @@ public static partial class DocxQuestionParser
     private static readonly CultureInfo Tr = new("tr-TR");
 
     // ------------------------------------------------------------------ paragraf modeli
-    private sealed record Para(int Index, string Text, string? AutoStyle, int? AutoNumber, char? AutoLetter);
+    private sealed record Para(int Index, string Text, string? AutoStyle, int? AutoNumber, char? AutoLetter)
+    {
+        /// <summary>[YZ] Paragraftaki resimlerin zip içindeki yolları (word/media/…).</summary>
+        public List<string> Images { get; init; } = new();
+    }
 
     private sealed record Candidate(int Para, int Number, string Style, string Rest);
 
@@ -83,7 +99,8 @@ public static partial class DocxQuestionParser
         var letter = LetterFromFileName(fileName)
             ?? throw new DocxParseException($"\"{fileName}\" adı kurala uymuyor. {FileNameRule}");
 
-        var paras = ReadParagraphs(docx, out var headerText);
+        var media = new Dictionary<string, byte[]>();
+        var paras = ReadParagraphs(docx, out var headerText, media: media);
         if (paras.Count == 0 || paras.All(p => string.IsNullOrWhiteSpace(p.Text)))
             throw new DocxParseException($"\"{fileName}\" dosyasında metin bulunamadı. Dosya boş olabilir ya da sorular resim olarak eklenmiş olabilir.");
 
@@ -108,8 +125,8 @@ public static partial class DocxQuestionParser
             throw new DocxParseException(
                 $"\"{fileName}\" dosyasında soru bulunamadı. Soruların başında 1, 2, 3 … biçiminde sıra numarası olmalıdır " +
                 "(ör. \"1.\", \"1)\", \"Soru 1\" ya da Word'ün numaralı listesi).");
-        var questions = BuildQuestions(paras, chain, paras.Count);
-        if (questions.Any(q => string.IsNullOrWhiteSpace(q.Stem) && q.Options.Count == 0))
+        var questions = AttachFigures(BuildQuestions(paras, chain, paras.Count), paras, chain, media);
+        if (questions.Any(q => string.IsNullOrWhiteSpace(q.Stem) && q.Options.Count == 0 && q.Figures.Count == 0))
             warnings.Add("Bazı soruların metni boş okundu (soru resim olarak eklenmiş olabilir). Bu sorular otomatik eşleşmeyebilir.");
         return new ParsedBooklet(fileName, letter, "filename", questions, warnings);
     }
@@ -134,7 +151,7 @@ public static partial class DocxQuestionParser
     }
 
     // ------------------------------------------------------------------ docx okuma
-    private static List<Para> ReadParagraphs(byte[] docx, out string headerText, bool placeholders = false)
+    private static List<Para> ReadParagraphs(byte[] docx, out string headerText, bool placeholders = false, Dictionary<string, byte[]>? media = null)
     {
         ZipArchive zip;
         try
@@ -167,6 +184,16 @@ public static partial class DocxQuestionParser
                 .Where(e => e.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase) && e.FullName.EndsWith(".xml"))
                 .SelectMany(e => Load(e.FullName).Descendants(W + "p").Select(pp => ParaText(pp))));
 
+            // [YZ] Resim ilişkileri (rId → word/media/…): şekiller yapay zekâya görsel olarak gönderilir
+            var rels = new Dictionary<string, string>();
+            if (media != null)
+                foreach (var r in Load("word/_rels/document.xml.rels").Descendants(Rel + "Relationship"))
+                {
+                    var id = r.Attribute("Id")?.Value; var target = r.Attribute("Target")?.Value;
+                    if (id == null || target == null || r.Attribute("TargetMode")?.Value == "External") continue;
+                    rels[id] = target.StartsWith("/") ? target.TrimStart('/') : "word/" + target.Replace("../", "");
+                }
+
             var list = new List<Para>();
             var body = doc.Root?.Element(W + "body");
             if (body == null) return list;
@@ -183,13 +210,73 @@ public static partial class DocxQuestionParser
                     if (IsCodePara(p) && text.Length > 0) text = "[KOD] " + text;
                 }
                 var (style, num, letter) = numbering.Next(p);
-                list.Add(new Para(list.Count, text, style, num, letter));
+                var images = new List<string>();
+                if (media != null)
+                {
+                    // DrawingML (a:blip r:embed) ve eski VML (v:imagedata r:id); mc:AlternateContent'te aynı resim iki kez geçebilir
+                    var ids = p.Descendants(A + "blip").Select(b => b.Attribute(R + "embed")?.Value)
+                        .Concat(p.Descendants(V + "imagedata").Select(b => b.Attribute(R + "id")?.Value))
+                        .Where(x => x != null).Distinct();
+                    foreach (var id in ids)
+                    {
+                        if (!rels.TryGetValue(id!, out var path) || images.Contains(path)) continue;
+                        if (!media.ContainsKey(path))
+                        {
+                            var e = zip.GetEntry(path);
+                            if (e == null || e.Length > MaxFigureBytes) continue;
+                            using var s = e.Open(); using var ms = new MemoryStream(); s.CopyTo(ms);
+                            media[path] = ms.ToArray();
+                        }
+                        images.Add(path);
+                    }
+                }
+                list.Add(new Para(list.Count, text, style, num, letter) { Images = images });
             }
             return list;
         }
     }
 
     private static readonly XNamespace M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+    private static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static readonly XNamespace V = "urn:schemas-microsoft-com:vml";
+    private static readonly XNamespace Rel = "http://schemas.openxmlformats.org/package/2006/relationships";
+    /// <summary>Tek şeklin en büyük boyutu (daha büyük resimler gönderilmez).</summary>
+    public const int MaxFigureBytes = 4_000_000;
+
+    /// <summary>
+    /// [YZ] Resimleri sorulara dağıtır. Bir sorunun aralığında, şıklar başladıktan SONRA gelen resim çoğunlukla bir sonraki sorunun
+    /// şeklidir ("Aşağıdaki şekle göre…" sorusundan önce konmuş); bu yüzden sonraki soruya verilir. Diğerleri bulunduğu soruya aittir.
+    /// </summary>
+    private static List<ParsedQuestion> AttachFigures(List<ParsedQuestion> questions, List<Para> paras, List<Candidate> chain, Dictionary<string, byte[]> media)
+    {
+        if (media.Count == 0 || chain.Count != questions.Count) return questions;
+        var figs = questions.Select(_ => new List<string>()).ToList();
+        for (int k = 0; k < chain.Count; k++)
+        {
+            int end = k + 1 < chain.Count ? chain[k + 1].Para : paras.Count;
+            bool optionsStarted = false;
+            for (int i = chain[k].Para; i < end; i++)
+            {
+                var p = paras[i];
+                if (i > chain[k].Para && (p.AutoLetter != null || OptionStart.IsMatch(p.Text))) optionsStarted = true;
+                if (p.Images.Count == 0) continue;
+                // şıklar bittikten sonra, metinsiz bir paragrafta duran resim → sonraki soru
+                var target = optionsStarted && string.IsNullOrWhiteSpace(p.Text) && p.AutoLetter == null && k + 1 < chain.Count ? k + 1 : k;
+                figs[target].AddRange(p.Images);
+            }
+        }
+        return questions.Select((q, i) => q with
+        {
+            Figures = figs[i].Distinct().Where(media.ContainsKey).Select(path => new QuestionFigure(MimeOf(path), media[path])).ToList(),
+        }).ToList();
+    }
+
+    private static string MimeOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".webp" => "image/webp", ".gif" => "image/gif",
+        ".emf" => "image/emf", ".wmf" => "image/wmf", ".svg" => "image/svg+xml", _ => "application/octet-stream",
+    };
     private static readonly XNamespace Mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
     private static readonly string[] CodeFonts = { "consolas", "courier", "lucida console", "monaco", "menlo", "source code", "fira code", "cascadia" };
 
@@ -258,6 +345,7 @@ public static partial class DocxQuestionParser
         foreach (var e in p.Descendants())
         {
             if (e.Name == W + "t") sb.Append(e.Value);
+            else if (e.Name == M + "t") sb.Append(e.Value);   // [YZ] denklem metni de soruya girer (ör. "x^2+1")
             else if (e.Name == W + "tab") sb.Append(' ');
             else if (e.Name == W + "br" || e.Name == W + "cr") sb.Append('\n');
         }

@@ -6,7 +6,16 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ReT
 import { api, download } from "../api/client";
 import type { Course, TermData, TermRow } from "../api/types";
 import { Alert, ErrorText, Logo, Modal, PageHeader, Spinner, StatTile, Tooltip, usePrinting } from "../components/ui";
-import { fmt, letterTooltip } from "../lib/labels";
+import { HEAD_REPORTS_PATH, fmt, letterTooltip } from "../lib/labels";
+import { useAuth } from "../auth/AuthContext";
+
+/** [ROLLER] Bölüm başkanı (dersi vermiyorsa) ders sayfasına dönemez; geri bağlantı Bölüm Yönetimi > Raporlar. */
+function useCourseBack(c: Course | undefined): { to: string; label: string } {
+  const head = useAuth().user?.role === "DepartmentHead";
+  return !c ? { to: "/", label: "" } : c.canWrite === false && head
+    ? { to: HEAD_REPORTS_PATH, label: "Bölüm Yönetimi · Raporlar" }
+    : { to: `/ders/${c.id}`, label: `${c.code} · ${c.name}` };
+}
 // [RAPOR2]
 import type { TermReport } from "../api/rapor2Types";
 import ComparisonSection from "../components/ComparisonSection";
@@ -32,6 +41,7 @@ export default function TermPage() {
   const { courseId } = useParams();
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => api.get<Course>(`/courses/${courseId}`) });
   const term = useQuery({ queryKey: ["term", courseId], queryFn: () => api.get<TermData>(`/courses/${courseId}/term`), staleTime: 0 });
+  const back = useCourseBack(course.data);
   // [RAPOR2] dönem sonu çıktı başarısı + önceki dönemlerle karşılaştırma (PDF/Word raporundaki aynı DTO)
   const report = useQuery({
     queryKey: ["term-report", courseId],
@@ -71,7 +81,7 @@ export default function TermPage() {
   if (!t!.available) {
     return (
       <div>
-        <Link to={`/ders/${c.id}`} className="text-sm text-stone-500 hover:underline">← {c.code} · {c.name}</Link>
+        <Link to={back.to} className="text-sm text-stone-500 hover:underline">← {back.label}</Link>
         <PageHeader title="Dönem Değerlendirme" />
         <Alert kind="info">{t!.reason}</Alert>
       </div>
@@ -169,8 +179,8 @@ export default function TermPage() {
       </div>
 
       <div>
-        <Link to={`/ders/${c.id}`} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900">
-          <span aria-hidden>←</span> {c.code} · {c.name}
+        <Link to={back.to} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900">
+          <span aria-hidden>←</span> {back.label}
         </Link>
         <div className="print:hidden">
         <PageHeader
@@ -495,11 +505,12 @@ function TermReviewerView({ c, d, report, reportError, flow }: {
   const letterData = ranges.map((r) => ({ letter: r.letter, count: counts.get(r.letter) ?? 0, fail: failing.has(r.letter) }));
   const s = report?.summary;
   const dean = report?.viewer === "Dean";
+  const back = useCourseBack(c);
   return (
     <div className="space-y-6">
       <div>
-        <Link to={`/ders/${c.id}`} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900">
-          <span aria-hidden>←</span> {c.code} · {c.name}
+        <Link to={back.to} className="no-print inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900">
+          <span aria-hidden>←</span> {back.label}
         </Link>
         <PageHeader title="Dönem Değerlendirme" subtitle={`${c.code} · ${c.name} · ${c.academicYear}`}
           actions={<FormatMenu label="Dönem raporu" className="btn-outline" fileBase={`${c.code}_${c.academicYear}_Donem_Degerlendirme_Raporu`}

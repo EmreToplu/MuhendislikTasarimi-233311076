@@ -2,6 +2,7 @@
 import { Link } from "react-router-dom";
 import type { OrgCourseRow, OrgTotals } from "../api/rapor2Types";
 import { fmt, semesterLabel } from "../lib/labels";
+import { useAuth } from "../auth/AuthContext";
 import { StatTile } from "./ui";
 
 export const pct = (n: number | null | undefined, d = 1) => (n === null || n === undefined ? "—" : `%${fmt(n, d)}`);
@@ -19,6 +20,7 @@ export function OrgTotalsTiles({ t }: { t: OrgTotals }) {
 }
 
 export function OrgCoursesTable({ rows, totals, totalLabel }: { rows: OrgCourseRow[]; totals: OrgTotals; totalLabel: string }) {
+  const head = useAuth().user?.role === "DepartmentHead";   // [ROLLER] bölüm başkanı ders sayfasını açamaz: ad bağlantısız
   return (
     <div className="card overflow-x-auto p-0">
       <table className="table">
@@ -40,7 +42,7 @@ export function OrgCoursesTable({ rows, totals, totalLabel }: { rows: OrgCourseR
           {rows.map((c) => (
             <tr key={c.courseId}>
               <td>
-                <Link to={`/ders/${c.courseId}`} className="font-medium hover:underline">{c.name}</Link>
+                {head ? <span className="font-medium">{c.name}</span> : <Link to={`/ders/${c.courseId}`} className="font-medium hover:underline">{c.name}</Link>}
                 <div className="font-mono text-xs text-stone-500">{c.code}</div>
               </td>
               <td className="whitespace-nowrap text-xs">{c.academicYear}<br />{semesterLabel[c.semester]}{c.termFinalized && <span className="ml-1 text-sky-700">· kesinleşti</span>}</td>

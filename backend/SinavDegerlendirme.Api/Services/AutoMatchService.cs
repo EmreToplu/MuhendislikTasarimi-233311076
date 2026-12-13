@@ -14,6 +14,8 @@ namespace SinavDegerlendirme.Api.Services;
 ///  2) kitapçıklar arasında aynı soruları metin benzerliğiyle bul (API kullanmadan),
 ///     isteğe bağlı olarak açıkta kalanları Gemini'ye sor (<see cref="AiPairAsync"/>, tek istek),
 ///  3) benzersiz soruları ve dersin tüm öğrenme çıktılarını TEK Gemini isteğiyle eşleştir (<see cref="OutcomesAsync"/>).
+/// [YZ] 13.12.2026: Her iş en fazla <see cref="AiRequestBudget.DefaultMax"/> istek gönderir (anahtarın dakikalık sınırı 5);
+/// şekilli sorularda şekil görsel olarak (Word) ya da soru dosyasının kendisi (PDF) isteğe eklenir; her eşleşme bir güven puanıyla döner.
 /// Sonuç veritabanına yazılmaz; arayüz 5. adımdaki seçimleri doldurur, kullanıcı "Kaydet" ile kaydeder.
 /// </summary>
 public class AutoMatchService
@@ -26,13 +28,22 @@ public class AutoMatchService
     private readonly ILogger<AutoMatchService> _log;
 
     private readonly AnswerKeyAiService _keyAi;
+    private readonly QuestionFileStore _store;
 
-    public AutoMatchService(AppDbContext db, GeminiService gemini, ILogger<AutoMatchService> log, AnswerKeyAiService keyAi)
+    /// <summary>Bu güvenin altındaki eşleşmeler "düşük güven": öğretim elemanına ayrıca gösterilir, toplu kabulde atlanır.</summary>
+    public const int LowConfidence = 70;
+    /// <summary>Bir istekte en fazla gönderilen şekil sayısı ve toplam boyutu (Gemini satır içi sınırı 20 MB; base64 ile büyür).</summary>
+    public const int MaxFiguresPerRequest = 40;
+    public const int MaxFigureBytesPerRequest = 9_000_000;
+    public const int MaxPdfBytes = 9_000_000;
+
+    public AutoMatchService(AppDbContext db, GeminiService gemini, ILogger<AutoMatchService> log, AnswerKeyAiService keyAi, QuestionFileStore store)
     {
         _db = db;
         _gemini = gemini;
         _log = log;
         _keyAi = keyAi;
+        _store = store;
     }
 
     /// <summary>
@@ -47,11 +58,12 @@ public class AutoMatchService
             throw new ApiException(400, "1. adımda yüklenen soru dosyası bulunamadı. Soru dosyaları güvenlik gereği kaydedilmez; sunucu yeniden başladıysa ya da üzerinden 12 saatten fazla geçtiyse Word dosyalarını burada ekleyin.") { Code = "NO_QUESTION_FILES" };
         var examBooklets = ExamService.BookletsOf(exam);
         var parsed = new List<ParsedBooklet>();
+        var requests = new AiRequestBudget();   // [YZ] PDF kitapçıklarının okunması tek iş: en fazla 5 istek
         foreach (var f in stored.Where(f => examBooklets.Contains(f.Booklet)))
         {
             if (f.ContentType == "application/pdf")
             {
-                var qs = await _keyAi.ExtractQuestionsAsync(exam, f);
+                var qs = await _keyAi.ExtractQuestionsAsync(exam, f, requests);
                 if (qs.Count == 0)
                     throw new ApiException(422, $"\"{f.FileName}\" dosyasında yapay zekâ soru bulamadı.") { Code = "AI_NO_QUESTIONS" };
                 parsed.Add(new ParsedBooklet(f.FileName, f.Booklet, "filename", qs,
@@ -62,6 +74,7 @@ public class AutoMatchService
             {
                 var p = DocxQuestionParser.Parse(f.Data, f.FileName);
                 parsed.Add(p with { Letter = f.Booklet, LetterSource = "filename" });
+                _store.PutFigures(exam.Id, f.Booklet, p.Questions);   // [YZ] şekiller eşleştirmede görsel olarak gönderilir
             }
             catch (DocxParseException ex)
             {
@@ -108,7 +121,9 @@ public class AutoMatchService
             await f.CopyToAsync(ms);
             try
             {
-                parsed.Add(DocxQuestionParser.Parse(ms.ToArray(), f.FileName));
+                var p = DocxQuestionParser.Parse(ms.ToArray(), f.FileName);
+                parsed.Add(p);
+                if (p.Letter != null) _store.PutFigures(exam.Id, p.Letter, p.Questions);   // [YZ] şekiller
             }
             catch (DocxParseException ex)
             {
@@ -158,7 +173,7 @@ public class AutoMatchService
 
         return new AutoParseResultDto(
             booklets.Select((b, i) => new AutoBookletDto(i, b.P.FileName, b.Letter, b.Source,
-                b.P.Questions.Select(q => new AutoQuestionDto(q.No, q.Stem, q.Options)).ToList(), b.P.Warnings)).ToList(),
+                b.P.Questions.Select(q => new AutoQuestionDto(q.No, q.Stem, q.Options, q.Figures.Count)).ToList(), b.P.Warnings)).ToList(),
             matched, suggestions, examBooklets, exam.QuestionCount, await _gemini.IsConfiguredAsync(), warnings);
     }
 
@@ -234,8 +249,8 @@ public class AutoMatchService
             throw new ApiException(400, "Bu dersin öğrenme çıktısı yok. Önce çıktıları ekleyin ya da Bologna'dan getirin.") { Code = "NO_OUTCOMES" };
         if (req.Questions.Count == 0)
             throw new ApiException(400, "Eşleştirilecek soru yok.") { Code = "NO_QUESTIONS" };
-        if (req.Questions.Count > 400)
-            throw new ApiException(400, "Tek seferde en fazla 400 soru eşleştirilebilir.") { Code = "TOO_MANY_QUESTIONS" };
+        if (req.Questions.Count > MaxQuestions)
+            throw new ApiException(400, $"Tek seferde en fazla {MaxQuestions} soru eşleştirilebilir.") { Code = "TOO_MANY_QUESTIONS" };
         if (req.Questions.Select(q => q.Id).Distinct().Count() != req.Questions.Count)
             throw new ApiException(400, "Soru kimlikleri tekrar ediyor.") { Code = "DUPLICATE_IDS" };
 
@@ -259,12 +274,18 @@ public class AutoMatchService
 
         var codes = outcomes.Select(o => o.Code).ToList();
         var byId = questions.ToDictionary(q => q.Id);
+        var figures = FiguresOf(exam, questions);
+        var unsupported = figures.Count(f => f.Value.Kind == "unsupported");
+        if (unsupported > 0)
+            warnings.Add($"{unsupported} sorudaki şekil gönderilemeyen bir biçimde (EMF/WMF/GIF gibi); bu sorular yalnızca metinden eşleştirildi, güveni düşük olabilir. " +
+                         "Word'de şekli PNG/JPEG resim olarak eklerseniz yapay zekâ da görür.");
         var byCode = outcomes.ToDictionary(o => o.Code.Trim(), o => o, StringComparer.OrdinalIgnoreCase);
         var schema = OutcomeSchema(codes);
 
         // Çok soruda tek istek hem yavaşlar (zaman aşımı) hem de modeller listeyi yarıda bırakabilir:
         // sorular parçalara bölünür ve parçalar aynı anda gönderilir. Eksik kalan sorular için bir kez daha istenir.
         var started = DateTime.UtcNow;
+        var requests = new AiRequestBudget();   // [YZ] bu iş: parçalar + eksikler + yeniden denemeler toplam en fazla 5 istek
         var items = new Dictionary<int, AutoOutcomeItemDto>();
         var badCodes = new List<string>();
         var models = new List<string>();
@@ -274,20 +295,23 @@ public class AutoMatchService
 
         async Task RunRound(List<MasterQuestionDto> qs, int budgetSeconds, bool fillRound)
         {
-            var chunks = qs.Chunk(ChunkSize).ToList();
+            // [YZ] Parça sayısı en aza indirilir: 80 soruya kadar tek istek; parçalar eşit bölünür
+            var nChunks = Math.Max(1, (int)Math.Ceiling(qs.Count / (double)ChunkSize));
+            var chunks = qs.Chunk((int)Math.Ceiling(qs.Count / (double)nChunks)).ToList();
             var tasks = chunks.Select(async (chunk, ci) =>
             {
                 var label = chunks.Count > 1 || fillRound
                     ? $"{(fillRound ? "Eksik sorular" : $"{ci + 1}. bölüm")} ({chunk.Length} soru)"
                     : null;
-                var prompt = OutcomePrompt(exam, outcomes, chunk);
-                _log.LogInformation("Gemini ÖÇ eşleştirmesi: sınav {Exam}, {Part}, {Q} soru, {O} çıktı, istem {Len} karakter",
-                    exam.Id, label ?? "tek istek", chunk.Length, outcomes.Count, prompt.Length);
+                var (prompt, attachments) = OutcomeRequest(exam, outcomes, chunk, figures);
+                _log.LogInformation("Gemini ÖÇ eşleştirmesi: sınav {Exam}, {Part}, {Q} soru, {O} çıktı, istem {Len} karakter, {A} ek",
+                    exam.Id, label ?? "tek istek", chunk.Length, outcomes.Count, prompt.Length, attachments.Count);
                 try
                 {
                     var ids = chunk.Select(q => q.Id).ToHashSet();
                     var ai = await _gemini.GenerateJsonAsync(prompt, schema, node => ExpectCoverage(node, ids), budgetSeconds: budgetSeconds,
-                        feature: "otomatik_eslestirme_cikti", studentNames: exam.Results.Select(r => r.FullName));
+                        feature: "otomatik_eslestirme_cikti", studentNames: exam.Results.Select(r => r.FullName),
+                        attachments: attachments.Count > 0 ? attachments : null, requests: requests);
                     return (Label: label, Ai: ai, Error: (ApiException?)null);
                 }
                 catch (ApiException ex) { return (Label: label, Ai: (GeminiResult?)null, Error: ex); }
@@ -305,15 +329,18 @@ public class AutoMatchService
                 notes.AddRange(ai.Notes.Select(n => label == null ? n : $"{label}: {n}"));
                 foreach (var it in (JsonArray)ai.Json)
                 {
-                    var (id, found, reason, bad) = ReadItem(it, byCode);
+                    var (id, found, reason, bad, confidence) = ReadItem(it, byCode);
                     badCodes.AddRange(bad);
                     if (id == null || !byId.TryGetValue(id.Value, out var q)) { unknownIds++; continue; }
                     if (found.Count == 0) continue;
                     if (items.ContainsKey(id.Value)) { duplicates++; continue; }
                     // [YZ] kod sırası (en güçlü önce) → öncelik: ilk 1, ikinci 2, kalanlar 3; birincil = ilk kod
+                    var fig = figures.TryGetValue(id.Value, out var fg) ? fg.Kind : null;
+                    // [YZ] Şekli gönderilemeyen soruda model yalnızca metni gördü: güven en fazla düşük eşiğin bir altı
+                    if (fig == "unsupported" && confidence is int c0) confidence = Math.Min(c0, LowConfidence - 1);
                     items[id.Value] = new AutoOutcomeItemDto(id.Value, q.Mappings, found.Select(o => o.Code).ToList(), reason, found.Select(o => o.Id).ToList(),
                         found[0].Code, found.Skip(1).Select(o => o.Code).ToList(), reason, found[0].Id, found.Skip(1).Select(o => o.Id).ToList(),
-                        found.Select((_, i) => OutcomePriorities.FromOrder(i)).ToList());
+                        found.Select((_, i) => OutcomePriorities.FromOrder(i)).ToList(), confidence, fig);
                 }
             }
         }
@@ -322,7 +349,8 @@ public class AutoMatchService
 
         var missing = questions.Where(q => !items.ContainsKey(q.Id)).ToList();
         var elapsed = (DateTime.UtcNow - started).TotalSeconds;
-        if (missing.Count > 0 && items.Count > 0 && elapsed < 150)
+        // [YZ] Eksik kalanlar için ikinci tur yalnızca istek hakkı kaldıysa (en fazla 5 istek kuralı)
+        if (missing.Count > 0 && items.Count > 0 && elapsed < 150 && requests.Remaining >= (int)Math.Ceiling(missing.Count / (double)ChunkSize))
         {
             _log.LogInformation("Gemini {Missing} soruyu döndürmedi; yalnızca bu sorular için yeniden isteniyor", missing.Count);
             await RunRound(missing, (int)Math.Max(60, 280 - elapsed), fillRound: true);
@@ -355,18 +383,97 @@ public class AutoMatchService
         if (unknownIds > 0 || duplicates > 0)
             _log.LogWarning("Gemini yanıtında {Unknown} bilinmeyen, {Dup} tekrar eden soru vardı.", unknownIds, duplicates);
 
+        // Düşük güvenli sorular arayüzde ayrıca gösterilir (LowConfidence eşiğiyle); burada yalnızca günlüğe yazılır
+        var low = items.Values.Count(i => i.Confidence is int cf && cf < LowConfidence);
         var modelName = string.Join(", ", models.Distinct());
-        var result = new AutoOutcomeResultDto(items.Values.OrderBy(i => i.MasterQuestionId).ToList(), warnings, modelName, notes);
+        _log.LogInformation("Gemini ÖÇ eşleştirmesi bitti: sınav {Exam}, {Items} soru, {Req}/{Max} istek, {Low} düşük güven",
+            exam.Id, items.Count, requests.Used, requests.Max, low);
+        var result = new AutoOutcomeResultDto(items.Values.OrderBy(i => i.MasterQuestionId).ToList(), warnings, modelName, notes,
+            LowConfidence, requests.Used);
         // Yapay zekâ bir kez çalıştı: sonuç hemen saklanır (sayfa kapansa da kaybolmasın). Soru metni yazılmaz.
         ExamService.WriteAutoMatch(exam, new SavedAutoMatchDto(result, req.OptionMaps, DateTime.UtcNow, Applied: false));
         await _db.SaveChangesAsync();
         return result;
     }
 
-    /// <summary>Tek istekte gönderilen en fazla soru sayısı (çok soruda istekler bölünür ve aynı anda gönderilir).</summary>
-    public const int ChunkSize = 35;
+    /// <summary>
+    /// Tek istekte gönderilen en fazla soru sayısı. 80 soruya kadar tek istek; daha fazlası eşit parçalara bölünür ve aynı anda gönderilir.
+    /// En fazla 3 parça (240 soru): kalan 2 istek hakkı yeniden deneme ve eksik sorular için ayrılır.
+    /// </summary>
+    public const int ChunkSize = 80;
+    public const int MaxQuestions = ChunkSize * 3;
 
-    private static string OutcomePrompt(Exam exam, List<LearningOutcome> outcomes, IReadOnlyCollection<MasterQuestionDto> questions)
+    /// <summary>Bir sorunun şekil bilgisi: Kind "sent" (resimler eklendi), "pdf" (PDF eklendi), "unsupported" (biçim gönderilemedi).</summary>
+    public record FigureInfo(string Kind, List<QuestionFigure> Images, string? PdfBooklet = null, int? PdfQuestionNo = null);
+
+    /// <summary>
+    /// [YZ] Soruların şekilleri: önce Word'den okunan resimler (kitapçık sırasıyla ilk bulunan), yoksa sorunun kitapçığı PDF olarak
+    /// yüklendiyse PDF'in kendisi. Resimsiz ve PDF'siz sorular listede yer almaz.
+    /// </summary>
+    private Dictionary<int, FigureInfo> FiguresOf(Exam exam, List<MasterQuestionDto> questions)
+    {
+        var pdfs = _keyAi.StoredFiles(exam.Id).Where(f => f.ContentType == "application/pdf" && f.Data.Length <= MaxPdfBytes)
+            .ToDictionary(f => f.Booklet);
+        var map = new Dictionary<int, FigureInfo>();
+        foreach (var q in questions)
+        {
+            FigureInfo? info = null;
+            foreach (var (b, no) in q.Mappings.OrderBy(kv => kv.Key))
+            {
+                var figs = _store.Figures(exam.Id, b, no);
+                if (figs.Count == 0) continue;
+                var ok = figs.Where(f => f.Supported).ToList();
+                info = ok.Count > 0 ? new FigureInfo("sent", ok) : new FigureInfo("unsupported", new());
+                break;
+            }
+            if (info == null)
+            {
+                var pdf = q.Mappings.OrderBy(kv => kv.Key).FirstOrDefault(kv => pdfs.ContainsKey(kv.Key));
+                if (pdf.Key != null) info = new FigureInfo("pdf", new(), pdf.Key, pdf.Value);
+            }
+            if (info != null) map[q.Id] = info;
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// İstem + ekler. Word şekilleri her biri "Şekil: master_question_id=N" etiketiyle, PDF kitapçık(lar) bir kez eklenir.
+    /// Sınırı aşan şekiller gönderilmez (o sorunun satırında belirtilir).
+    /// </summary>
+    private (string Prompt, List<GeminiAttachment> Attachments) OutcomeRequest(Exam exam, List<LearningOutcome> outcomes,
+        IReadOnlyCollection<MasterQuestionDto> questions, Dictionary<int, FigureInfo> figures)
+    {
+        var attachments = new List<GeminiAttachment>();
+        var tags = new Dictionary<int, string>();
+        int bytes = 0, count = 0;
+        foreach (var q in questions)
+        {
+            if (!figures.TryGetValue(q.Id, out var f)) continue;
+            if (f.Kind == "sent")
+            {
+                int added = 0;
+                foreach (var img in f.Images)
+                {
+                    if (count >= MaxFiguresPerRequest || bytes + img.Data.Length > MaxFigureBytesPerRequest) break;
+                    attachments.Add(new GeminiAttachment(img.MimeType, img.Data, $"Şekil {++count}: master_question_id={q.Id} sorusunun şekli"));
+                    bytes += img.Data.Length; added++;
+                }
+                tags[q.Id] = added > 0 ? $"[ŞEKİL EKTE: {added} görsel, etiketi master_question_id={q.Id}]"
+                    : "[SORUDA ŞEKİL VAR AMA BOYUT SINIRI NEDENİYLE GÖNDERİLEMEDİ]";
+            }
+            else if (f.Kind == "unsupported") tags[q.Id] = "[SORUDA ŞEKİL VAR AMA GÖNDERİLEMEDİ: yalnızca metne göre karar ver, güveni düşük tut]";
+            else tags[q.Id] = $"[ŞEKİL/TABLO VARSA: ekli {f.PdfBooklet} kitapçığı PDF'inde {f.PdfQuestionNo}. soru]";
+        }
+        foreach (var b in figures.Values.Where(f => f.Kind == "pdf").Select(f => f.PdfBooklet!).Distinct().OrderBy(x => x))
+        {
+            var file = _keyAi.StoredFiles(exam.Id).First(x => x.Booklet == b && x.ContentType == "application/pdf");
+            attachments.Insert(0, new GeminiAttachment("application/pdf", file.Data, $"{b} kitapçığının soru dosyası (PDF). Sorulardaki şekil, grafik ve tablolar için bu dosyaya bak."));
+        }
+        return (OutcomePrompt(exam, outcomes, questions, tags), attachments);
+    }
+
+    private static string OutcomePrompt(Exam exam, List<LearningOutcome> outcomes, IReadOnlyCollection<MasterQuestionDto> questions,
+        IReadOnlyDictionary<int, string>? figureTags = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Sen bir üniversite ölçme-değerlendirme uzmanısın. Görev: her sınav sorusunu, dersin öğrenme çıktılarıyla (ÖÇ) ÖNCELİK SIRASIYLA eşleştir.");
@@ -377,13 +484,19 @@ public class AutoMatchService
         sb.AppendLine("  Yalnızca uzaktan ilgili çıktıları EKLEME; ilk koddan sonraki her kod, sorunun çözümünde gerçekten kullanılan bir kazanıma karşılık gelmeli. Bir kodu tekrar yazma.");
         sb.AppendLine("- Kodlar yalnızca aşağıdaki listeden olabilir (yazımı birebir aynı).");
         sb.AppendLine("- rationale Türkçe, en fazla 1 kısa cümle (15 kelimeyi geçmesin): neden bu çıktı(lar).");
+        sb.AppendLine("- confidence: 1. öncelikli çıktının doğruluğuna güvenin, 0-100 tam sayı. Ölçek: 90-100 soru çıktının konusunu ve eylemini " +
+                      "doğrudan ölçüyor; 70-89 büyük olasılıkla doğru; 50-69 iki ya da daha fazla çıktı eşit derecede uygun ya da soru metni kısa/eksik; " +
+                      "0-49 tahmin. Her soruya yüksek puan verme; kararsız kaldığında düşük puan ver.");
+        sb.AppendLine("- Şekilli sorular: soru \"şekle/grafiğe/tabloya göre\" diyorsa kararı şekle bakarak ver. Şekil ekteyse (etiketindeki " +
+                      "master_question_id ile) onu incele. Şekil gönderilemediyse yalnızca metne göre karar ver ve confidence en fazla 60 olsun.");
         sb.AppendLine();
         sb.AppendLine($"### DERS: {exam.Course.Code} — {exam.Course.Name}");
         sb.AppendLine("### ÖĞRENME ÇIKTILARI");
         foreach (var o in outcomes) sb.AppendLine($"{o.Code}: {o.Description}");
         sb.AppendLine();
         sb.AppendLine($"### SORULAR ({questions.Count} adet)");
-        foreach (var q in questions) sb.AppendLine($"[master_question_id={q.Id}] {Clip(q.Text)}");
+        foreach (var q in questions)
+            sb.AppendLine($"[master_question_id={q.Id}] {(figureTags != null && figureTags.TryGetValue(q.Id, out var tag) ? tag + " " : "")}{Clip(q.Text)}");
         return sb.ToString();
     }
 
@@ -401,9 +514,10 @@ public class AutoMatchService
                     ["master_question_id"] = new JsonObject { ["type"] = "INTEGER" },
                     ["matched_lo_codes"] = new JsonObject { ["type"] = "ARRAY", ["items"] = CodeEnum() },
                     ["rationale"] = new JsonObject { ["type"] = "STRING" },
+                    ["confidence"] = new JsonObject { ["type"] = "INTEGER" },
                 },
-                ["required"] = new JsonArray("master_question_id", "matched_lo_codes", "rationale"),
-                ["propertyOrdering"] = new JsonArray("master_question_id", "matched_lo_codes", "rationale"),
+                ["required"] = new JsonArray("master_question_id", "matched_lo_codes", "rationale", "confidence"),
+                ["propertyOrdering"] = new JsonArray("master_question_id", "matched_lo_codes", "rationale", "confidence"),
             },
         };
     }
@@ -412,7 +526,7 @@ public class AutoMatchService
     /// Bir yanıt öğesini okur: soru kimliği, geçerli çıktılar (en güçlü önce: ilki 1., ikincisi 2., kalanlar 3. öncelik), gerekçe,
     /// listede olmayan kodlar. matched_lo_codes (+ rationale / confidence_reason) ve önceki primary_lo + secondary_los biçimi okunur.
     /// </summary>
-    private static (int? Id, List<LearningOutcome> Found, string Reason, List<string> Bad) ReadItem(JsonNode? it, Dictionary<string, LearningOutcome> byCode)
+    public static (int? Id, List<LearningOutcome> Found, string Reason, List<string> Bad, int? Confidence) ReadItem(JsonNode? it, Dictionary<string, LearningOutcome> byCode)
     {
         var id = Int(it?["master_question_id"]);
         static string? Str(JsonNode? n) => (n as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : null;
@@ -444,7 +558,14 @@ public class AutoMatchService
             if (code == null || !byCode.TryGetValue(code, out var oc)) { bad.Add(code ?? "(boş)"); continue; }
             if (!found.Contains(oc)) found.Add(oc);
         }
-        return (id, found, reason, bad);
+        // [YZ] güven: 0-100 (0-1 arası ondalık gelirse yüzdeye çevrilir); yoksa null
+        int? confidence = null;
+        if (it?["confidence"] is JsonValue cv)
+        {
+            double? d = cv.TryGetValue<double>(out var dd) ? dd : cv.TryGetValue<string>(out var cs) && double.TryParse(cs.Trim('%', ' '), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ds) ? ds : null;
+            if (d is double x) confidence = (int)Math.Round(Math.Clamp(x is > 0 and <= 1 && x % 1 != 0 ? x * 100 : x, 0, 100));
+        }
+        return (id, found, reason, bad, confidence);
     }
 
     /// <summary>

@@ -9,7 +9,7 @@ import type { QuestionStat, Report, ReportStudent } from "../api/types";
 import { Alert, ErrorText, Logo, Spinner, StatTile } from "../components/ui";
 import { ReportFlowPanel } from "../components/ReportFlow"; // [RAPOR]
 import { GradeHistoryModal, HistoryButton } from "../components/GradeHistory"; // [SINAV]
-import { examHeading, fmt, methodLabel } from "../lib/labels";
+import { HEAD_REPORTS_PATH, examHeading, fmt, methodLabel } from "../lib/labels";
 import { AnomalyCard, ClassSummaryTiles, DownloadMenu, ExemplarCard, ItemAnalysisCard, LetterDistribution, StudentOutcomeLine } from "./report/ReportExtras"; // [RAPOR]
 
 const BAR = "#60a5fa";   // normal (gök mavisi)
@@ -63,8 +63,9 @@ export default function ReportPage() {
   return (
     <div className="space-y-6">
       <div className="no-print">
-        <Link to={`/ders/${e.courseId}`} className="inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900">
-          <span aria-hidden>←</span> {e.courseCode} · {e.courseName}
+        {/* [ROLLER] Bölüm başkanı ders sayfasını açamaz: geri dönüş Bölüm Yönetimi > Raporlar */}
+        <Link to={viewer === "DepartmentHead" ? HEAD_REPORTS_PATH : `/ders/${e.courseId}`} className="inline-flex items-center gap-1 text-sm text-stone-500 hover:text-stone-900">
+          <span aria-hidden>←</span> {viewer === "DepartmentHead" ? "Bölüm Yönetimi · Raporlar" : `${e.courseCode} · ${e.courseName}`}
         </Link>
       </div>
 

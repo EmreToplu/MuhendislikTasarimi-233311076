@@ -242,7 +242,8 @@ export interface OutcomesData {
 }
 
 // ---------------------------------------------------------------- Sınav ile otomatik eşleştirme
-export interface AutoQuestion { no: number; stem: string; options: string[] }
+/** figures: [YZ] Word'den okunan şekil sayısı (eşleştirmede görsel olarak gönderilir) */
+export interface AutoQuestion { no: number; stem: string; options: string[]; figures?: number }
 export interface AutoBooklet {
   key: number;
   fileName: string;
@@ -278,10 +279,20 @@ export interface AutoOutcomeItem {
   secondary_outcome_ids?: number[] | null;
   /** [YZ] outcome_ids ile aynı sırada öncelik (ilk 1, ikinci 2, kalanlar 3); eski kayıtlarda yok */
   priorities?: number[] | null;
+  /** [YZ] 1. öncelikli çıktıya güven (0-100); result.lowConfidence altı "düşük güven" */
+  confidence?: number | null;
+  /** [YZ] soruda şekil: "sent" görsel gönderildi, "pdf" PDF gönderildi, "unsupported" gönderilemedi */
+  figure?: "sent" | "pdf" | "unsupported" | null;
 }
 /** model: yanıtı veren Gemini modeli; notes: kota/yoğunluk nedeniyle yapılan yeniden denemeler ve model geçişleri. */
 export interface AutoAiPairs { pairs: AutoPair[]; model: string; notes: string[] }
-export interface AutoOutcomeResult { items: AutoOutcomeItem[]; warnings: string[]; model: string; notes: string[] }
+export interface AutoOutcomeResult {
+  items: AutoOutcomeItem[]; warnings: string[]; model: string; notes: string[];
+  /** [YZ] bu değerin altındaki güven düşük sayılır (varsayılan 70) */
+  lowConfidence?: number;
+  /** [YZ] bu eşleştirmede gönderilen istek sayısı (en fazla 5) */
+  requestsUsed?: number | null;
+}
 export interface SavedAutoMatch { result: AutoOutcomeResult; optionMaps?: Record<string, Record<string, string>> | null; at: string; applied: boolean }
 
 export interface ScoreSummary { count: number; mean: number; median: number; stdDev: number; min: number; max: number }

@@ -26,6 +26,11 @@ public class GeminiOptions
     public int RetryDelaySeconds { get; set; } = 8;
     /// <summary>Tüm denemelerin toplam süre sınırı (Nginx 300 sn'de keser).</summary>
     public int TotalBudgetSeconds { get; set; } = 240;
+    /// <summary>
+    /// [YZ] Anahtar başına dakikadaki en fazla istek (Google'ın RPM sınırı). Sınır dolunca istek, yer açılana kadar bekletilir; böylece 429
+    /// almadan sırayla gönderilir. 0 = sınırsız (birim testleri). appsettings.json → 5; .env → GEMINI_RPM.
+    /// </summary>
+    public int RequestsPerMinute { get; set; } = 0;
     public string Endpoint { get; set; } = "https://generativelanguage.googleapis.com/v1beta";
 }
 
@@ -33,8 +38,74 @@ public class GeminiOptions
 /// <param name="ApiKey">Yanıtı veren anahtar ("Ana anahtar …abcd").</param>
 public record GeminiResult(JsonNode Json, string Model, string ModelName, List<string> Notes, string? ModelVersion = null, string? ApiKey = null);
 
-/// <summary>[YZ] İsteğe eklenen dosya (ör. PDF) — Gemini'ye inline_data olarak gönderilir.</summary>
-public record GeminiAttachment(string MimeType, byte[] Data);
+/// <summary>
+/// [YZ] İsteğe eklenen dosya (ör. PDF ya da soru şekli) — Gemini'ye inline_data olarak gönderilir. Label verilirse görselin hemen önüne
+/// metin olarak yazılır ("Şekil 3: master_question_id=12"), böylece model hangi görselin hangi soruya ait olduğunu bilir.
+/// </summary>
+public record GeminiAttachment(string MimeType, byte[] Data, string? Label = null);
+
+/// <summary>
+/// [YZ] 13.12.2026: Bir işin (ör. öğrenme çıktısı eşleştirmesi) gönderebileceği en fazla istek. Parçalar, yeniden denemeler, yedek modeller
+/// ve Google'ın biçim reddinden sonraki sade denemeler dahil her HTTP isteği sayılır. Aynı işin eşzamanlı çağrıları aynı bütçeyi paylaşır.
+/// </summary>
+public sealed class AiRequestBudget
+{
+    /// <summary>Kullanılan anahtarın dakikalık sınırı 5 olduğundan bir iş en fazla 5 istekte bitmelidir.</summary>
+    public const int DefaultMax = 5;
+    private int _used;
+    public AiRequestBudget(int max = DefaultMax) => Max = Math.Max(1, max);
+    public int Max { get; }
+    public int Used => Volatile.Read(ref _used);
+    public int Remaining => Math.Max(0, Max - Used);
+    /// <summary>Bir istek hakkı alır; hak kalmadıysa false.</summary>
+    public bool TryTake()
+    {
+        while (true)
+        {
+            var u = Volatile.Read(ref _used);
+            if (u >= Max) return false;
+            if (Interlocked.CompareExchange(ref _used, u + 1, u) == u) return true;
+        }
+    }
+}
+
+/// <summary>
+/// [YZ] Anahtar başına dakikalık istek sınırı (kayan 60 sn pencere). Süreç içinde ortaktır: aynı anahtarla aynı anda çalışan işler de sıraya girer.
+/// Anahtarın kendisi saklanmaz; SHA-256 özetinin başı kullanılır.
+/// </summary>
+public static class AiRateGate
+{
+    private static readonly Dictionary<string, Queue<DateTime>> Windows = new();
+    private static readonly object Sync = new();
+
+    public static string KeyId(string apiKey)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(apiKey.Trim())))[..16];
+
+    /// <summary>Yer açılana kadar bekler ve bir yer ayırır. Bekleme <paramref name="maxWait"/>'i aşacaksa false (yer ayrılmaz).</summary>
+    public static async Task<bool> ReserveAsync(string keyId, int perMinute, TimeSpan maxWait, CancellationToken ct = default, TimeSpan? window = null)
+    {
+        if (perMinute <= 0) return true;
+        var win = window ?? TimeSpan.FromMinutes(1);
+        var deadline = DateTime.UtcNow + maxWait;
+        while (true)
+        {
+            TimeSpan wait;
+            lock (Sync)
+            {
+                var now = DateTime.UtcNow;
+                if (!Windows.TryGetValue(keyId, out var q)) Windows[keyId] = q = new Queue<DateTime>();
+                while (q.Count > 0 && now - q.Peek() >= win) q.Dequeue();
+                if (q.Count < perMinute) { q.Enqueue(now); return true; }
+                wait = q.Peek() + win - now + TimeSpan.FromMilliseconds(50);
+            }
+            if (DateTime.UtcNow + wait > deadline) return false;
+            await Task.Delay(wait, ct);
+        }
+    }
+
+    /// <summary>Testler için: pencereyi temizler.</summary>
+    public static void Reset() { lock (Sync) Windows.Clear(); }
+}
 
 /// <summary>
 /// Gemini'ye yapılandırılmış (JSON) istek gönderen istemci. Model sırası: ana model → yedekler.
@@ -107,7 +178,7 @@ public class GeminiService
     {
         // Zaman aşımında aynı model yine yavaş kalacağından beklemeden sıradaki modele geçilir
         "GEMINI_SERVER" or "GEMINI_NETWORK" or "GEMINI_EMPTY" => Next.Retry,
-        "GEMINI_KEY_INVALID" or "GEMINI_KEY_MISSING" => Next.Stop,
+        "GEMINI_KEY_INVALID" or "GEMINI_KEY_MISSING" or "AI_REQUEST_LIMIT" or "AI_RATE_WAIT" => Next.Stop,
         _ => Next.NextModel,   // kota, model yok, geçersiz istek, yarım/bozuk yanıt, filtre…
     };
 
@@ -136,8 +207,11 @@ public class GeminiService
     /// </summary>
     public async Task<GeminiResult> GenerateJsonAsync(string prompt, JsonObject responseSchema,
         Func<JsonNode, JsonNode>? validate = null, CancellationToken ct = default, int? budgetSeconds = null,
-        string feature = "genel", IEnumerable<string>? studentNames = null, IReadOnlyList<GeminiAttachment>? attachments = null)
+        string feature = "genel", IEnumerable<string>? studentNames = null, IReadOnlyList<GeminiAttachment>? attachments = null,
+        AiRequestBudget? requests = null)
     {
+        // [YZ] İstek bütçesi: verilmezse bu çağrı tek başına bir iştir (en fazla AiRequestBudget.DefaultMax istek)
+        requests ??= new AiRequestBudget();
         // [YZ] Yönetici YZ'yi kapattıysa hiçbir istek gitmez
         if (_support != null) await _support.EnsureEnabledAsync();
         // [YZ] Gizlilik: istemden öğrenci numarası ve (verilirse) sınıf listesindeki adlar temizlenir
@@ -176,7 +250,7 @@ public class GeminiService
                 {
                     // Deneme süresi, kalan toplam süreyi aşmasın
                     var limit = TimeSpan.FromSeconds(Math.Max(10, Math.Min(_opt.TimeoutSeconds, Left())));
-                    var (json, version) = await TryModelAsync(model, prompt, responseSchema, limit, ct, feature, attachments);
+                    var (json, version) = await TryModelAsync(model, prompt, responseSchema, limit, ct, feature, attachments, requests, Left);
                     if (validate != null) json = validate(json);
                     if (failures.Count > 0)
                         _log.LogInformation("Gemini: {Model} ile yanıt alındı ({Count} başarısız denemeden sonra)", model, failures.Count);
@@ -188,6 +262,21 @@ public class GeminiService
                     keyFailures.Add(ex);
                     var next = Classify(ex.Code);
                     var name = DisplayName(model);
+                    // [YZ] İstek bütçesi ya da dakikalık sınır bitti: başka model/anahtar denenmez (yeni istek demektir)
+                    if (ex.Code is "AI_REQUEST_LIMIT" or "AI_RATE_WAIT")
+                    {
+                        var prev = failures.Count > 1 ? failures[^2].Ex : null;
+                        throw new ApiException(ex.StatusCode, prev == null ? ex.Message : $"{ex.Message} Son hata: {prev.Message}")
+                            { Code = ex.Code, Detail = string.Join("\n", notes), RetryAfterSeconds = ex.RetryAfterSeconds };
+                    }
+                    // [YZ] Dakikalık sınır (429, kısa bekleme): yedek modele geçmek yerine söylenen süre kadar bekleyip aynı model bir kez daha denenir
+                    if (ex.Code == "GEMINI_QUOTA" && attempt == 0 && ex.RetryAfterSeconds is int ra && ra <= 65 && Left() > ra + 20)
+                    {
+                        notes.Add($"{name} dakikalık istek sınırına takıldı; {ra} sn beklenip yeniden denendi.");
+                        _log.LogWarning("Gemini {Model}: dakikalık sınır; {Delay} sn sonra yeniden deneniyor", model, ra);
+                        await Task.Delay(TimeSpan.FromSeconds(ra), ct);
+                        continue;
+                    }
                     if (next == Next.Stop)
                     {
                         if (k == keys.Count - 1) throw ex;
@@ -270,7 +359,7 @@ public class GeminiService
     /// <summary>Tek modelle istek; Google bir alanı reddederse (400) daha sade biçimlerle en fazla 2 kez yeniden dener.</summary>
     /// <summary>[YZ] Her deneme (model başına) AiRequestLog'a yazılır: model, yanıttaki modelVersion, boyutlar, sonuç.</summary>
     private async Task<(JsonNode Json, string? Version)> TryModelAsync(string model, string prompt, JsonObject schema, TimeSpan limit,
-        CancellationToken ct, string feature, IReadOnlyList<GeminiAttachment>? attachments)
+        CancellationToken ct, string feature, IReadOnlyList<GeminiAttachment>? attachments, AiRequestBudget requests, Func<double> left)
     {
         HttpResponseMessage? res = null;
         string raw = "";
@@ -281,7 +370,7 @@ public class GeminiService
             for (int variant = 0; variant < 3; variant++)
             {
                 res?.Dispose();
-                (res, raw) = await SendAsync(model, prompt, schema, variant, limit, ct, attachments);
+                (res, raw) = await SendAsync(model, prompt, schema, variant, limit, ct, attachments, requests, left);
                 if ((int)res.StatusCode != 400 || IsKeyError(raw) || variant == 2) break;
                 _log.LogWarning("Gemini {Model} isteği biçim {Variant} ile reddedildi, sade biçimle yeniden deneniyor: {Raw}", model, variant, Trim(raw));
             }
@@ -391,7 +480,10 @@ public class GeminiService
         var parts = new JsonArray();
         // [YZ] Ekler (ör. PDF) önce, istem metni sonra
         foreach (var a in attachments ?? Array.Empty<GeminiAttachment>())
+        {
+            if (!string.IsNullOrWhiteSpace(a.Label)) parts.Add(new JsonObject { ["text"] = a.Label });
             parts.Add(new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = a.MimeType, ["data"] = Convert.ToBase64String(a.Data) } });
+        }
         parts.Add(new JsonObject { ["text"] = prompt });
         return new JsonObject
         {
@@ -427,8 +519,18 @@ public class GeminiService
         return n;
     }
 
-    private async Task<(HttpResponseMessage Res, string Raw)> SendAsync(string model, string prompt, JsonObject schema, int variant, TimeSpan limit, CancellationToken ct, IReadOnlyList<GeminiAttachment>? attachments = null)
+    private async Task<(HttpResponseMessage Res, string Raw)> SendAsync(string model, string prompt, JsonObject schema, int variant, TimeSpan limit,
+        CancellationToken ct, IReadOnlyList<GeminiAttachment>? attachments, AiRequestBudget requests, Func<double> left)
     {
+        // [YZ] Bu işin istek hakkı ve anahtarın dakikalık sınırı (istek gönderilmeden önce)
+        if (!requests.TryTake())
+            throw Fail(429, "AI_REQUEST_LIMIT",
+                $"Bu işlem için yapay zekâya en fazla {requests.Max} istek gönderilebilir ve sınıra ulaşıldı. Bir dakika bekleyip tekrar deneyin.");
+        var rpm = _opt.RequestsPerMinute;
+        var maxWait = TimeSpan.FromSeconds(Math.Max(0, left() - 20));
+        if (!await AiRateGate.ReserveAsync(AiRateGate.KeyId(_activeKey ?? _opt.ApiKey), rpm, maxWait, ct))
+            throw Fail(429, "AI_RATE_WAIT",
+                $"Anahtarın dakikalık istek sınırı ({rpm}) dolu ve süre sınırı içinde yer açılmadı. Bir dakika sonra tekrar deneyin.", retryAfter: 60);
         var url = $"{_opt.Endpoint.TrimEnd('/')}/models/{Uri.EscapeDataString(model)}:generateContent";
         using var req = new HttpRequestMessage(HttpMethod.Post, url)
         {

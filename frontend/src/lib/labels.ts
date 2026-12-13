@@ -70,6 +70,8 @@ export const canSeeDepartments = (r?: UserRole) => r === "DepartmentHead" || r =
 /** Ders/rapor/dönem sayfalarını (en az okuma) görebilen roller: hepsi. */
 export const canViewCourses = (r?: UserRole) => r !== undefined;
 /** Rolün karşılık geldiği başlangıç sayfası. */
+/** [ROLLER] Bölüm başkanı başkasının ders sayfasını açamaz; rapor sayfalarından geri dönüş Bölüm Yönetimi > Raporlar'a. */
+export const HEAD_REPORTS_PATH = "/bolum-yonetimi?s=raporlar";
 export const homePath = (r?: UserRole) => (r === "Dean" ? "/dekanlik" : r === "DepartmentHead" ? "/bolum-yonetimi" : "/panel");
 
 export const courseRoleLabel: Record<CourseRole, string> = { Responsible: "Sorumlu", Assistant: "Asistan" };

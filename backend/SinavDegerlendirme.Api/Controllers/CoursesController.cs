@@ -78,7 +78,9 @@ public class CoursesController : ControllerBase
             .Include(c => c.Exams).ThenInclude(e => e.Projects)   // 4. adımda eklenen proje notları kartta bileşen olarak görünür
             .FirstAsync(c => c.Id == id);
         var plan = await _db.CourseEvaluationPlans.FirstOrDefaultAsync(p => p.CourseId == id); // [SINAV]
-        return ToDto(course, User.UserId(), plan == null ? null : EvaluationPlans.ParseWeights(plan.WeightsJson)) with { TermClosed = await _terms.IsClosedAsync(course) };
+        var dto = ToDto(course, User.UserId(), plan == null ? null : EvaluationPlans.ParseWeights(plan.WeightsJson)) with { TermClosed = await _terms.IsClosedAsync(course) };
+        // [ROLLER] Bölüm başkanı (dersi vermiyorsa) yalnızca rapor sayfalarının başlığı için ders kimliğini alır; sınav listesi verilmez
+        return await _access.CanOpenCoursePageAsync(User, id) ? dto : dto with { Exams = new() };
     }
 
     /// <summary>
@@ -286,7 +288,7 @@ public class CoursesController : ControllerBase
     [HttpGet("{id:int}/outcomes")]
     public async Task<CourseOutcomesDto> GetOutcomes(int id)
     {
-        var course = await _access.GetCourseForViewAsync(User, id);
+        var course = await _access.GetCourseForPageAsync(User, id);   // [ROLLER] ders sayfası verisi
         // Çıktı yoksa bölüm kataloğundan gelir. [YETKI] Bu bir yazmadır: yalnızca dersi verenler tetikler (başkan/dekan bakışı salt-okuma)
         if (await _access.CanAccessAsync(User, id)) await CourseOutcomeSync.EnsureFromCatalogAsync(_db, course);
         var list = await _db.LearningOutcomes.Where(o => o.CourseCode == course.Code && o.IsActive).OrderBy(o => o.Code)

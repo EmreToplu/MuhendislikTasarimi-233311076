@@ -36,6 +36,8 @@ services:
       Gemini__Model: ${GEMINI_MODEL:-gemini-3.8-flash}
       # Ana model kotası dolar / yanıt veremezse sırayla denenen yedek modeller
       Gemini__FallbackModels: ${GEMINI_FALLBACK_MODELS:-gemini-3.6-flash,gemini-3.5-flash-lite}
+      # Anahtarın dakikalık istek sınırı (RPM); istekler bu hıza göre sıraya girer
+      Gemini__RequestsPerMinute: ${GEMINI_RPM:-5}
       # Yönetim paneli > Yedekleme > Sistem yedeği için yedek klasörü
       Backup__Directory: /backups
       # Yönetim paneli > Yapay zekâ sayfasından eklenen API anahtarlarını şifreleyen anahtar halkası (kalıcı klasör)

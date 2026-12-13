@@ -8,7 +8,14 @@ export interface LinkMeta {
   source: 0 | 1 | 2;
   approved: boolean;
   rationale: string;
+  /** [YZ] yapay zekâ önerisinin güveni (0-100) */
+  confidence?: number | null;
 }
+
+/** [YZ] Bu güvenin altındaki yapay zekâ önerisi "düşük güven": ayrıca işaretlenir, toplu kabulde atlanır (sunucudaki AutoMatchService.LowConfidence). */
+export const LOW_CONFIDENCE = 70;
+/** Onay bekleyen ve güveni düşük öneri mi? */
+export const isLowConfidence = (l: LinkMeta) => !l.approved && l.source === 1 && l.confidence != null && l.confidence < LOW_CONFIDENCE;
 /** bir sorunun bağlantıları: çıktı id → bağlantı */
 export type LinkRow = Record<number, LinkMeta>;
 /** kitapçık → soru no → çıktı id → bağlantı */
@@ -64,5 +71,6 @@ export const ordered = (row: LinkRow, order: number[]) =>
   order.filter((id) => row[id]).sort((a, b) => row[a].priority - row[b].priority);
 
 export function toDto(id: number, l: LinkMeta): OutcomeLink {
-  return { outcomeId: id, relation: l.priority === 1 ? 0 : 1, weight: null, priority: l.priority, rationale: l.rationale, source: l.source, approved: l.approved };
+  return { outcomeId: id, relation: l.priority === 1 ? 0 : 1, weight: null, priority: l.priority, rationale: l.rationale, source: l.source, approved: l.approved,
+    confidence: l.source === 1 ? l.confidence ?? null : null };
 }

@@ -923,7 +923,7 @@ public class ExamService
                         .GroupBy(x => x.Id!.Value).Select(g => g.First()).ToList();
                     return new QuestionOutcomeMapDto(q, rows.Select(x => x.Id!.Value).ToArray(), b,
                         rows.OrderBy(x => x.Row.Priority).Select(x => new OutcomeLinkDto(x.Id!.Value, (int)x.Row.Relation, x.Row.Weight, x.Row.Rationale,
-                            (int)x.Row.Source, x.Row.ApprovedAt != null, x.Row.Priority)).ToList());
+                            (int)x.Row.Source, x.Row.ApprovedAt != null, x.Row.Priority, x.Row.AiConfidence)).ToList());
                 }))
             .ToList();
         var retired = exam.QuestionOutcomes.Where(x => byId.TryGetValue(x.LearningOutcomeId, out var o) && !o.IsActive && Current(x.LearningOutcomeId) == null)
@@ -1036,6 +1036,8 @@ public class ExamService
                 row.Weight = resolved[i];
                 row.Rationale = (link.Rationale ?? "").Trim();
                 row.Source = (LinkSource)link.Source;
+                // [YZ] güven yalnızca yapay zekâ kaynaklı bağlantıda saklanır (elle eklenen/değiştirilen değil)
+                row.AiConfidence = link.Source == (int)LinkSource.Ai && link.Confidence is int cf ? Math.Clamp(cf, 0, 100) : null;
                 if (link.Approved)
                 {
                     if (row.ApprovedAt == null) { row.ApprovedAt = now; row.ApprovedByUserId = userId > 0 ? userId : null; }

@@ -85,6 +85,7 @@ type SortKey = "name" | "term" | "who";
  * allTerms: "Tümü" seçili (dönem sütununda yıl da yazar).
  */
 export function CoursesView({ overview, allowAssign = false, showClosed, allTerms }: { overview: DeptOverview; allowAssign?: boolean; showClosed?: boolean; allTerms?: boolean }) {
+  const { user } = useAuth();   // [ROLLER] "Aç" yalnızca başkanın kendi verdiği derslerde
   const qc = useQueryClient();
   const toast = useToast();
   const [assign, setAssign] = useState<DeptCourse | null>(null);
@@ -217,7 +218,8 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
                 </td>
                 <td className="text-right">
                   <div className="flex justify-end gap-2">
-                    <Link to={`/ders/${r.course.id}`} className="btn-outline btn-sm">Aç</Link>
+                    {/* [ROLLER] Bölüm başkanı yalnızca kendi verdiği dersin sayfasını açar */}
+                    {r.course.instructors.some((i) => i.userId === user?.id) && <Link to={`/ders/${r.course.id}`} className="btn-outline btn-sm">Aç</Link>}
                     {allowAssign && overview.canAssign && <button className="btn-gold btn-sm whitespace-nowrap" onClick={() => setAssign(r.course)}>Öğretim elemanı ata</button>}
                   </div>
                 </td>

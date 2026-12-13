@@ -8,6 +8,14 @@ import { AiDisclaimer } from "../../components/yz";
 import { AiModelNote, AiWaiting, formatElapsed, useElapsed } from "../../components/ai";
 import { asPriority, priorityStyle, PRIORITY_TITLE } from "../../lib/outcomePriority";
 
+/** [YZ] Sorudaki şeklin yapay zekâya nasıl gittiği */
+const FIGURE_LABEL: Record<string, string> = { sent: "şekil gönderildi", pdf: "PDF gönderildi", unsupported: "şekil gönderilemedi" };
+const FIGURE_TITLE: Record<string, string> = {
+  sent: "Sorudaki şekil yapay zekâya görsel olarak gönderildi.",
+  pdf: "Soru dosyası PDF olduğu için dosyanın kendisi gönderildi; yapay zekâ şekle PDF'te baktı.",
+  unsupported: "Şekil gönderilemeyen bir biçimde (EMF/WMF/GIF gibi); eşleştirme yalnızca metinden yapıldı.",
+};
+
 /**
  * "Sınav ile Otomatik Eşleştir" penceresi — 3 adım:
  *  1) Word (.docx) kitapçıklarını yükle   2) kitapçıklar arası soru eşleştirme / çakışma çözümü
@@ -230,6 +238,10 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
   }, [busy, onClose]);
 
   const canGo2to3 = unresolved.length === 0;
+  // [YZ] güveni düşük eşleşmeler (sunucunun eşiği; eski kayıtlarda 70)
+  const lowLimit = result?.lowConfidence ?? 70;
+  const isLow = (it: AutoOutcomeItem) => it.confidence != null && it.confidence < lowLimit;
+  const lowCount = result?.items.filter(isLow).length ?? 0;
   const outcomeCodeCount = (code: string) => result?.items.filter((i) => i.matched_lo_codes.includes(code)).length ?? 0;
   const firstCount = (code: string) => result?.items.filter((i) => i.matched_lo_codes[0] === code).length ?? 0;
 
@@ -423,7 +435,7 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                                   return (
                                     <li key={q.no} className="grid gap-2 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_15rem] sm:items-center">
                                       <div className="min-w-0">
-                                        <div className="text-sm text-stone-800"><b className="tabular-nums">{letterOf(b.key)}-{q.no}</b> <span className="text-stone-600">{snippet(q, 110)}</span></div>
+                                        <div className="text-sm text-stone-800"><b className="tabular-nums">{letterOf(b.key)}-{q.no}</b> {!!q.figures && <span className="badge mr-1 bg-sky-50 text-sky-700" title="Soruda şekil var; eşleştirmede yapay zekâya görsel olarak gönderilir">şekil</span>}<span className="text-stone-600">{snippet(q, 110)}</span></div>
                                         {sug && v === "" && (
                                           <button className="mt-1 text-xs text-orange-700 hover:underline" onClick={() => choose(b.key, q.no, `${sug.refNo}`)}>
                                             Öneri: {letterOf(0)}-{sug.refNo} (%{Math.round(sug.score * 100)} benzer) — kullan
@@ -512,6 +524,13 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                     Kontrol edip <b>Kaydet ve Analizi Gör</b> ile kaydedin.
                   </Alert>
                   <AiModelNote what="Bu eşleştirmede" model={result.model} notes={result.notes} />
+                  {result.requestsUsed != null && <p className="text-xs text-stone-500">Bu eşleştirme {result.requestsUsed} yapay zekâ isteğiyle yapıldı (bir işlem için en fazla 5).</p>}
+                  {lowCount > 0 && (
+                    <Alert kind="warning">
+                      <b>{lowCount} soruda yapay zekâ emin değil</b> (güven %{lowLimit} altı). Bu sorular aşağıda turuncu, 5. adımda turuncu ünlemle işaretlidir;
+                      toplu kabule katılmaz, tek tek kontrol edip onaylayın.
+                    </Alert>
+                  )}
                   <AiDisclaimer />
                   {result.warnings.map((w, i) => <Alert key={i} kind="warning">{w}</Alert>)}
                   <div className="flex flex-wrap gap-2">
@@ -531,11 +550,11 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                   <div className="max-h-80 overflow-y-auto rounded-xl border border-stone-200">
                     <table className="w-full text-sm">
                       <thead className="sticky top-0 bg-stone-50 text-left text-xs text-stone-500">
-                        <tr><th className="px-4 py-2 font-medium">Soru</th><th className="px-2 py-2 font-medium">Çıktı</th><th className="px-2 py-2 pr-4 font-medium">Gerekçe</th></tr>
+                        <tr><th className="px-4 py-2 font-medium">Soru</th><th className="px-2 py-2 font-medium">Çıktı</th><th className="px-2 py-2 font-medium" title="Yapay zekânın 1. öncelikli çıktıya güveni">Güven</th><th className="px-2 py-2 pr-4 font-medium">Gerekçe</th></tr>
                       </thead>
                       <tbody className="divide-y divide-stone-100">
                         {result.items.map((it) => (
-                          <tr key={it.master_question_id} className="align-top">
+                          <tr key={it.master_question_id} className={`align-top ${isLow(it) ? "bg-orange-50" : ""}`}>
                             <td className="whitespace-nowrap px-4 py-2 font-medium tabular-nums text-stone-800">
                               {Object.entries(it.booklet_mappings).sort().map(([b, n]) => `${b}-${n}`).join(" · ")}
                             </td>
@@ -547,6 +566,10 @@ export default function AutoMatchModal({ exam, outcomes, examBooklets, questionC
                                   return <span key={c} title={PRIORITY_TITLE[p]} style={priorityStyle(p)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-semibold">{c}<span className="text-[10px] opacity-70">{p}</span></span>;
                                 })}
                               </div>
+                            </td>
+                            <td className={`whitespace-nowrap px-2 py-2 text-xs tabular-nums ${isLow(it) ? "font-semibold text-orange-700" : "text-stone-600"}`}>
+                              {it.confidence != null ? `%${it.confidence}` : "—"}
+                              {it.figure && <div className="mt-0.5 font-normal text-stone-500" title={FIGURE_TITLE[it.figure]}>{FIGURE_LABEL[it.figure]}</div>}
                             </td>
                             <td className="px-2 py-2 pr-4 text-xs text-stone-600">{it.confidence_reason}</td>
                           </tr>

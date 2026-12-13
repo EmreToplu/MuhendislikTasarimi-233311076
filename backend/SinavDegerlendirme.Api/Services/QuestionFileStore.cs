@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using SinavDegerlendirme.Api.Domain;
+using SinavDegerlendirme.Api.Logic;
 
 namespace SinavDegerlendirme.Api.Services;
 
@@ -41,5 +42,25 @@ public class QuestionFileStore
             });
     }
 
-    public void Clear(int examId) => _byExam.TryRemove(examId, out _);
+    public void Clear(int examId) { _byExam.TryRemove(examId, out _); _figures.TryRemove(examId, out _); }
+
+    // [YZ] 13.12.2026: Word'den okunan soru şekilleri (kitapçık → soru no → resimler). Öğrenme çıktısı eşleştirmesinde
+    // yapay zekâya görsel olarak gönderilir. Dosyalar gibi yalnızca bellekte ve aynı süreyle tutulur.
+    private readonly ConcurrentDictionary<int, (DateTime At, Dictionary<string, Dictionary<int, List<QuestionFigure>>> ByBooklet)> _figures = new();
+
+    public void PutFigures(int examId, string booklet, IEnumerable<ParsedQuestion> questions)
+    {
+        var map = questions.Where(q => q.Figures.Count > 0).GroupBy(q => q.No).ToDictionary(g => g.Key, g => g.First().Figures);
+        _figures.AddOrUpdate(examId,
+            _ => (DateTime.UtcNow, new() { [booklet] = map }),
+            (_, cur) => { var d = new Dictionary<string, Dictionary<int, List<QuestionFigure>>>(cur.ByBooklet) { [booklet] = map }; return (DateTime.UtcNow, d); });
+    }
+
+    /// <summary>Sorunun şekilleri; kayıt yoksa ya da süresi dolduysa boş.</summary>
+    public List<QuestionFigure> Figures(int examId, string booklet, int questionNo)
+    {
+        if (!_figures.TryGetValue(examId, out var v)) return new();
+        if (DateTime.UtcNow - v.At > Lifetime) { _figures.TryRemove(examId, out _); return new(); }
+        return v.ByBooklet.TryGetValue(booklet, out var m) && m.TryGetValue(questionNo, out var f) ? f : new();
+    }
 }

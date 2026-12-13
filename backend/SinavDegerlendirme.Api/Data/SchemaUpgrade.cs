@@ -265,6 +265,7 @@ public static class SchemaUpgrade
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Weight\" double precision NOT NULL DEFAULT 1",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Priority\" integer NOT NULL DEFAULT 1",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Rationale\" text NOT NULL DEFAULT ''",
+        "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"AiConfidence\" integer NULL",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"Source\" integer NOT NULL DEFAULT 0",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"ApprovedByUserId\" integer NULL",
         "ALTER TABLE \"QuestionOutcomes\" ADD COLUMN IF NOT EXISTS \"ApprovedAt\" timestamp with time zone NULL",

@@ -72,7 +72,7 @@ public class SinavController : ControllerBase
     [HttpGet("courses/{id:int}/evaluation-plan")]
     public async Task<EvaluationPlanDto> GetPlan(int id)
     {
-        var course = await _access.GetCourseForViewAsync(User, id);
+        var course = await _access.GetCourseForPageAsync(User, id);   // [ROLLER] ders sayfası verisi
         return await BuildPlanDtoAsync(course);
     }
 
@@ -139,7 +139,7 @@ public class SinavController : ControllerBase
     [HttpGet("courses/{id:int}/term/snapshots")]
     public async Task<List<TermSnapshotInfoDto>> Snapshots(int id)
     {
-        await _access.GetCourseForViewAsync(User, id);
+        await _access.GetCourseForPageAsync(User, id);   // [ROLLER] ders sayfası verisi
         return (await _db.TermResultSnapshots.AsNoTracking().Where(s => s.CourseId == id)
                 .OrderByDescending(s => s.FinalizedAt).ThenByDescending(s => s.Id).ToListAsync())
             .Select(s => new TermSnapshotInfoDto(s.Id, s.FinalizedAt, s.FinalizedBy, s.Reason)).ToList();

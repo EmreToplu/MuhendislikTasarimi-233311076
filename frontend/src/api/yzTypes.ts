@@ -14,6 +14,8 @@ export interface OutcomeLink {
   source: 0 | 1 | 2;
   /** Öneri kabul edildi mi (elle eşleştirmeler hep true) */
   approved: boolean;
+  /** [YZ] yapay zekâ önerisinin güveni (0-100); elle eşleştirmede yok */
+  confidence?: number | null;
 }
 export interface RetiredLink { code: string; version: number; booklet: string; questions: number[] }
 

@@ -370,6 +370,8 @@ public class QuestionOutcome
     public OutcomeRelation Relation { get; set; } = OutcomeRelation.Primary;
     public double Weight { get; set; } = 1;
     public string Rationale { get; set; } = "";
+    /// <summary>[YZ] Yapay zekâ önerisinin güveni (0-100); elle eşleştirmede null.</summary>
+    public int? AiConfidence { get; set; }
     public LinkSource Source { get; set; } = LinkSource.Manual;
     public int? ApprovedByUserId { get; set; }
     public DateTime? ApprovedAt { get; set; }

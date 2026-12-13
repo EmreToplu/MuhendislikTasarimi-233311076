@@ -43,6 +43,14 @@ public static class AccessRules
         return false;
     }
 
+    /// <summary>
+    /// [ROLLER] 13.12.2026: Ders sayfası (sınav listesi, değerlendirme planı, çıktılar, dönem kesinleştirme geçmişi) yalnızca dersi
+    /// verenlere ve fakültenin dekanlığına açıktır. Bölüm başkanı başkasının dersini açamaz; gönderilen sınav ve dönem raporlarını
+    /// Bölüm Yönetimi'nin rapor sayfasından görür (rapor uçları CanView ile kalır).
+    /// </summary>
+    public static bool CanOpenCoursePage(Subject s, CourseScope c)
+        => CanWrite(s, c) || (IsDean(s.Role) && s.FacultyId != null && s.FacultyId == c.FacultyId);
+
     /// <summary>Ders bilgilerini değiştirme / silme: yalnızca sorumlu (asistan değil).</summary>
     public static bool CanEditCourseInfo(Subject s, CourseScope c) => IsResponsible(s, c);
 

@@ -135,6 +135,23 @@ public class CourseAccessService
         return course;
     }
 
+    public const string CoursePageDenied = "Bölüm başkanı başka öğretim elemanlarının ders sayfasını açamaz. Gönderilen sınav ve dönem raporlarına Bölüm Yönetimi > Raporlar sayfasından ulaşabilirsiniz.";
+
+    /// <summary>[ROLLER] Ders sayfası verisi: dersi verenler ve dekanlık (bölüm başkanı kendi dersi değilse 403).</summary>
+    public async Task<Course> GetCourseForPageAsync(ClaimsPrincipal user, int courseId)
+    {
+        var course = await GetCourseForViewAsync(user, courseId);
+        var (s, c) = await LoadAsync(user, courseId);
+        if (!AccessRules.CanOpenCoursePage(s!.Value, c!.Value)) throw ApiException.Forbidden(CoursePageDenied);
+        return course;
+    }
+
+    public async Task<bool> CanOpenCoursePageAsync(ClaimsPrincipal user, int courseId)
+    {
+        var (s, c) = await LoadAsync(user, courseId);
+        return s != null && c != null && AccessRules.CanOpenCoursePage(s.Value, c.Value);
+    }
+
     private async Task<Exam> LoadExamAsync(int examId, Func<IQueryable<Exam>, IQueryable<Exam>>? include)
     {
         IQueryable<Exam> q = _db.Exams.Include(e => e.Course);
