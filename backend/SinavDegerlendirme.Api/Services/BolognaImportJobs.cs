@@ -515,7 +515,7 @@ public class BolognaImportJobs
                 if (fac == null)
                 {
                     if (active.Count == 0) continue;
-                    fac = new Faculty { Name = unit.Name, Code = Initials(unit.Name) };
+                    fac = new Faculty { Name = unit.Name };
                     db.Faculties.Add(fac);
                     await db.SaveChangesAsync();
                     newFac++;
@@ -624,12 +624,5 @@ public class BolognaImportJobs
         var name = K(job.Units[0]);
         var f = (await db.Faculties.AsNoTracking().ToListAsync()).FirstOrDefault(x => K(x.Name) == name);
         return f?.Id.ToString();
-    }
-
-    private static string Initials(string name)
-    {
-        var skip = new[] { "ve", "fakültesi", "meslek", "yüksekokulu" };
-        var letters = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !skip.Contains(w.ToLower(Tr))).Select(w => char.ToUpper(w[0], Tr));
-        return new string(letters.Take(6).ToArray());
     }
 }

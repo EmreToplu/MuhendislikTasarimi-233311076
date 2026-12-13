@@ -504,6 +504,8 @@ public static class SchemaUpgrade
         """ALTER TABLE "SystemSettings" ADD COLUMN IF NOT EXISTS "Announcement" text NOT NULL DEFAULT ''""",
         """ALTER TABLE "Faculties" ADD COLUMN IF NOT EXISTS "IsActive" boolean NOT NULL DEFAULT true""",
         """ALTER TABLE "Faculties" ADD COLUMN IF NOT EXISTS "AiEnabled" boolean NOT NULL DEFAULT true""",
+        // 14.12.2026: fakülte kısa kodu kaldırıldı (yalnızca gösteriliyordu, benzersiz de değildi); sütun eski yedekler için boş kalır.
+        """UPDATE "Faculties" SET "Code" = '' WHERE "Code" <> ''""",
         """ALTER TABLE "Departments" ADD COLUMN IF NOT EXISTS "AiEnabled" boolean NOT NULL DEFAULT true""",
         """ALTER TABLE "OpticalLayouts" ADD COLUMN IF NOT EXISTS "FacultyId" integer NULL""",
         // Eski genel optik düzenleri ilk fakülteye bağlanır (diğer fakülteler için Seed kopyalar)

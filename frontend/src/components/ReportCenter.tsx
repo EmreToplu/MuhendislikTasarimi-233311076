@@ -11,7 +11,7 @@ import type {
 } from "../api/reportCenterTypes";
 import { Alert, ErrorText, Modal, Spinner } from "./ui";
 import { FormatMenu } from "./FormatMenu";
-import { SemesterSelect, pct } from "./OrgReportParts";
+import { SemesterSelect, TermAccordion, groupByTerm, pct } from "./OrgReportParts";
 import { ReportStatusBadge } from "./ReportFlow";
 import { errorText, useToast } from "./feedback";
 import { currentAcademicYear, fmt, semesterLabel } from "../lib/labels";
@@ -102,6 +102,40 @@ const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("tr-
 
 // ------------------------------------------------------------------ gelen raporlar
 
+/** Bir dönemin (dekanda bir bölümün) gelen raporları; dönem ve bölüm başlıkta yazdığı için sütunlarda yok. */
+function InboxTable({ rows, onRevise }: { rows: InboxItem[]; onRevise: (i: InboxItem) => void }) {
+  const rank = (i: InboxItem) => i.kind === "Term" ? 9 : (["Vize", "Final", "Bütünleme"].indexOf(i.label) + 1 || 5);
+  const sorted = [...rows].sort((a, b) => a.courseCode.localeCompare(b.courseCode) || rank(a) - rank(b) || a.label.localeCompare(b.label, "tr"));
+  return (
+    <div className="table-wrap">
+      <table className="table table-fixed">
+        <colgroup><col className="w-[25%]" /><col className="w-[13%]" /><col className="w-[17%]" /><col className="w-[16%]" /><col className="w-[13%]" /><col className="w-[16%]" /></colgroup>
+        <thead><tr><th>Ders</th><th>Rapor</th><th>Öğretim elemanı</th><th>Durum</th><th>Gönderen</th><th /></tr></thead>
+        <tbody>
+          {sorted.map((i) => (
+            <tr key={`${i.kind}-${i.examId ?? i.courseId}`}>
+              <td><div className="font-medium text-stone-900">{i.courseName}</div><div className="font-mono text-xs text-stone-500">{i.courseCode}</div></td>
+              <td>{i.label}</td>
+              <td className="text-stone-600">{i.instructors}</td>
+              <td>
+                <ReportStatusBadge status={i.status} submittedAt={i.submittedAt} />
+                {i.status === "RevisionRequested" && i.reviewNote && <div className="mt-1 text-xs text-orange-800" title={i.reviewNote}>{i.reviewNote.length > 80 ? i.reviewNote.slice(0, 80) + "…" : i.reviewNote}</div>}
+              </td>
+              <td className="text-xs text-stone-500">{i.submittedBy ?? "—"}</td>
+              <td className="text-right">
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  <Link className="btn-outline btn-sm" to={i.kind === "Exam" ? `/sinav/${i.examId}/rapor` : `/ders/${i.courseId}/donem`}>Aç</Link>
+                  {i.canRequestRevision && <button className="btn-outline btn-sm whitespace-nowrap" onClick={() => onRevise(i)}>Revizyon iste</button>}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function InboxTab({ f, dean }: { f: Filters; dean: boolean }) {
   const q = useCenter<Inbox>("inbox", f);
   const qc = useQueryClient();
@@ -129,34 +163,31 @@ function InboxTab({ f, dean }: { f: Filters; dean: boolean }) {
             </div>
             <p className="text-xs text-stone-500">Gönderilmeyi bekleyen: {d.pendingExamReports} sınav raporu, {d.pendingTermReports} dönem değerlendirmesi. Taslak raporlar burada görünmez.</p>
           </div>
-          {items.length === 0 ? <Empty>Bu süzgeçte gelen rapor yok.</Empty> : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead><tr>
-                  <th>Ders</th>{dean && <th>Bölüm</th>}<th>Rapor</th><th>Öğretim elemanı</th><th>Durum</th><th>Gönderen</th><th />
-                </tr></thead>
-                <tbody>
-                  {items.map((i) => (
-                    <tr key={`${i.kind}-${i.examId ?? i.courseId}`}>
-                      <td><div className="font-medium text-stone-900">{i.courseCode} {i.courseName}</div><div className="text-xs text-stone-500">{termOf(i.academicYear, i.semester)}</div></td>
-                      {dean && <td className="text-stone-600">{i.departmentName}</td>}
-                      <td>{i.label}</td>
-                      <td className="text-stone-600">{i.instructors}</td>
-                      <td>
-                        <ReportStatusBadge status={i.status} submittedAt={i.submittedAt} />
-                        {i.status === "RevisionRequested" && i.reviewNote && <div className="mt-1 max-w-xs text-xs text-orange-800" title={i.reviewNote}>{i.reviewNote.length > 80 ? i.reviewNote.slice(0, 80) + "…" : i.reviewNote}</div>}
-                      </td>
-                      <td className="text-xs text-stone-500">{i.submittedBy ?? "—"}</td>
-                      <td className="whitespace-nowrap text-right">
-                        <Link className="btn-outline btn-sm" to={i.kind === "Exam" ? `/sinav/${i.examId}/rapor` : `/ders/${i.courseId}/donem`}>Aç</Link>
-                        {i.canRequestRevision && <button className="btn-outline btn-sm ml-1" onClick={() => { setNote(""); setRev(i); }}>Revizyon iste</button>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {/* 14.12.2026: her dönem açılır bir satır; dekanda dönemin içinde her bölüm ayrı tablo */}
+          <TermAccordion groups={groupByTerm(items, (i) => i.academicYear, (i) => i.semester)} emptyText="Bu süzgeçte gelen rapor yok."
+            summary={(g) => {
+              const exams = g.items.filter((i) => i.kind === "Exam").length;
+              const rev = g.items.filter((i) => i.status === "RevisionRequested").length;
+              const depts = new Set(g.items.map((i) => i.departmentName)).size;
+              return <>
+                {dean && <span>{depts} bölüm</span>}
+                <span>{exams} sınav raporu</span>
+                <span>{g.items.length - exams} dönem değerlendirmesi</span>
+                {rev > 0 && <span className="font-medium text-orange-700">{rev} revizyonda</span>}
+              </>;
+            }}>
+            {(g) => dean
+              ? Array.from(new Set(g.items.map((i) => i.departmentName))).sort((x, y) => x.localeCompare(y, "tr")).map((dn) => (
+                  <section key={dn}>
+                    <div className="mb-2 flex items-baseline gap-3 border-l-4 border-orange-500 pl-3">
+                      <h3 className="text-base font-semibold text-stone-900">{dn || "Bölümsüz"}</h3>
+                      <span className="text-sm text-stone-500">{g.items.filter((i) => i.departmentName === dn).length} rapor</span>
+                    </div>
+                    <InboxTable rows={g.items.filter((i) => i.departmentName === dn)} onRevise={(i) => { setNote(""); setRev(i); }} />
+                  </section>
+                ))
+              : <InboxTable rows={g.items} onRevise={(i) => { setNote(""); setRev(i); }} />}
+          </TermAccordion>
           <Modal open={rev !== null} title="Revizyon iste" onClose={() => setRev(null)}
             footer={<>
               <button className="btn-outline" onClick={() => setRev(null)}>Vazgeç</button>

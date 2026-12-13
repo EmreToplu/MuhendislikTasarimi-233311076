@@ -171,6 +171,11 @@ def main():
     s2, r2 = y.call("GET", "/api/sysadmin/ai/keys")
     s3, r3 = y.call("GET", "/api/sysadmin/ai/usage")
     madde("YZ model sirasi, anahtarlar, kullanim okunur", s == 200 and s2 == 200 and s3 == 200, (s, s2, s3))
+    s4, r4 = y.call("GET", "/api/sysadmin/ai/usage?page=1&pageSize=25")
+    madde("YZ son istekler sayfali gelir (en fazla 25, toplam sayi ile)", s4 == 200 and len(r4["recent"]) <= 25 and r4["pageSize"] == 25
+          and r4["recentTotal"] >= len(r4["recent"]) and r4["page"] == 1, (s4, {k: r4.get(k) for k in ("page", "pageSize", "recentTotal")} if isinstance(r4, dict) else r4))
+    s5, f5 = y.call("POST", "/api/sysadmin/faculties", {"name": "Kodsuz Fakulte " + os.urandom(2).hex(), "code": "KK"})
+    madde("Fakulte kisa kodu artik kaydedilmez", s5 == 200 and (f5.get("code") or "") == "", (s5, f5))
 
     # ------------------------------------------------------------ dekan islem kaydi kapsami (13.12.2026)
     s, fak2 = y.call("POST", "/api/sysadmin/faculties", {"name": "Ikinci Fakulte " + os.urandom(2).hex(), "code": "IF"})

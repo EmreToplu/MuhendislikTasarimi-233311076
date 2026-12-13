@@ -46,7 +46,8 @@ public record SysAiUnitDto(int Id, string Kind, string Name, int? FacultyId, boo
 public record SysAiUsageRowDto(string Unit, int Requests, int Errors, long PromptChars, long ResponseChars);
 public record SysAiLogDto(long Id, DateTime At, string? UserName, string? Unit, string Feature, string Model, int PromptChars, int ResponseChars, bool Success, string? ErrorCode,
     string? ModelVersion, string? UserRole, string? Email, string? Ip, string? UserAgent, string? RequestPath, long DurationMs, string? ErrorMessage, string? ApiKey = null);
-public record SysAiUsageDto(List<SysAiUsageRowDto> ByUnit, List<SysAiUsageRowDto> ByModel, List<SysAiLogDto> Recent, int Total30d, int Errors30d);
+public record SysAiUsageDto(List<SysAiUsageRowDto> ByUnit, List<SysAiUsageRowDto> ByModel, List<SysAiLogDto> Recent, int Total30d, int Errors30d,
+    int RecentTotal = 0, int Page = 1, int PageSize = 25);
 
 public record SysErrorDto(long Id, string ErrorNo, DateTime At, int Status, string Code, string Method, string Path, int? UserId, string? UserName, string Message, string Detail,
     string? Query, string? Ip, string? UserAgent, string? UserRole, string? TraceId);

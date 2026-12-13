@@ -106,8 +106,8 @@ public class DepartmentController : ControllerBase
     }
 
     /// <summary>
-    /// 13.12.2026: Bölüm başkanı katalog derslerini açar ya da kapatır. Kapalı ders dönem için açılamaz ve ders listesinde yalnızca
-    /// "Kapalı dersler" seçilince görünür. Daha önce açılmış dönem dersleri ve sınavları değişmez.
+    /// 13.12.2026: Bölüm başkanı katalog derslerini aktif ya da pasif yapar (14.12.2026: ad Aktif/Pasif). Pasif ders dönem için açılamaz
+    /// ve Dersler sayfasında hiç görünmez. Daha önce açılmış dönem dersleri ve sınavları değişmez.
     /// </summary>
     [HttpPut("catalog/active")]
     public async Task<DepartmentCatalogResponse> SetCatalogActive(SetCatalogActiveRequest req)
@@ -123,7 +123,7 @@ public class DepartmentController : ControllerBase
         if (changed.Count > 0)
             await _audit.LogAsync(AuditActions.DepartmentUpdated, "DepartmentCatalogCourse", string.Join(",", changed.Select(r => r.Id)),
                 new { IsActive = !req.IsActive }, new { IsActive = req.IsActive, Codes = changed.Select(r => r.Code).ToList() },
-                req.IsActive ? "Katalog dersi açıldı" : "Katalog dersi kapatıldı", dept.Id);
+                req.IsActive ? "Katalog dersi aktif yapıldı" : "Katalog dersi pasife alındı", dept.Id);
         return await _catalog.ReadAsync(dept);
     }
 
@@ -323,7 +323,7 @@ public class DepartmentController : ControllerBase
     private async Task<Course> NewCourseFromCatalogAsync(Department dept, DepartmentCatalogCourse cc, string year, Semester semester)
     {
         if (!cc.IsActive)
-            throw new ApiException(409, $"{cc.Code} dersi kapalı. Açmak için Dersleri Güncelle sayfasından dersi açık duruma getirin.") { Code = "COURSE_CLOSED" };
+            throw new ApiException(409, $"{cc.Code} dersi pasif. Açmak için Dersleri Güncelle sayfasından dersi aktif yapın.") { Code = "COURSE_CLOSED" };
         if (await _db.Courses.AnyAsync(c => c.DepartmentId == dept.Id && c.AcademicYear == year && c.Semester == semester && c.Code == cc.Code))
             throw new ApiException(409, $"{cc.Code} dersi {year} {TermGuard.Label(semester)} döneminde zaten açılmış.");
         if (!dept.IsActive) throw new ApiException(409, $"{dept.Name} bölümü pasif olduğu için yeni ders açılamaz.");

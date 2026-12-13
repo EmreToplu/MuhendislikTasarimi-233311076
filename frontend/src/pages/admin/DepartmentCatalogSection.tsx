@@ -52,21 +52,21 @@ export default function DepartmentCatalogSection() {
       setEditingUrl(false);
       const outs = st.result.catalog.courses.reduce((n, x) => n + x.outcomes.length, 0);
       toast.success(`Bologna'dan ${st.result.added} ders ve ${outs} öğrenim çıktısı getirildi.`);
-      // Sistemde kayıtlı olup Bologna'da bulunamayan açık dersler: kapatılsın mı, açık mı kalsın?
+      // Sistemde kayıtlı olup Bologna'da bulunamayan aktif dersler: pasife alınsın mı, aktif mi kalsın?
       const missing = st.result.missing ?? [];
       if (missing.length > 0) askMissing(st.result.catalog.courses.filter((x) => missing.includes(x.code) && x.isActive));
     } else if (st.state === "Failed") toast.error(st.error ?? "Bologna'dan dersler getirilemedi.");
   }, [st, qc, toast]);
 
-  // Açma/kapama (tek ders ya da Bologna'da bulunamayanlar topluca)
+  // Aktif/pasif (tek ders ya da Bologna'da bulunamayanlar topluca)
   const setActive = useMutation({
     mutationFn: (v: { ids: number[]; isActive: boolean }) => api.put<DepartmentCatalog>("/department/catalog/active", v),
     onSuccess: (r, v) => {
       qc.setQueryData(KEY, r);
       qc.invalidateQueries({ queryKey: ["dept-overview"] });
       toast.success(v.ids.length === 1
-        ? `${r.courses.find((x) => x.id === v.ids[0])?.code ?? "Ders"} ${v.isActive ? "açıldı" : "kapatıldı"}.`
-        : `${v.ids.length} ders ${v.isActive ? "açık" : "kapalı"} olarak güncellendi.`);
+        ? `${r.courses.find((x) => x.id === v.ids[0])?.code ?? "Ders"} ${v.isActive ? "aktif yapıldı" : "pasife alındı"}.`
+        : `${v.ids.length} ders ${v.isActive ? "aktif yapıldı" : "pasife alındı"}.`);
     },
     onError: (e) => toast.error(errorText(e)),
   });
@@ -75,9 +75,9 @@ export default function DepartmentCatalogSection() {
     const names = list.slice(0, 15).map((x) => `${x.code} ${x.name}`).join(", ") + (list.length > 15 ? ` ve ${list.length - 15} ders daha` : "");
     const close = await confirm({
       title: `${list.length} ders Bologna'da bulunamadı`,
-      message: `Sistemde kayıtlı olan şu dersler Bologna'daki ders listesinde yok: ${names}. Bu dersler silinmedi. Kapalı olarak güncellensin mi, yoksa açık mı kalsın? Kapalı ders yeni dönemlerde açılamaz; daha önce girilmiş sınavları değişmez.`,
-      confirmText: "Kapalı olarak güncelle",
-      cancelText: "Açık kalsın",
+      message: `Sistemde kayıtlı olan şu dersler Bologna'daki ders listesinde yok: ${names}. Bu dersler silinmedi. Pasife alınsın mı, yoksa aktif mi kalsın? Pasif ders Dersler sayfasında görünmez ve yeni dönemlerde açılamaz; daha önce girilmiş sınavları değişmez.`,
+      confirmText: "Pasife al",
+      cancelText: "Aktif kalsın",
     });
     if (close) setActive.mutate({ ids: list.map((x) => x.id), isActive: false });
   }
@@ -176,7 +176,7 @@ export default function DepartmentCatalogSection() {
         {!running && missingOpen.length > 0 && (
           <Alert kind="warning">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span>{missingOpen.length} açık ders son aktarımda Bologna'da bulunamadı: {missingOpen.slice(0, 10).map((x) => x.code).join(", ")}{missingOpen.length > 10 ? " …" : ""}.</span>
+              <span>{missingOpen.length} aktif ders son aktarımda Bologna'da bulunamadı: {missingOpen.slice(0, 10).map((x) => x.code).join(", ")}{missingOpen.length > 10 ? " …" : ""}.</span>
               <button className="btn-outline btn-sm shrink-0 bg-white" disabled={setActive.isPending} onClick={() => askMissing(missingOpen)}>Karar ver</button>
             </div>
           </Alert>

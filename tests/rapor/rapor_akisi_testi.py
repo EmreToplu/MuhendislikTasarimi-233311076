@@ -220,7 +220,7 @@ def main():
         madde("Kapali ders 'kapali' olarak isaretli gelir", all(p["courseClosed"] for p in pend) and len(pend) > 0, pend[:1])
         if pend:
             r = bas.post("/api/department/catalog/courses/%d/open" % target["id"], {"year": c.year, "semester": pend[0]["semester"], "userIds": []})
-            madde("Kapali ders donem icin acilamaz", r.status == 409 and "kapalı" in r.text, (r.status, r.text[:200]))
+            madde("Pasif ders donem icin acilamaz", r.status == 409 and "pasif" in r.text, (r.status, r.text[:200]))
         K.ok(bas.put("/api/department/catalog/active", {"ids": [target["id"]], "isActive": True}), "ders acma")
         madde("Ogretim elemani dersleri kapatamaz", hoca.put("/api/department/catalog/active", {"ids": [target["id"]], "isActive": False}).status == 403)
 

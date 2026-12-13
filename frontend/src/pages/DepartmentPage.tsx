@@ -77,7 +77,7 @@ export default function DepartmentPage({ embedded = false }: { embedded?: boolea
 type Row =
   | { kind: "course"; key: string; name: string; code: string; year: string; yy: number | null; semester: Semester; closed: boolean; who: string; course: DeptCourse }
   | { kind: "pending"; key: string; name: string; code: string; year: string; yy: number | null; semester: Semester; closed: boolean; who: string; pending: DeptCatalogPending };
-type SortKey = "name" | "term" | "who";
+type SortKey = "name" | "who";
 
 /**
  * Bölümün dersleri ve sınav durumu. allowAssign: bölüm başkanı (atama düğmeleri, katalogda olup açılmamış dersler).
@@ -92,9 +92,8 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
   const [openPending, setOpenPending] = useState<DeptCatalogPending | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const courses = overview.courses;
-  const allPending = allowAssign ? overview.pending ?? [] : [];
-  const pending = allPending.filter((p) => !p.courseClosed);   // uyarı ve sayılar yalnızca açık katalog dersleri
-  const closedPending = allPending.filter((p) => p.courseClosed);
+  // 14.12.2026: Dersleri Güncelle'de pasife alınan katalog dersleri bu sayfada hiç görünmez (Kapalı dersler süzgecinde de)
+  const pending = allowAssign ? (overview.pending ?? []).filter((p) => !p.courseClosed) : [];
   const totalExams = courses.reduce((n, c) => n + c.exams.length, 0);
   const doneExams = courses.reduce((n, c) => n + c.exams.filter((e) => e.isCompleted).length, 0);
   const noInstructor = courses.filter((c) => !c.instructors.some((i) => i.role === "Responsible")).length;
@@ -125,28 +124,37 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
     const list: Row[] = [
       ...courses.map((c): Row => ({
         kind: "course", key: `c${c.id}`, name: c.name, code: c.code, year: c.academicYear, yy: c.curriculumSemester ?? null, semester: c.semester,
-        closed: !!c.termClosed || !!c.courseClosed, who: c.instructors.find((i) => i.role === "Responsible")?.displayName ?? "", course: c,
+        closed: !!c.termClosed, who: c.instructors.find((i) => i.role === "Responsible")?.displayName ?? "", course: c,
       })),
-      // Katalogda kapatılmış dersler yalnızca "Kapalı dersler" seçilince görünür
-      ...[...pending, ...closedPending].map((p): Row => ({
+      ...pending.map((p): Row => ({
         kind: "pending", key: `p${p.catalogCourseId}-${p.semester}`, name: p.name, code: p.code, year: p.year || overview.year, yy: p.curriculumSemester,
         semester: p.semester, closed: true, who: p.matchedName ?? p.coordinator, pending: p,
       })),
-    ].filter((r) => showClosed !== false || !r.closed);
-    const termKey = (r: Row) => `${r.year}|${String(r.yy ?? (r.semester === "Guz" ? 1 : r.semester === "Bahar" ? 2 : 9)).padStart(2, "0")}`;
+    ]
+      // Pasif katalog dersinin daha önce açılmış dönem kaydı yalnızca girilmiş sınavı varsa görünür (veri kaybolmasın)
+      .filter((r) => r.kind !== "course" || !r.course.courseClosed || r.course.exams.length > 0)
+      .filter((r) => showClosed !== false || !r.closed);
     const cmp = (a: Row, b: Row): number => {
-      if (!sort) return termKey(a).localeCompare(termKey(b)) || a.code.localeCompare(b.code);
-      const v = sort.key === "name" ? a.name.localeCompare(b.name, "tr") : sort.key === "who" ? (a.who || "￿").localeCompare(b.who || "￿", "tr") : termKey(a).localeCompare(termKey(b));
+      if (!sort) return a.code.localeCompare(b.code);
+      const v = sort.key === "name" ? a.name.localeCompare(b.name, "tr") : (a.who || "￿").localeCompare(b.who || "￿", "tr");
       return v * sort.dir || a.code.localeCompare(b.code);
     };
     return list.sort(cmp);
-  }, [courses, pending, closedPending, showClosed, sort, overview.year]);
+  }, [courses, pending, showClosed, sort, overview.year]);
 
-  const hiddenCount = courses.length + allPending.length - rows.length;
-  const termText = (r: Row) => {
-    const yy = r.yy ? `${r.yy}. yarıyıl` : semesterLabel[r.semester];
-    return showYear ? `${r.year} · ${yy}` : yy;
-  };
+  // 14.12.2026: dönem sütunu yerine her akademik yıl ayrı blok, içinde her müfredat dönemi ayrı tablo (Dersleri Güncelle'deki gibi)
+  const semOrder = (r: Row) => r.yy ?? (r.semester === "Guz" ? 1 : r.semester === "Bahar" ? 2 : 99);
+  const groupKey = (r: Row) => r.yy ? `y${r.yy}` : `s${r.semester}`;
+  const groupTitle = (r: Row) => r.yy ? `${r.yy}. dönem` : `${semesterLabel[r.semester]} dönemi`;
+  const years = Array.from(new Set(rows.map((r) => r.year))).sort((a, b) => b.localeCompare(a));
+  const blocks = years.map((y) => {
+    const inYear = rows.filter((r) => r.year === y);
+    const keys = Array.from(new Set(inYear.sort((a, b) => semOrder(a) - semOrder(b)).map(groupKey)));
+    return { year: y, groups: keys.map((k) => { const list = inYear.filter((r) => groupKey(r) === k); return { key: k, title: groupTitle(list[0]), semester: list[0].semester, list }; }) };
+  });
+  const termsInYear = (b: (typeof blocks)[number]) => Array.from(new Set(b.groups.map((g) => g.semester))).map((x) => semesterLabel[x]).join(", ");
+
+  const hiddenCount = courses.length + pending.length - rows.length;
   const SortTh = ({ k, children }: { k: SortKey; children: React.ReactNode }) => {
     const on = sort?.key === k;
     return (
@@ -159,53 +167,15 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
     );
   };
 
-  return (
-    <div className="space-y-4">
-      <div className={`grid gap-3 ${pending.length ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
-        <Tile label="Açılmış ders" value={courses.length} />
-        {pending.length > 0 && <Tile label="Katalogda olup açılmamış ders" value={pending.length} sub="Bologna kataloğundan" warn />}
-        <Tile label="Tamamlanan sınav" value={`${doneExams} / ${totalExams}`} sub="girilmiş sınavlar içinde" />
-        <Tile label="Öğretim elemanı atanmamış ders" value={noInstructor} warn={noInstructor > 0} />
-      </div>
-
-      {pending.length > 0 && !warnHidden && (
-        <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900">
-          <div className="flex-1 space-y-2">
-            <p>
-              Bölüm kataloğundaki {pending.length} ders {overview.year === "all" ? `${pending[0]?.year} yılı için` : "bu dönem için"} sistemde henüz açılmamış.
-            </p>
-            {matched > 0 && (
-              <button className="btn-gold btn-sm" disabled={openMatched.isPending} onClick={() => openMatched.mutate()}>
-                {openMatched.isPending ? "Açılıyor…" : `Hocası eşleşen ${matched} dersi aç ve ata`}
-              </button>
-            )}
-          </div>
-          <button onClick={hideWarn} aria-label="Uyarıyı kapat" title="Uyarıyı kapat" className="h-7 w-7 shrink-0 rounded-lg text-lg leading-none text-amber-700 hover:bg-amber-100">×</button>
-        </div>
-      )}
-
-      <div data-tour="ders-tablo" className="card overflow-x-auto p-0">
-        <table className="table">
-          <thead>
-            <tr>
-              <SortTh k="name">Ders</SortTh>
-              <SortTh k="term">Dönem</SortTh>
-              <SortTh k="who">Öğretim elemanları</SortTh>
-              <th>Sınav durumu</th>
-              <th className="text-right">İşlem</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => r.kind === "course" ? (
+  const rowEl = (r: Row) => r.kind === "course" ? (
               <tr key={r.key} className={r.closed ? "bg-stone-50/60" : undefined}>
                 <td>
                   <div className="font-medium">{r.name}</div>
                   <div className="font-mono text-xs text-stone-500">{r.code}
                     {r.course.termClosed && <span className="badge ml-2 bg-stone-200 font-sans text-stone-600">Kapalı dönem</span>}
-                    {r.course.courseClosed && <span className="badge ml-2 bg-stone-200 font-sans text-stone-600" title="Ders Dersleri Güncelle sayfasında kapatıldı">Kapalı ders</span>}
+                    {r.course.courseClosed && <span className="badge ml-2 bg-stone-200 font-sans text-stone-600" title="Ders Dersleri Güncelle sayfasında pasife alındı; girilmiş sınavları olduğu için listede kalır">Pasif ders</span>}
                   </div>
                 </td>
-                <td className="whitespace-nowrap text-xs">{termText(r)}</td>
                 <td>
                   {/* Hocalar alt alta */}
                   <div className="flex flex-col items-start gap-1">
@@ -234,11 +204,8 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
               <tr key={r.key} className="bg-stone-50/60">
                 <td>
                   <div className="font-medium">{r.name}</div>
-                  <div className="font-mono text-xs text-stone-500">{r.code} {r.pending.courseClosed
-                    ? <span className="badge ml-1 bg-stone-200 font-sans text-stone-600" title="Ders Dersleri Güncelle sayfasında kapatıldı">Kapalı ders</span>
-                    : <span className="badge ml-1 bg-stone-200 font-sans text-stone-600">Sistemde açılmadı</span>}</div>
+                  <div className="font-mono text-xs text-stone-500">{r.code} <span className="badge ml-1 bg-stone-200 font-sans text-stone-600">Sistemde açılmadı</span></div>
                 </td>
-                <td className="whitespace-nowrap text-xs">{termText(r)}</td>
                 <td>
                   {r.pending.matchedUserId !== null
                     ? <span className="badge bg-stone-100 text-stone-700" title={`Bologna: ${r.pending.coordinator}`}>{r.pending.matchedName}</span>
@@ -248,20 +215,79 @@ export function CoursesView({ overview, allowAssign = false, showClosed, allTerm
                 </td>
                 <td><span className="text-xs text-stone-400">Ders açılınca girilir</span></td>
                 <td className="text-right">
-                  {r.pending.courseClosed
-                    ? <span className="text-xs text-stone-400" title="Dersi açmak için Dersleri Güncelle sayfasında durumunu Açık yapın">Ders kapalı</span>
-                    : <button className="btn-gold btn-sm" onClick={() => setOpenPending(r.pending)}>Aç ve ata</button>}
+                  <button className="btn-gold btn-sm" onClick={() => setOpenPending(r.pending)}>Aç ve ata</button>
                 </td>
               </tr>
-            ))}
-            {rows.length === 0 && (
-              <tr><td colSpan={5} className="py-10 text-center text-stone-500">
-                {hiddenCount > 0 ? `Bu görünümde açık ders yok. ${hiddenCount} kapalı dersi görmek için "Kapalı dersler" düğmesine basın.` : "Bu dönemde bölümde ders yok."}
-              </td></tr>
-            )}
-          </tbody>
-        </table>
+            );
+
+  return (
+    <div className="space-y-4">
+      <div className={`grid gap-3 ${pending.length ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
+        <Tile label="Açılmış ders" value={courses.length} />
+        {pending.length > 0 && <Tile label="Katalogda olup açılmamış ders" value={pending.length} sub="Bologna kataloğundan" warn />}
+        <Tile label="Tamamlanan sınav" value={`${doneExams} / ${totalExams}`} sub="girilmiş sınavlar içinde" />
+        <Tile label="Öğretim elemanı atanmamış ders" value={noInstructor} warn={noInstructor > 0} />
       </div>
+
+      {pending.length > 0 && !warnHidden && (
+        <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900">
+          <div className="flex-1 space-y-2">
+            <p>
+              Bölüm kataloğundaki {pending.length} ders {overview.year === "all" ? `${pending[0]?.year} yılı için` : "bu dönem için"} sistemde henüz açılmamış.
+            </p>
+            {matched > 0 && (
+              <button className="btn-gold btn-sm" disabled={openMatched.isPending} onClick={() => openMatched.mutate()}>
+                {openMatched.isPending ? "Açılıyor…" : `Hocası eşleşen ${matched} dersi aç ve ata`}
+              </button>
+            )}
+          </div>
+          <button onClick={hideWarn} aria-label="Uyarıyı kapat" title="Uyarıyı kapat" className="h-7 w-7 shrink-0 rounded-lg text-lg leading-none text-amber-700 hover:bg-amber-100">×</button>
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <div data-tour="ders-tablo" className="card py-10 text-center text-stone-500">
+          {hiddenCount > 0 ? `Bu görünümde açık ders yok. ${hiddenCount} kapalı dersi görmek için "Kapalı dersler" düğmesine basın.` : "Bu dönemde bölümde ders yok."}
+        </div>
+      ) : (
+        <div data-tour="ders-tablo" className="space-y-10">
+          {blocks.map((b) => (
+            <div key={b.year} className="space-y-6">
+              {(showYear || blocks.length > 1) && (
+                <div className="flex items-baseline gap-3 rounded-xl bg-stone-100 px-4 py-2.5">
+                  <h2 className="text-lg font-semibold text-stone-900">{b.year} Akademik Yılı</h2>
+                  <span className="text-sm text-stone-500">{termsInYear(b)} · {b.groups.reduce((n, g) => n + g.list.length, 0)} ders</span>
+                </div>
+              )}
+              {b.groups.map((g) => (
+                <section key={g.key}>
+                  <div className="mb-2 flex items-baseline gap-3 border-l-4 border-orange-500 pl-3">
+                    <h3 className="text-base font-semibold text-stone-900">{g.title}</h3>
+                    <span className="text-sm text-stone-500">{g.key.startsWith("y") ? `${semesterLabel[g.semester]} · ` : ""}{g.list.length} ders</span>
+                  </div>
+                  <div className="card overflow-x-auto p-0">
+                    {/* Bütün dönem tablolarında sütunlar aynı hizada */}
+                    <table className="table table-fixed">
+                      <colgroup><col className="w-[34%]" /><col className="w-[24%]" /><col className="w-[24%]" /><col className="w-[18%]" /></colgroup>
+                      <thead>
+                                  <tr>
+                                    <SortTh k="name">Ders</SortTh>
+                                    <SortTh k="who">Öğretim elemanları</SortTh>
+                                    <th>Sınav durumu</th>
+                                    <th className="text-right">İşlem</th>
+                                  </tr>
+                                </thead>
+                      <tbody>
+                        {g.list.map(rowEl)}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
       {assign && <AssignModal course={assign} overview={overview} onClose={() => setAssign(null)} />}
       {openPending && <AssignModal pending={openPending} overview={overview} onClose={() => setOpenPending(null)} />}
     </div>

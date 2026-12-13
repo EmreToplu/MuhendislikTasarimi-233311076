@@ -5,8 +5,8 @@ import { api } from "../api/client";
 import type { DepartmentReport } from "../api/rapor2Types";
 import { ErrorText, Spinner } from "./ui";
 import { FormatMenu } from "./FormatMenu";
-import { OrgCoursesTable, OrgTotalsTiles, SemesterSelect } from "./OrgReportParts";
-import { semesterLabel } from "../lib/labels";
+import { OrgCoursesTable, OrgTotalsTiles, SemesterSelect, TermAccordion, groupByTerm, orgTotals, pct } from "./OrgReportParts";
+import { fmt, semesterLabel } from "../lib/labels";
 
 /** deptId: dekanlık için seçili bölüm; bölüm başkanında null (sunucu kendi bölümünü kullanır). year: "all" ya da "2026-2027". */
 export default function DepartmentReportSection({ deptId, year }: { deptId: number | null; year: string }) {
@@ -39,7 +39,17 @@ export default function DepartmentReportSection({ deptId, year }: { deptId: numb
       {q.isLoading ? <Spinner /> : q.error ? <ErrorText error={q.error} /> : r && (
         <>
           <OrgTotalsTiles t={r.totals} />
-          <OrgCoursesTable rows={r.courses} totals={r.totals} totalLabel="Bölüm toplamı" />
+          {/* 14.12.2026: her dönem bir satır; tıklanınca o dönemin dersleri ve dönem toplamı açılır */}
+          <TermAccordion groups={groupByTerm(r.courses, (c) => c.academicYear, (c) => c.semester)} emptyText="Seçilen yıl ve dönemde ders yok."
+            summary={(g) => { const t = orgTotals(g.items); return <>
+              <span>{t.courseCount} ders</span>
+              <span>{t.students} öğrenci</span>
+              <span>Ortalama {fmt(t.average)}</span>
+              <span>Geçme {pct(t.passRate)}</span>
+              {t.belowThreshold > 0 && <span className="text-red-600">{t.belowThreshold} çıktı hedefin altında</span>}
+            </>; }}>
+            {(g) => <OrgCoursesTable rows={g.items} totals={orgTotals(g.items)} totalLabel={`${g.year} ${semesterLabel[g.semester]} toplamı`} hideTerm />}
+          </TermAccordion>
           <p className="text-xs text-stone-500">
             <b>Bölüm başkanlığına gönderilmemiş (Taslak) sınav raporları bu rapora katılmaz.</b>{" "}
             Ortalama ve geçme oranı, dönem değerlendirmesi açılmış derslerin harf notu verilen öğrencilerinden hesaplanır (kesinleşmiş derslerde kayıtlı değerler).

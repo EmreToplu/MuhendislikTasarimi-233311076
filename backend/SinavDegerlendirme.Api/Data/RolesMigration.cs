@@ -32,7 +32,7 @@ public static class RolesMigration
     {
         var f = await db.Faculties.OrderBy(x => x.Id).FirstOrDefaultAsync();
         if (f != null) return f;
-        f = new Faculty { Name = DefaultFacultyName, Code = "TEK" };
+        f = new Faculty { Name = DefaultFacultyName };
         db.Faculties.Add(f);
         await db.SaveChangesAsync();
         return f;

@@ -495,11 +495,11 @@ public class SysAdminSettingsController : ControllerBase
         var name = (req.Name ?? "").Trim();
         if (name.Length < 3) throw ApiException.BadRequest("Fakülte adı zorunludur.");
         if (await _db.Faculties.AnyAsync(f => f.Name.ToLower() == name.ToLower())) throw new ApiException(409, "Bu adla kayıtlı bir fakülte var.");
-        var f = new Faculty { Name = name, Code = (req.Code ?? "").Trim().ToUpperInvariant() };
+        var f = new Faculty { Name = name };   // kısa kod 14.12.2026 kaldırıldı (hiçbir işte kullanılmıyordu)
         _db.Faculties.Add(f);
         await _db.SaveChangesAsync();
         await OpticalLayoutService.EnsurePerFacultyAsync(_db);   // yeni fakülteye varsayılan optik düzen
-        await _audit.LogAsync("FacultyCreated", "Faculty", f.Id.ToString(), null, new { f.Name, f.Code }, null);
+        await _audit.LogAsync("FacultyCreated", "Faculty", f.Id.ToString(), null, new { f.Name }, null);
         return (await Faculties()).First(x => x.Id == f.Id);
     }
 
@@ -510,11 +510,10 @@ public class SysAdminSettingsController : ControllerBase
         var name = (req.Name ?? "").Trim();
         if (name.Length < 3) throw ApiException.BadRequest("Fakülte adı zorunludur.");
         if (await _db.Faculties.AnyAsync(x => x.Id != id && x.Name.ToLower() == name.ToLower())) throw new ApiException(409, "Bu adla kayıtlı bir fakülte var.");
-        var before = new { f.Name, f.Code };
+        var before = new { f.Name };
         f.Name = name;
-        f.Code = (req.Code ?? "").Trim().ToUpperInvariant();
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("FacultyUpdated", "Faculty", id.ToString(), before, new { f.Name, f.Code }, null);
+        await _audit.LogAsync("FacultyUpdated", "Faculty", id.ToString(), before, new { f.Name }, null);
         return (await Faculties()).First(x => x.Id == id);
     }
 
@@ -828,7 +827,7 @@ public class SysAdminAiController : ControllerBase
 
     // Kullanım ve hatalar (son 30 gün)
     [HttpGet("usage")]
-    public async Task<SysAiUsageDto> Usage([FromQuery] bool errorsOnly = false)
+    public async Task<SysAiUsageDto> Usage([FromQuery] bool errorsOnly = false, [FromQuery] int page = 1, [FromQuery] int pageSize = 25)
     {
         var since = DateTime.UtcNow.AddDays(-30);
         var logs = await _db.AiRequestLogs.AsNoTracking().Where(l => l.At >= since).ToListAsync();
@@ -850,13 +849,16 @@ public class SysAdminAiController : ControllerBase
         }
         var byUnit = logs.GroupBy(l => Unit(l.UserId)).Select(g => Row(g.Key, g)).OrderByDescending(r => r.Requests).ToList();
         var byModel = logs.GroupBy(l => GeminiModelCatalog.NameOf(l.Model)).Select(g => Row(g.Key, g)).OrderByDescending(r => r.Requests).ToList();
-        var recent = logs.Where(l => !errorsOnly || !l.Success).OrderByDescending(l => l.Id).Take(200).Select(l => new SysAiLogDto(l.Id, l.At,
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 5, 200);
+        var filtered = logs.Where(l => !errorsOnly || !l.Success).ToList();
+        var recent = filtered.OrderByDescending(l => l.At).ThenByDescending(l => l.Id).Skip((page - 1) * pageSize).Take(pageSize).Select(l => new SysAiLogDto(l.Id, l.At,
             l.UserId != null && users.TryGetValue(l.UserId.Value, out var u) ? (string.IsNullOrWhiteSpace(u.Title) ? u.FullName : $"{u.Title} {u.FullName}") : null,
             Unit(l.UserId), l.Feature, GeminiModelCatalog.NameOf(l.Model), l.PromptChars, l.ResponseChars, l.Success, l.ErrorCode,
             l.ModelVersion, l.UserId != null && users.TryGetValue(l.UserId.Value, out var ru) ? RoleName(ru.Role) : null,
             l.UserId != null && users.TryGetValue(l.UserId.Value, out var eu) ? eu.Email : null,
             l.Ip, l.UserAgent, l.RequestPath, l.DurationMs, l.ErrorMessage, l.ApiKey)).ToList();
-        return new SysAiUsageDto(byUnit, byModel, recent, logs.Count, logs.Count(l => !l.Success));
+        return new SysAiUsageDto(byUnit, byModel, recent, logs.Count, logs.Count(l => !l.Success), filtered.Count, page, pageSize);
     }
 
     public static string RoleName(UserRole r) => r switch

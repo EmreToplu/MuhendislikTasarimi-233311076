@@ -75,7 +75,7 @@ export default function OrganizationTab() {
       <div data-tour="fakulte" className="mt-4 flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50/60 px-4 py-3">
         <div>
           <div className="text-xs text-stone-500">Fakülte</div>
-          <div className="font-semibold text-stone-900">{faculty.name} <span className="ml-1 font-mono text-xs text-stone-500">{faculty.code}</span></div>
+          <div className="font-semibold text-stone-900">{faculty.name}</div>
         </div>
       </div>
 

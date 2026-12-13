@@ -21,7 +21,7 @@ export function CatalogInfo({ catalog, showSource = false }: { catalog: Departme
  */
 export function CatalogTables({ catalog, emptyText, onEdit, onToggleActive, busyId }: {
   catalog: DepartmentCatalog; emptyText: string; onEdit?: (c: CatalogCourse) => void;
-  /** Verilirse satırda "Açık / Kapalı" düğmesi çıkar (bölüm başkanı). */
+  /** Verilirse satırda "Aktif / Pasif" düğmesi çıkar (bölüm başkanı). */
   onToggleActive?: (c: CatalogCourse, active: boolean) => void; busyId?: number | null;
 }) {
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -65,7 +65,7 @@ export function CatalogTables({ catalog, emptyText, onEdit, onToggleActive, busy
                           <td>
                             {r.name}
                             {r.isEdited && <span className={`badge ml-2 ${on ? "bg-white/20 text-white" : "bg-amber-50 text-amber-700"}`} title="Bölüm başkanı elle düzenledi; yeniden aktarımda korunur">Düzenlendi</span>}
-                            {r.isActive === false && !onToggleActive && <span className={`badge ml-2 ${on ? "bg-white/20 text-white" : "bg-stone-200 text-stone-600"}`} title="Ders kapalı: dönem için açılamaz">Kapalı</span>}
+                            {r.isActive === false && !onToggleActive && <span className={`badge ml-2 ${on ? "bg-white/20 text-white" : "bg-stone-200 text-stone-600"}`} title="Ders pasif: Dersler sayfasında görünmez, dönem için açılamaz">Pasif</span>}
                             {r.missingFromBologna && <span className={`badge ml-2 ${on ? "bg-white/20 text-white" : "bg-red-50 text-red-700"}`} title="Son aktarımda Bologna'da bulunamadı">Bologna'da yok</span>}
                           </td>
                           <td>{r.ects}</td>
@@ -75,11 +75,11 @@ export function CatalogTables({ catalog, emptyText, onEdit, onToggleActive, busy
                           {onToggleActive && (
                             <td onClick={(e) => e.stopPropagation()}>
                               <button role="switch" aria-checked={r.isActive !== false} disabled={busyId === r.id}
-                                aria-label={`${r.code} dersi ${r.isActive !== false ? "açık; kapatmak için tıklayın" : "kapalı; açmak için tıklayın"}`}
-                                title={r.isActive !== false ? "Ders açık. Kapatmak için tıklayın." : "Ders kapalı. Açmak için tıklayın."}
+                                aria-label={`${r.code} dersi ${r.isActive !== false ? "aktif; pasife almak için tıklayın" : "pasif; aktif yapmak için tıklayın"}`}
+                                title={r.isActive !== false ? "Ders aktif. Pasife almak için tıklayın." : "Ders pasif: Dersler sayfasında görünmez. Aktif yapmak için tıklayın."}
                                 onClick={() => onToggleActive(r, r.isActive === false)}
                                 className={`badge cursor-pointer whitespace-nowrap ${r.isActive !== false ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200" : "bg-stone-200 text-stone-600 hover:bg-stone-300"}`}>
-                                {r.isActive !== false ? "Açık" : "Kapalı"}
+                                {r.isActive !== false ? "Aktif" : "Pasif"}
                               </button>
                             </td>
                           )}
