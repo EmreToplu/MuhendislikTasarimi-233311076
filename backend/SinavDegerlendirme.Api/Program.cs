@@ -160,9 +160,17 @@ builder.Services.AddScoped<AiKeyStore>();
 builder.Services.AddScoped<IAiKeySource>(sp => sp.GetRequiredService<AiKeyStore>());
 builder.Services.AddScoped<AiModelStore>();
 builder.Services.AddScoped<IAiModelSource>(sp => sp.GetRequiredService<AiModelStore>());
-// [YZ] Gemini anahtarları DataProtection ile şifrelenir; anahtar halkası konteyner yeniden kurulunca kaybolmasın diye klasöre yazılır.
-builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(
-    builder.Configuration["DataProtection:KeysDirectory"] ?? Path.Combine(AppContext.BaseDirectory, "dpkeys")));
+// [YZ] Gemini anahtarları DataProtection ile şifrelenir; anahtar halkası konteyner yeniden kurulunca kaybolmasın diye kalıcı yerde tutulur.
+// [CANLI] DataProtection:KeysDirectory verilmişse (Docker Compose) klasöre, verilmemişse (Render gibi diski kalıcı olmayan ortam) veritabanına yazılır.
+var dpBuilder = builder.Services.AddDataProtection(); // uygulama adı değiştirilmez: mevcut şifreli anahtarlar okunabilir kalsın
+var dpDir = builder.Configuration["DataProtection:KeysDirectory"];
+if (!string.IsNullOrWhiteSpace(dpDir))
+    dpBuilder.PersistKeysToFileSystem(new DirectoryInfo(dpDir));
+else
+{
+    var dpConn = builder.Configuration.GetConnectionString("Default")!;
+    builder.Services.Configure<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>(o => o.XmlRepository = new DbXmlRepository(dpConn));
+}
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));

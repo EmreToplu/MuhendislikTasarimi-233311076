@@ -453,6 +453,11 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Git geçmişi yeniden yazılmadı (kullanıcı isteği); eski commit'lerde örnek veri ve teslim şifreleri durur. Teslim şifreleri ilk girişte zorunlu olarak değişir.
    - README baştan yazıldı. Panel deposu: README'ye teknolojiler, ilk giriş (`admin`), yapılandırma; `yonetici-sifirla.sql` önce `admin`, yoksa `yonetici` hesabını sıfırlar, ikisi de yoksa `admin` açar.
 
+87. **Canlıya alma: Render + Neon (14.12.2026).** Kullanıcı: Vercel, Render, Koyeb gibi platformların ücretsiz sınırlarını karşılaştırıp karar ver, tarif et.
+   - Karar: API Render ücretsiz Docker web servisi, ön yüzler Render statik site, veritabanı Neon ücretsiz (PostgreSQL 16). Elenenler: Koyeb (ücretsiz uygulama sunucusu yok), Vercel (dış yönlendirmede 30 sn sınırı, YZ istekleri 90 sn), Render Postgres (30 günde sona erer), Supabase (500 MB, 1 hafta boşta duraklar), Oracle (kart, A1 sınırı 2 OCPU'ya indi, kapasite sorunu).
+   - Neon: ilk proje PostgreSQL 18 açılmıştı (pg_dump 16 ile uyumsuz); Neon bağlantısıyla `sinav-degerlendirme` (soft-mode-28358663, PG 16.16, veritabanı `sinav_degerlendirme`, rol `sinav_app`) açıldı. Kullanıcı teslim yedeğini bilgisayarından `docker run postgres:16 pg_restore` ile yükledi; Neon'da 1 fakülte, 3 bölüm, 319 ders, 1951 çıktı, 2 kullanıcı, yönetici admin doğrulandı.
+   - Kod: `DbXmlRepository` (IXmlRepository, Npgsql, tablo kendisi açılır); `DataProtection:KeysDirectory` yoksa kullanılır. Uygulama adı değiştirilmedi (mevcut şifreli anahtarlar okunabilir kalsın). Ayrı süreçte veritabanındaki halkayla YZ anahtarı çözüldü; hepsi.sh geçti.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.

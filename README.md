@@ -18,6 +18,7 @@ Roller: Dekan (fakülte, bölümler, dönemler, not yönetmeliği, optik form, r
 1. [Kullanılan teknolojiler](#1-kullanılan-teknolojiler)
 2. [Kurulum ve çalıştırma (Docker)](#2-kurulum-ve-çalıştırma-docker)
 3. [İlk giriş ve başlangıç hesapları](#3-ilk-giriş-ve-başlangıç-hesapları)
+   - [Canlı ortam (Render + Neon)](#24-canlı-ortam-render--neon)
 4. [Yapılandırma](#4-yapılandırma)
 5. [Entegrasyonlar](#5-entegrasyonlar)
 6. [Geliştirme ortamında çalıştırma](#6-geliştirme-ortamında-çalıştırma)
@@ -80,6 +81,19 @@ Panel ayrı depodadır ve ana sistemin Docker ağına (`sinav-degerlendirme-ag`)
 2. `proje_yonetim` klasöründe `baslat.bat` (ya da `docker compose up -d --build`).
 3. Tarayıcıda http://localhost:8081
 
+### 2.4. Canlı ortam (Render + Neon)
+
+Canlı kurulumda API Render'da Docker web servisi, veritabanı Neon'da PostgreSQL 16, iki ön yüz Render'da statik sitedir.
+
+| Bileşen | Ayar |
+|---|---|
+| Neon | Bölge AWS eu-central-1 (Frankfurt), PostgreSQL 16. Teslim yedeği bilgisayardan yüklenir: `docker run --rm -v "${PWD}\yedekler:/y" postgres:16 pg_restore --no-owner --no-privileges -d "<Neon bağlantı adresi>" /y/<yedek>.dump` |
+| Render API (Web Service) | Bu depo, Root Directory `backend`, Docker, Frankfurt. Ortam değişkenleri: `ConnectionStrings__Default` (`Host=...;Database=...;Username=...;Password=...;SSL Mode=Require`, Neon'un `-pooler` olmayan adresi), `Jwt__Key`, `ASPNETCORE_HTTP_PORTS=8080`, `PORT=8080`, isteğe bağlı `Gemini__ApiKey`. Health Check Path `/api/system/status`. |
+| Render ana site (Static Site) | Root Directory `frontend`, Build `npm ci && npm run build`, Publish `dist`. Kurallar sırasıyla: `/api/sysadmin/*` Redirect `/`; `/api/*` Rewrite `https://<api-adresi>/api/*`; `/*` Rewrite `/index.html`. |
+| Render panel (Static Site) | Panel deposu, Build `npm ci && npm run build`, Publish `dist`. Kurallar: `/api/sysadmin/*` Rewrite `https://<api-adresi>/api/sysadmin/*`; `/*` Rewrite `/index.html`. |
+
+`DataProtection:KeysDirectory` verilmediğinde anahtar halkası veritabanındaki `DataProtectionKeys` tablosunda tutulur; böylece Render'ın kalıcı olmayan diskinde yeniden başlatma panelden girilen YZ anahtarlarını bozmaz. Render'ın ücretsiz servisi 15 dakika istek almazsa uykuya geçer ve ilk istekte yaklaşık bir dakikada açılır. Yedek dosyaları kalıcı diskte durmadığından panelden alınan yedek hemen indirilmelidir.
+
 ## 3. İlk giriş ve başlangıç hesapları
 
 Teslim veritabanındaki hesaplar:
@@ -126,7 +140,7 @@ Docker olmadan çalışırken aynı ayarlar `backend/SinavDegerlendirme.Api/apps
 | `Gemini:ApiKey`, `Gemini:Model`, `Gemini:FallbackModels` | Yapay zekâ anahtarı ve model sırası |
 | `Gemini:TimeoutSeconds`, `Gemini:RetryDelaySeconds`, `Gemini:TotalBudgetSeconds`, `Gemini:RequestsPerMinute` | İstek zaman aşımı (90 sn), yeniden deneme beklemesi (8 sn), iş başına toplam süre (240 sn), dakikalık istek sınırı (5) |
 | `Backup:Directory` | Yedek klasörü (Docker'da `/backups`) |
-| `DataProtection:KeysDirectory` | Data Protection anahtar halkası klasörü |
+| `DataProtection:KeysDirectory` | Data Protection anahtar halkası klasörü; verilmezse halka veritabanında (`DataProtectionKeys`) tutulur |
 
 Depodaki `appsettings.json` yalnızca geliştirme için yer tutucu değerler içerir; gerçek kurulumda `.env` ile ezilir.
 

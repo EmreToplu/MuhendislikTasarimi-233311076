@@ -1,6 +1,6 @@
 # DEVAM — Sınav Değerlendirme Sistemi (güncel durum, 13.12.2026)
 
-Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-86. maddeler) `grep` ile aranır.
+Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-87. maddeler) `grep` ile aranır.
 Panelin kendi notu: panel deposunda `DEVAM.md`. Ayrıntılı tasarım `PLAN.md`, kurulum `README.md`.
 
 ## 0. Yeni sohbette ilk 5 dakika
@@ -124,3 +124,5 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
   1951 öğrenme çıktısı; hesaplar panel admin, dekan@selcuk.edu.tr, bilgisayar.baskan@selcuk.edu.tr (ilk şifreler teslim notunda, depoda yok; üçü de ilk girişte şifre değiştirir).
 - 86: README baştan yazıldı (teknolojiler, Docker kurulumu, teslim yedeği, hesaplar, .env ve appsettings, Gemini/Bologna/yedekleme, testler, gizli bilgi kuralı);
   depoda şifre ve gerçek görünümlü anahtar bırakılmadı (örnek şifre `ORNEK_SIFRE`, teslim şifreleri psql `-v` parametresi, test anahtarları "SAHTE" önekli). Git geçmişi değiştirilmedi.
+- 87: Canlı ortam: Render (API Docker + iki statik site) ve Neon (PostgreSQL 16, proje `soft-mode-28358663`, Frankfurt). `DataProtection:KeysDirectory` yoksa anahtar halkası
+  veritabanında (`Services/DbXmlRepository.cs`, tablo `DataProtectionKeys`). README 2.4 bölümü.
