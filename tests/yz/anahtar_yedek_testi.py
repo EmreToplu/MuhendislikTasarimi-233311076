@@ -16,8 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "kabul"))
 import kabul_testleri as K  # noqa: E402
 
-ANA = "AIzaSy-sahte-ana-anahtar-00000000AAAA"
-YEDEK = "AIzaSy-sahte-yedek-anahtar-0000BBBB"
+ANA = "SAHTE-ana-anahtar-test-00000000AAAA"
+YEDEK = "SAHTE-yedek-anahtar-test-0000BBBB"
 CAGRILAR = []   # (anahtar, model)
 SONUC = []
 

@@ -12,4 +12,10 @@ Bu klasör, `sinav_20261213_hazir_veri.dump` yedeğini üreten betiklerdir. Büt
 6. `python3 -I excel.py çıktı.xlsx`: fakülte başına bir sayfa olan giriş bilgileri dosyasını yazar.
 7. `pg_dump -Fc sinav_uretim` ile yedek alınır; `geri-yukle.bat` bu yedeği açar.
 
+Örnek hesapların ortak şifresi depoda tutulmaz: 3. ve 6. adımdan önce `export ORNEK_SIFRE=...` verilir.
+
+Temiz teslim veritabanı: Bologna kataloğu yüklü bir yedeği güncel API ile bir kez açtıktan sonra
+`psql -v ON_ERROR_STOP=1 -v admin_sifre=... -v dekan_sifre=... -v baskan_sifre=... -d <veritabanı> -f temiz_teslim.sql` çalıştırılır ve `pg_dump -Fc` ile yedek alınır.
+Yalnızca Teknoloji Fakültesi, bölümleri, katalog dersleri ve öğrenme çıktıları ile üç hesap kalır (ayrıntı dosyanın başında).
+
 `saat.jsonl`, `uret.log`, `dersler.json` ve `kisiler.json` üretim çıktılarıdır ve depoya alınmaz.

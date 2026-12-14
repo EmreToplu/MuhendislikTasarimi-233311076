@@ -1,11 +1,12 @@
 -- Temiz teslim veritabanı (14.12.2026).
--- Kaynak: kullanıcının 13.12.2026 yedeği (Bologna'dan aktarılmış 7 fakülte ve katalogları).
+-- Kaynak: Bologna'dan aktarılmış fakülte ve katalogları içeren bir yedek (güncel API ile bir kez açılıp şeması yükseltilmiş olmalı).
 -- Sonuç: yalnızca Teknoloji Fakültesi, bölümleri, Bologna katalog dersleri ve öğrenme çıktıları; sınav, öğrenci, rapor, kayıt yok.
--- Hesaplar (üçü de ilk girişte şifre değiştirmek zorunda, geçici şifrelerin süresi yok):
---   Yönetim paneli : admin / admin
---   Dekan          : dekan@selcuk.edu.tr / Dekan2026
---   Bölüm başkanı  : bilgisayar.baskan@selcuk.edu.tr / Baskan2026 (Bilgisayar Mühendisliği)
--- Çalıştırma: psql -v ON_ERROR_STOP=1 -d <veritabanı> -f temiz_teslim.sql
+-- Hesaplar (üçü de ilk girişte şifre değiştirmek zorunda; geçici şifrelerin süresi yoktur):
+--   Yönetim paneli : admin
+--   Dekan          : dekan@selcuk.edu.tr (Teknoloji Fakültesi)
+--   Bölüm başkanı  : bilgisayar.baskan@selcuk.edu.tr (Bilgisayar Mühendisliği)
+-- İlk şifreler depoda tutulmaz; çalıştırırken verilir ve teslim notunda bildirilir:
+--   psql -v ON_ERROR_STOP=1 -v admin_sifre=... -v dekan_sifre=... -v baskan_sifre=... -d <veritabanı> -f temiz_teslim.sql
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -34,13 +35,13 @@ UPDATE "SystemSettings" SET "MaintenanceMode" = false, "MaintenanceMessage" = ''
 INSERT INTO "Users" ("FullName", "Title", "Email", "StaffNo", "PasswordHash", "Role", "MustChangePassword", "IsActive", "CreatedAt",
                      "FacultyId", "DepartmentId", "FailedLoginCount")
 VALUES
-  ('Teknoloji Fakültesi Dekanı', '', 'dekan@selcuk.edu.tr', '00001', crypt('Dekan2026', gen_salt('bf', 11)), 0, true, true, now(), 1, NULL, 0),
-  ('Bilgisayar Mühendisliği Bölüm Başkanı', '', 'bilgisayar.baskan@selcuk.edu.tr', '00002', crypt('Baskan2026', gen_salt('bf', 11)), 3, true, true, now(), 1, 2, 0);
+  ('Teknoloji Fakültesi Dekanı', '', 'dekan@selcuk.edu.tr', '00001', crypt(:'dekan_sifre', gen_salt('bf', 11)), 0, true, true, now(), 1, NULL, 0),
+  ('Bilgisayar Mühendisliği Bölüm Başkanı', '', 'bilgisayar.baskan@selcuk.edu.tr', '00002', crypt(:'baskan_sifre', gen_salt('bf', 11)), 3, true, true, now(), 1, 2, 0);
 
 UPDATE "Departments" SET "HeadUserId" = (SELECT "Id" FROM "Users" WHERE "Email" = 'bilgisayar.baskan@selcuk.edu.tr')
 WHERE "Id" = 2 AND "Name" = 'Bilgisayar Mühendisliği';
 
 INSERT INTO "SystemAdmins" ("Username", "FullName", "PasswordHash", "MustChangePassword", "IsActive", "CreatedAt")
-VALUES ('admin', 'Sistem Yöneticisi', crypt('admin', gen_salt('bf', 11)), true, true, now());
+VALUES ('admin', 'Sistem Yöneticisi', crypt(:'admin_sifre', gen_salt('bf', 11)), true, true, now());
 
 COMMIT;

@@ -447,6 +447,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Denetim: kopya veritabanında üç hesapla giriş (mustChangePassword true, değiştirmeden işlem 403 MUST_CHANGE_PASSWORD), şifre değiştirme, dekanın bölüm listesi, başkanın kataloğu (118 ders); dolu veritabanına `pg_restore --clean --if-exists` ile açma.
    - Bilinen: katalogda LİNEER CEBİR (3301158) kullanıcının yedeğinde "Düzenlendi" işaretliydi, olduğu gibi kaldı. Yedek açılmadan sıfırdan kurulumda `Seed` hâlâ admin@selcuk.edu.tr ve "Örnek Öğretim Üyesi" hesaplarını açar.
 
+86. **README ve hassas veri denetimi (14.12.2026).** Kullanıcı: depoda README, kurulum ve çalıştırma, teknolojiler, yapılandırma ve entegrasyonlar anlatılmalı; API anahtarı, gerçek şifre ve hassas kullanıcı verisi olmamalı; eski kayıtlar değiştirilmeden.
+   - Tarama (iki depo, güncel ağaç): gerçek API anahtarı, .env, yedek ya da gerçek kişi verisi yok. Bulunanlar: örnek hesap şifresi (`asama_hesap.py`, `excel.py`), teslim hesaplarının ilk şifreleri (`temiz_teslim.sql`, DEVAM 81 ve 85. satırları), "AIza" önekli sahte anahtarlar (`anahtar_yedek_testi.py`, `api_baslat.sh`).
+   - Düzeltme: örnek şifre `ORNEK_SIFRE` ortam değişkeninden; `temiz_teslim.sql` şifreleri `psql -v admin_sifre= dekan_sifre= baskan_sifre=` ile alır; sahte anahtarlar "SAHTE" önekli; DEVAM'daki iki satırdan şifreler çıkarıldı; `.gitignore`'a `*.dump`, `kilavuzlar/`, `*.tsbuildinfo`, `__pycache__/`.
+   - Git geçmişi yeniden yazılmadı (kullanıcı isteği); eski commit'lerde örnek veri ve teslim şifreleri durur. Teslim şifreleri ilk girişte zorunlu olarak değişir.
+   - README baştan yazıldı. Panel deposu: README'ye teknolojiler, ilk giriş (`admin`), yapılandırma; `yonetici-sifirla.sql` önce `admin`, yoksa `yonetici` hesabını sıfırlar, ikisi de yoksa `admin` açar.
+
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
 - Açık uçlu sınav değişiklikleri.

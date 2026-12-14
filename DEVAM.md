@@ -1,6 +1,6 @@
 # DEVAM — Sınav Değerlendirme Sistemi (güncel durum, 13.12.2026)
 
-Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-85. maddeler) `grep` ile aranır.
+Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-86. maddeler) `grep` ile aranır.
 Panelin kendi notu: panel deposunda `DEVAM.md`. Ayrıntılı tasarım `PLAN.md`, kurulum `README.md`.
 
 ## 0. Yeni sohbette ilk 5 dakika
@@ -112,7 +112,7 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
 - 80: Sınav ile Otomatik Eşleştir penceresine Word'ün yanında PDF kitapçık da yüklenebilir (`ParseAsync`, `accept=".docx,.pdf"`).
 - 81: Katalog dersi açma/kapama (başkan, Dersleri Güncelle; kapalı ders döneme açılamaz, Bologna'da olmayan ders silinmez, sorulur);
   başkan fakültedeki her öğretim elemanını derse atayabilir (`GET api/department/faculty-people`); Karma sınav madde analizi hatası düzeltildi;
-  örnek veri yedeği `sinav_20261213_hazir_veri.dump` (227 hesap, şifre Emre1234, alan adı emre.edu.tr) ve üretim betikleri `tests/veri_uretimi/`.
+  örnek veri yedeği `sinav_20261213_hazir_veri.dump` (227 hesap, ortak şifre `ORNEK_SIFRE` ile verilir, depoda yok; alan adı emre.edu.tr) ve üretim betikleri `tests/veri_uretimi/`.
 - 82: Fakülte kısa kodu kaldırıldı (sütun boş kalır); katalog durumu Aktif/Pasif, pasif ders Dersler sekmesinde hiç görünmez; Dersler tablosu yıl blokları
   ve müfredat dönemi tabloları (dönem sütunu yok); bölüm raporu ve gelen raporlar (başkan, dekan) açılır dönem satırları (`TermAccordion`, dekanda bölüm bölüm);
   panelde YZ birim ayarı açılır fakülte satırları, son YZ istekleri 25'li sayfa (`ai/usage?page=&pageSize=`).
@@ -121,4 +121,6 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
 - 84: Beş rol için kullanım kılavuzu (Word + PDF; klasörde `kilavuzlar/`, kaynak `docs/kilavuz/`, kurallar `KURALLAR.md`). Giriş ekranı
   Şifremi unuttum metni düzeltildi: onayda rastgele geçici şifre üretilir (eski metin "varsayılan sistem şifresi" diyordu).
 - 85: Temiz teslim yedeği `sinav_20261214_temiz_teslim.dump` (`tests/veri_uretimi/temiz_teslim.sql`): yalnızca Teknoloji Fakültesi, 3 bölüm, 319 katalog dersi ve
-  1951 öğrenme çıktısı; hesaplar panel admin/admin, dekan@selcuk.edu.tr/Dekan2026, bilgisayar.baskan@selcuk.edu.tr/Baskan2026 (üçü de ilk girişte şifre değiştirir).
+  1951 öğrenme çıktısı; hesaplar panel admin, dekan@selcuk.edu.tr, bilgisayar.baskan@selcuk.edu.tr (ilk şifreler teslim notunda, depoda yok; üçü de ilk girişte şifre değiştirir).
+- 86: README baştan yazıldı (teknolojiler, Docker kurulumu, teslim yedeği, hesaplar, .env ve appsettings, Gemini/Bologna/yedekleme, testler, gizli bilgi kuralı);
+  depoda şifre ve gerçek görünümlü anahtar bırakılmadı (örnek şifre `ORNEK_SIFRE`, teslim şifreleri psql `-v` parametresi, test anahtarları "SAHTE" önekli). Git geçmişi değiştirilmedi.

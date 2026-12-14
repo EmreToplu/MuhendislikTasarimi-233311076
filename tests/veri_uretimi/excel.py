@@ -9,6 +9,7 @@ from openpyxl.utils import get_column_letter
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.abspath(__file__)) + "/Ogretim_Elemanlari_Giris_Bilgileri.xlsx"
 ROLE = {0: "Dekan", 2: "Öğretim Elemanı", 3: "Bölüm Başkanı", 4: "Asistan"}
 ORDER = {0: 0, 3: 1, 2: 2, 4: 3}
+SIFRE = os.environ["ORNEK_SIFRE"]  # asama_hesap.py ile aynı değer; depoda tutulmaz
 
 facs = sql('select "Id","Name" from "Faculties" order by "Id"')
 deps = sql('select "Id","Name","FacultyId" from "Departments" order by "FacultyId","Name"')
@@ -39,7 +40,7 @@ for fid, fname in facs:
     ws = wb.create_sheet(title=fname[:31].replace("/", "-"))
     ws["A1"] = fname
     ws["A1"].font = Font(bold=True, size=14)
-    ws["A2"] = "Giriş adresi: sistemin giriş sayfası · Şifre bütün hesaplar için Emre1234 · Dekan koyu turuncu, bölüm başkanları açık turuncu"
+    ws["A2"] = "Giriş adresi: sistemin giriş sayfası · Şifre bütün hesaplar için " + SIFRE + " · Dekan koyu turuncu, bölüm başkanları açık turuncu"
     ws["A2"].font = Font(italic=True, size=9, color="57534E")
     row = 4
     fdeps = [(int(i), n) for i, n, f in deps if int(f) == int(fid)]
@@ -60,7 +61,7 @@ for fid, fname in facs:
         people = sorted([u for u in users if int(u[6]) == did], key=lambda u: (ORDER[int(u[3])], u[2]))
         for uid, title, name, role, email, staff, _ in people:
             uid, role = int(uid), int(role)
-            vals = [staff, title, name, ROLE[role], email, "Emre1234", total.get(uid, 0), cur.get(uid, 0), other.get(uid, "")]
+            vals = [staff, title, name, ROLE[role], email, SIFRE, total.get(uid, 0), cur.get(uid, 0), other.get(uid, "")]
             fill = DEAN_FILL if role == 0 else HEAD_FILL if role == 3 else None
             for c, v in enumerate(vals, 1):
                 cell = ws.cell(row=row, column=c, value=v)

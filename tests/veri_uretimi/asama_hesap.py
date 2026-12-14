@@ -1,8 +1,10 @@
 """A aşaması (Eylül 2025): hesaplar. Panel dekan ve başkan adaylarını açar, dekanları atar; dekan başkanları atar;
-başkanlar bölüm hocalarını ve asistanları açar; her kullanıcı ilk girişte şifresini Emre1234 yapar. Kapalı katalog dersleri kapatılır."""
+başkanlar bölüm hocalarını ve asistanları açar; her kullanıcı ilk girişte şifresini ORNEK_SIFRE ortam değişkenindeki değer yapar. Kapalı katalog dersleri kapatılır."""
 import json, random, sys
 import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *
+
+SIFRE = os.environ["ORNEK_SIFRE"]  # örnek hesapların ortak şifresi; depoda tutulmaz
 
 R = random.Random(7)
 CLOCK = Clock(os.path.dirname(os.path.abspath(__file__)) + "/saat.jsonl")
@@ -26,7 +28,7 @@ def create_panel(x, when):
 def change_pw(x, when):
     api = Api(tok(x, must=True), ua=UA.format(v=R.choice([139, 140, 141])))
     with CLOCK.slice(when, when + dt.timedelta(minutes=2)):
-        api.post("/api/auth/change-password", {"currentPassword": x["temp"], "newPassword": "Emre1234"})
+        api.post("/api/auth/change-password", {"currentPassword": x["temp"], "newPassword": SIFRE})
     x.pop("temp", None)
 
 

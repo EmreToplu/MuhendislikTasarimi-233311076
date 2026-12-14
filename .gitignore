@@ -14,3 +14,8 @@ dpkeys/
 # Kabul testleri çıktıları
 tests/kabul/__pycache__/
 tests/kabul/cikti/
+# Yerel çıktılar (depoya girmez)
+*.dump
+kilavuzlar/
+*.tsbuildinfo
+__pycache__/
