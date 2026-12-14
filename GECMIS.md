@@ -441,6 +441,11 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Çıktılar: Ogretim_Elemani (42 s.), Asistan, Bolum_Baskani, Dekan (23 s.), Sistem_Yoneticisi (23 s.) kılavuzları; klasörde `kilavuzlar/`.
    - Bulunan hata: `LoginPage` Şifremi unuttum penceresi "varsayılan sistem şifresine döner" diyordu; `AdminController.Approve` rastgele geçici şifre üretir. Metin düzeltildi.
    - Bologna'dan aktarmanın başarılı hâli sanal ortamın ağ kısıtı yüzünden görüntülenemedi; kılavuzda adımlar anlatıldı.
+85. **Temiz teslim veritabanı (14.12.2026).** Kullanıcı: teslimde demo kullanıcı, deneme dersi, test sınavı, örnek öğrenci olmamalı; yalnızca Teknoloji Fakültesi (dersler ve öğrenme çıktıları), panelde admin/admin, Teknoloji Fakültesi dekanı ve Bilgisayar Mühendisliği bölüm başkanı (@selcuk.edu.tr); ilk girişte şifre değiştirme zorunlu.
+   - Kaynak kullanıcının 13.12.2026 yedeği (`/tmp/yedek/orijinal.dump`; üretim verisindeki katalog düzenlemeleri ve kapatmaları yok). Önce güncel API bir kez çalıştırılıp şema yükseltildi, sonra `tests/veri_uretimi/temiz_teslim.sql`.
+   - Kalan: 1 fakülte, 3 bölüm (BM başkanlı), 319 katalog dersi, 1951 çıktı, 1 optik düzen, varsayılan not şemaları, kural sürümleri ve YZ model sırası. YZ anahtarı, kayıtlar, dönemler, dersler ve sınavlar boş; bakım mesajı temizlendi.
+   - Denetim: kopya veritabanında üç hesapla giriş (mustChangePassword true, değiştirmeden işlem 403 MUST_CHANGE_PASSWORD), şifre değiştirme, dekanın bölüm listesi, başkanın kataloğu (118 ders); dolu veritabanına `pg_restore --clean --if-exists` ile açma.
+   - Bilinen: katalogda LİNEER CEBİR (3301158) kullanıcının yedeğinde "Düzenlendi" işaretliydi, olduğu gibi kaldı. Yedek açılmadan sıfırdan kurulumda `Seed` hâlâ admin@selcuk.edu.tr ve "Örnek Öğretim Üyesi" hesaplarını açar.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

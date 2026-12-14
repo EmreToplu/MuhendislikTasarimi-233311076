@@ -1,6 +1,6 @@
 # DEVAM — Sınav Değerlendirme Sistemi (güncel durum, 13.12.2026)
 
-Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-84. maddeler) `grep` ile aranır.
+Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-85. maddeler) `grep` ile aranır.
 Panelin kendi notu: panel deposunda `DEVAM.md`. Ayrıntılı tasarım `PLAN.md`, kurulum `README.md`.
 
 ## 0. Yeni sohbette ilk 5 dakika
@@ -120,3 +120,5 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
   Ortak bileşen `Accordion` (`OrgReportParts`), `TermAccordion` onun dönem hâli.
 - 84: Beş rol için kullanım kılavuzu (Word + PDF; klasörde `kilavuzlar/`, kaynak `docs/kilavuz/`, kurallar `KURALLAR.md`). Giriş ekranı
   Şifremi unuttum metni düzeltildi: onayda rastgele geçici şifre üretilir (eski metin "varsayılan sistem şifresi" diyordu).
+- 85: Temiz teslim yedeği `sinav_20261214_temiz_teslim.dump` (`tests/veri_uretimi/temiz_teslim.sql`): yalnızca Teknoloji Fakültesi, 3 bölüm, 319 katalog dersi ve
+  1951 öğrenme çıktısı; hesaplar panel admin/admin, dekan@selcuk.edu.tr/Dekan2026, bilgisayar.baskan@selcuk.edu.tr/Baskan2026 (üçü de ilk girişte şifre değiştirir).
