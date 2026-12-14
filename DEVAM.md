@@ -1,6 +1,6 @@
 # DEVAM — Sınav Değerlendirme Sistemi (güncel durum, 13.12.2026)
 
-Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-83. maddeler) `grep` ile aranır.
+Yeni sohbet önce bu dosyayı okur, başka bir şey okumaz. Bir özelliğin geçmişi gerekirse `GECMIS.md`'de (1-84. maddeler) `grep` ile aranır.
 Panelin kendi notu: panel deposunda `DEVAM.md`. Ayrıntılı tasarım `PLAN.md`, kurulum `README.md`.
 
 ## 0. Yeni sohbette ilk 5 dakika
@@ -118,3 +118,5 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
   panelde YZ birim ayarı açılır fakülte satırları, son YZ istekleri 25'li sayfa (`ai/usage?page=&pageSize=`).
 - 83: Dekanlık > Raporlar > Gelen raporlar: başta yalnızca bölüm adları (açılır satır, özetiyle); bölüm açılınca o bölümün dönem satırları, dönem açılınca tablo.
   Ortak bileşen `Accordion` (`OrgReportParts`), `TermAccordion` onun dönem hâli.
+- 84: Beş rol için kullanım kılavuzu (Word + PDF; klasörde `kilavuzlar/`, kaynak `docs/kilavuz/`, kurallar `KURALLAR.md`). Giriş ekranı
+  Şifremi unuttum metni düzeltildi: onayda rastgele geçici şifre üretilir (eski metin "varsayılan sistem şifresi" diyordu).

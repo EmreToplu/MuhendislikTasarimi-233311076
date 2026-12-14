@@ -97,9 +97,10 @@ function ForgotPasswordModal({ open, onClose, initialEmail }: { open: boolean; o
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-stone-600">
-            Talebiniz yöneticinin onayına gönderilir. Onaylandığında şifreniz varsayılan sistem şifresine döner:
-            <br />
-            <b>e-postanızın @ öncesi + personel numaranız + *</b> (örn. ali12345*). İlk girişte yeni şifre belirlersiniz.
+            {/* 14.12.2026: eski metin "varsayılan sistem şifresi" diyordu; onayda rastgele geçici şifre üretilir (AdminController.Approve) */}
+            Talebiniz bölüm başkanınızın onayına gönderilir (bölüm başkanı ve dekan hesaplarında sistem yöneticisinin).
+            Onaylandığında sizin için <b>geçici bir şifre</b> oluşturulur ve size yüz yüze ya da kurumsal kanaldan iletilir.
+            Geçici şifrenin süresi sınırlıdır (varsayılan 72 saat); onunla ilk girişte kendi şifrenizi belirlersiniz.
           </p>
           <input type="email" className="input" placeholder="E-posta adresiniz" value={email} onChange={(e) => setEmail(e.target.value)} />
           <ErrorText error={error} />

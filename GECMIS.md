@@ -435,6 +435,12 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - `OrgReportParts.Accordion` (genel açılır satır listesi; tek grup varsa açık, "Bütün … aç/kapat"), `TermAccordion` bunun dönem hâli.
    - `ReportCenter.InboxTab`: dekanda bölüm satırları (özet: dönem sayısı, sınav raporu, dönem değerlendirmesi, revizyonda), içinde dönem satırları, içinde rapor tablosu; bölüm süzgeçte seçiliyse tek bölüm açık gelir. Başkanda değişiklik yok (dönem satırları).
    - Doğrulama: tsc, örnek veriyle Playwright ekranları (bütün bölümler, bölüm açık, dönem açık, tek bölüm süzgeci).
+84. **Kullanım kılavuzları (14.12.2026).** Kullanıcı: her rol için görsellerle desteklenmiş, adım adım, hata mesajlarını içeren kılavuz; Word ve PDF; önce kılavuz yazımı ve yapay zekâ yazısı belirtileri araştırılıp kural konacak.
+   - Araştırma ve kurallar `docs/kilavuz/KURALLAR.md` (Microsoft Writing Style Guide, ISO/IEC/IEEE 26514, Wikipedia "Signs of AI writing" ikincil kaynakları).
+   - Ekranlar `sinav_kilavuz` geçici veritabanında (örnek veri + sahte Gemini) gerçek akış yürütülerek alındı: İstatistik vize (optik, eşleştirme, bonus, otomatik eşleştirme, rapor, gönderme), başkan revizyonu, hesap açma, şifre talebi, kilit, yedek.
+   - Çıktılar: Ogretim_Elemani (42 s.), Asistan, Bolum_Baskani, Dekan (23 s.), Sistem_Yoneticisi (23 s.) kılavuzları; klasörde `kilavuzlar/`.
+   - Bulunan hata: `LoginPage` Şifremi unuttum penceresi "varsayılan sistem şifresine döner" diyordu; `AdminController.Approve` rastgele geçici şifre üretir. Metin düzeltildi.
+   - Bologna'dan aktarmanın başarılı hâli sanal ortamın ağ kısıtı yüzünden görüntülenemedi; kılavuzda adımlar anlatıldı.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.
