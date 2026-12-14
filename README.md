@@ -172,6 +172,8 @@ Fakülte, bölüm, ders kataloğu (kod, ad, yarıyıl, AKTS, tür, koordinatör)
 
 Sunucunun bologna.selcuk.edu.tr adresine HTTPS ile erişebilmesi gerekir. Erişim yoksa aktarma hata verir; mevcut katalog ve dersler etkilenmez.
 
+bologna.selcuk.edu.tr yurt dışındaki sunuculardan gelen bağlantıları kabul etmiyor (Render'dan denendiğinde "Connection refused"). Canlı ortamda Bologna işlemleri Türkiye'deki bir bilgisayarda, yerel API canlı veritabanına bağlanarak yapılır: `.env` dosyasına `CANLI_DB=<Neon bağlantı cümlesi>` yazılır, `docker compose -f docker-compose.yml -f docker-compose.canli.yml up -d api web` çalıştırılır, http://localhost:8080 ya da yönetim paneli üzerinden aktarma yapılır, sonra `guncelle.bat` ile yerel veritabanına dönülür. Bu sırada yapay zekâ anahtarı eklenmez ve geçici şifre üretilmez (yerel anahtar halkası canlıdakinden farklıdır).
+
 ### 5.3. Yedekleme
 
 API, yönetim panelinde ayarlanan sıklıkta (varsayılan her gün 02:30, 14 gün saklama) `pg_dump -Fc` ile `yedekler/` klasörüne yedek alır. Panelin Yedekleme > Sistem yedeği sayfasından elle yedek alınır, yedek indirilir ve geri yüklenir; geri yüklemeden önce mevcut veri otomatik yedeklenir. Komut satırından: `yedekle.bat` ve `geri-yukle.bat yedekler\dosya.dump`. `yedekler/` klasörü depoya girmez; yedekleri düzenli olarak başka bir diske kopyalayın.

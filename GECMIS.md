@@ -457,6 +457,7 @@ Giriş → Ders panosu → Ders (Vize / Final / Bütünleme / Dönem Değerlendi
    - Karar: API Render ücretsiz Docker web servisi, ön yüzler Render statik site, veritabanı Neon ücretsiz (PostgreSQL 16). Elenenler: Koyeb (ücretsiz uygulama sunucusu yok), Vercel (dış yönlendirmede 30 sn sınırı, YZ istekleri 90 sn), Render Postgres (30 günde sona erer), Supabase (500 MB, 1 hafta boşta duraklar), Oracle (kart, A1 sınırı 2 OCPU'ya indi, kapasite sorunu).
    - Neon: ilk proje PostgreSQL 18 açılmıştı (pg_dump 16 ile uyumsuz); Neon bağlantısıyla `sinav-degerlendirme` (soft-mode-28358663, PG 16.16, veritabanı `sinav_degerlendirme`, rol `sinav_app`) açıldı. Kullanıcı teslim yedeğini bilgisayarından `docker run postgres:16 pg_restore` ile yükledi; Neon'da 1 fakülte, 3 bölüm, 319 ders, 1951 çıktı, 2 kullanıcı, yönetici admin doğrulandı.
    - Kod: `DbXmlRepository` (IXmlRepository, Npgsql, tablo kendisi açılır); `DataProtection:KeysDirectory` yoksa kullanılır. Uygulama adı değiştirilmedi (mevcut şifreli anahtarlar okunabilir kalsın). Ayrı süreçte veritabanındaki halkayla YZ anahtarı çözüldü; hepsi.sh geçti.
+   - Canlıda Dersleri Güncelle: "Bologna sitesine bağlanılamadı (Connection refused (bologna.selcuk.edu.tr:443))". Anthropic'in ABD'deki getirme aracı da siteye ulaşamadı; site yurt dışı bağlantıları reddediyor görünüyor (kesin değil). Çözüm `docker-compose.canli.yml`: yerel API `CANLI_DB` ile Neon'a bağlanır, Bologna işlemi kullanıcının bilgisayarından yapılır.
 
 ### Ertelenenler (kullanıcı sonra bakacak)
 - İOK Kağıt sayfasının içeriği.

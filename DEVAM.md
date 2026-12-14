@@ -126,3 +126,4 @@ Ekran görüntüsü için: API'yi `bash tests/araclar/api.sh <db> 5000 /tmp/api.
   depoda şifre ve gerçek görünümlü anahtar bırakılmadı (örnek şifre `ORNEK_SIFRE`, teslim şifreleri psql `-v` parametresi, test anahtarları "SAHTE" önekli). Git geçmişi değiştirilmedi.
 - 87: Canlı ortam: Render (API Docker + iki statik site) ve Neon (PostgreSQL 16, proje `soft-mode-28358663`, Frankfurt). `DataProtection:KeysDirectory` yoksa anahtar halkası
   veritabanında (`Services/DbXmlRepository.cs`, tablo `DataProtectionKeys`). README 2.4 bölümü.
+  Bologna Render'dan erişilemiyor (Connection refused, yurt dışı IP); Bologna işleri yerelde `docker-compose.canli.yml` ile canlı veritabanına yapılır (README 5.2).

@@ -1,0 +1,15 @@
+# Yerel API'yi geçici olarak canlı veritabanına (Neon) bağlar.
+# Neden: bologna.selcuk.edu.tr yurt dışındaki sunuculardan (Render, Frankfurt) gelen bağlantıları kabul etmiyor;
+# Bologna aktarımı ve "Dersleri Güncelle" Türkiye'deki bir bilgisayardan yapılır, sonuç doğrudan canlı veritabanına yazılır.
+#
+# Kullanım (proje klasöründe, .env dosyasına CANLI_DB=Host=...;Database=...;Username=...;Password=...;SSL Mode=Require yazıldıktan sonra):
+#   docker compose -f docker-compose.yml -f docker-compose.canli.yml up -d api web
+#   tarayıcıda http://localhost:8080 (ana sistem) ya da yönetim paneli http://localhost:8081 → Bologna işlemi
+#   bitince yerel veritabanına dönmek için: guncelle.bat
+#
+# Bu sırada yalnızca Bologna işlemleri yapın: yerel API'nin anahtar halkası (dpkeys) canlıdakinden farklıdır;
+# burada eklenen YZ anahtarı ya da üretilen geçici şifre canlı sistemde okunamaz.
+services:
+  api:
+    environment:
+      ConnectionStrings__Default: ${CANLI_DB:?CANLI_DB .env dosyasında tanımlı değil}
